@@ -1,0 +1,81 @@
+# F06 — Tìm kiếm từ khóa, ngữ nghĩa và kết hợp
+
+## 1. Mục tiêu
+
+Trả tài liệu/đoạn phù hợp với truy vấn theo ba chế độ, với quyền và trạng thái được lọc trước khi tạo tập ứng viên.
+
+## 2. Phụ thuộc
+
+F04 và quyền F02. Endpoint công khai của module là `GET /search` theo OpenAPI.
+
+## 3. Khái niệm K
+
+- Candidate K là số đoạn rộng hơn lấy từ từng bộ máy để so sánh, mặc định 30 keyword và 30 vector qua cấu hình.
+- Top K là số đoạn tốt nhất sau khi hợp nhất/xếp hạng; RAG mặc định lấy 6 qua `RAG_TOP_K`.
+- Không có con người hoặc LLM tự động “đọc rồi chọn” từng lần. Trong Demo 1, thuật toán tìm kiếm chấm điểm và Reciprocal Rank Fusion (RRF) hợp nhất thứ hạng.
+- Không hard-code 5 hoặc 10 trong service/controller.
+
+## 4. Chuẩn bị tập được phép
+
+1. Xác thực user active.
+2. Dùng `buildReadableDocumentFilter(user)` và `status=READY`, `deleted_at` không tồn tại.
+3. Áp filter department/category/file type mà request yêu cầu; filter không được mở rộng quyền.
+4. Lấy tập `authorized_document_ids` cho Demo 1 và đưa tập đó vào cả keyword query lẫn `$vectorSearch` pre-filter trên `document_id`.
+5. Nếu tập rỗng, trả danh sách rỗng mà không gọi embedding.
+
+Cách lấy ID trước phù hợp corpus Demo. Nếu mở rộng tới hàng trăm nghìn tài liệu, phải có ADR về denormalize access metadata/index, không được bỏ pre-filter để tối ưu.
+
+## 5. Ba chế độ
+
+### KEYWORD
+
+- Tìm trên `document_code`, `title`, `description` và nội dung chunk.
+- Giữ raw keyword rank, excerpt quanh vùng khớp và provenance.
+- Escape/sanitize cú pháp truy vấn; không ghép chuỗi thành Mongo expression tùy ý.
+- Metadata document và nội dung chunk có thể chạy thành hai truy vấn đều mang access filter rồi hợp nhất ở mức document cho Search UI. Chỉ kết quả chunk thật được dùng làm context RAG; không biến title/description thành “đoạn nguồn” giả.
+
+### SEMANTIC
+
+- Tạo embedding câu hỏi qua `EmbeddingProvider`.
+- `$vectorSearch` chỉ trên chunk thuộc `authorized_document_ids`.
+- Validate model/dimensions khớp index và trả raw vector score phục vụ quan sát.
+
+### HYBRID
+
+- Chạy hai tập ứng viên độc lập sau cùng filter quyền.
+- Với mỗi chunk, tính `rrf_score = 1/(SEARCH_RRF_K + keyword_rank) + 1/(SEARCH_RRF_K + vector_rank)`; hạng bắt đầu từ 1, nhánh không có kết quả đóng góp 0.
+- Sắp giảm dần theo RRF, rồi tie-break theo tín hiệu tốt nhất và ID ổn định.
+- Search UI nhóm theo document và giữ excerpt của chunk cao nhất; retrieval nội bộ cho RAG có thể giữ nhiều chunk của cùng tài liệu nhưng loại chunk gần như trùng.
+
+## 6. Response và phân trang
+
+- Mỗi kết quả có document ID, code, title, version, excerpt, score và page/source location.
+- Excerpt được tạo phía server, giới hạn độ dài, escape khi render và không làm mất dấu tiếng Việt.
+- `meta.total` là tổng sau filter và quy tắc group-by-document.
+- Page/limit validate theo OpenAPI; sort xác định để không nhảy kết quả ngẫu nhiên.
+- Không trả embedding, storage key, ACL hoặc chunk đầy đủ.
+
+## 7. Lỗi phụ thuộc và quan sát
+
+- KEYWORD vẫn hoạt động khi Ollama down.
+- SEMANTIC/HYBRID trả 503 chuẩn nếu embedding provider không dùng được; không âm thầm đổi mode trừ khi response nói rõ và hợp đồng đã được cập nhật.
+- Ghi mode, latency, số authorized IDs, candidate count và kết quả count; không log toàn câu hỏi nếu chính sách dữ liệu không cho phép.
+- Rate limit theo người dùng/IP phù hợp `SECURITY_RULES.md`.
+
+## 8. Kiểm thử bắt buộc
+
+- Kết quả keyword, semantic và hybrid trên fixture xác định.
+- Công thức/tie-break RRF và loại trùng chunk.
+- User khác phòng ban không có chunk/tên/count/excerpt bị lộ ở bất kỳ mode nào.
+- Filter request chỉ thu hẹp tập quyền.
+- Tài liệu PENDING/PROCESSING/FAILED/deleted không xuất hiện.
+- Query rỗng/quá dài, page/limit sai và ObjectId sai.
+- Ollama timeout; embedding sai chiều; tập quyền rỗng không gọi Ollama.
+- Contract test response đúng OpenAPI.
+
+## 9. Tiêu chí hoàn thành
+
+- Có test chứng minh quyền được áp trước candidate retrieval.
+- Cùng truy vấn và dataset cố định cho thứ hạng ổn định trong sai số đã định.
+- SearchResult mở được document tương ứng và quyền được kiểm tra lại ở detail.
+- `Candidate K`, `RRF K` và `Top K` đều lấy từ config được validate.

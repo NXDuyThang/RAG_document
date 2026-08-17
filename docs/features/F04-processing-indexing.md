@@ -1,0 +1,75 @@
+# F04 — Trích xuất, chia đoạn và lập chỉ mục
+
+## 1. Mục tiêu
+
+Biến PDF/DOCX đã tiếp nhận thành các đoạn có thể truy vết, tạo embedding bằng Ollama và lập chỉ mục Atlas Vector Search mà không làm thay đổi ý nghĩa tài liệu.
+
+## 2. Phụ thuộc
+
+F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvider` và model embedding đã cấu hình.
+
+## 3. Pipeline
+
+1. Claim job theo `document_id + processing_attempts`; chỉ nhận document `PENDING`, đặt `PROCESSING` và lease.
+2. Đọc tệp từ private storage, xác minh checksum.
+3. Trích xuất văn bản và thông tin trang bằng parser phù hợp PDF hoặc DOCX.
+4. Lưu/ghi dấu bản trích xuất thô để có thể đối chiếu.
+5. Làm sạch tối thiểu theo mục 4.
+6. Chia đoạn có overlap, ưu tiên ranh giới tiêu đề/đoạn văn.
+7. Gọi Ollama embedding theo batch có timeout và retry hữu hạn.
+8. Ghi chunk; unique index và attempt guard ngăn worker cũ ghi đè job mới.
+9. Kiểm tra đủ chunk và đúng số chiều.
+10. Đặt tài liệu `READY`; khi lỗi xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
+
+## 4. Làm sạch được phép
+
+- Unicode NFC cho văn bản tiếng Việt.
+- Chuẩn hóa CRLF/LF và khoảng trắng do parser tạo.
+- Loại dòng trống liên tiếp quá mức.
+- Ghép dòng khi có tín hiệu rõ ràng rằng parser ngắt giữa câu; không ghép qua tiêu đề, bullet, ô bảng hoặc số điều/mục.
+- Header/footer chỉ bị loại khỏi bản cleaned khi cùng mẫu lặp trên đủ nhiều trang; bản raw vẫn giữ được để kiểm chứng.
+- Loại ký tự điều khiển không in được, trừ tab/newline có ý nghĩa.
+
+Không sửa chính tả, không thay từ, không tóm tắt, không dịch, không viết lại câu và không để LLM “làm sạch” tài liệu.
+
+## 5. Chunk và provenance
+
+- Cấu hình mặc định: 700 token, overlap 100; đọc từ environment.
+- Không tạo chunk rỗng hoặc chỉ có ký tự trang trí.
+- Mỗi chunk lưu `document_id`, `chunk_index`, `content`, `content_hash`, `page_from`, `page_to`, `source_location`, `heading_path`, embedding và `embedding_model`.
+- `chunk_index` liên tục từ 0 trong một document.
+- Nếu parser không cung cấp trang cho DOCX, lưu vị trí đoạn/heading tương đương và để page null theo schema; không bịa số trang.
+- Cùng nội dung/cấu hình/model phải cho fingerprint để tránh index lại không cần thiết.
+
+## 6. Ollama và vector index
+
+- Model embedding đến từ `OLLAMA_EMBEDDING_MODEL`, số chiều từ `EMBEDDING_DIMENSIONS` và phải khớp Atlas index.
+- Adapter nhận mảng chuỗi và trả mảng vector cùng thứ tự; validate finite number, số lượng và dimensions.
+- Retry chỉ cho timeout/5xx/connection reset, có backoff và giới hạn; lỗi validation không retry.
+- Không gửi metadata quyền, secret hoặc tệp nguyên bản nếu adapter chỉ cần nội dung batch.
+- Log model/version, latency, batch size và error code; không log toàn bộ chunk.
+
+## 7. Idempotency và phục hồi
+
+- Unique index trên `document_id + chunk_index`.
+- Lease hết hạn không cho hai worker commit song song; kiểm tra owner và giá trị `processing_attempts` trước mỗi lần ghi/commit.
+- Khi khởi động, enqueue mọi document `PENDING` chưa xóa. Document `PROCESSING` quá `PROCESSING_STALE_MINUTES` và hết lease được chuyển `FAILED` với code `PROCESSING_STALE`; Admin quyết định retry để tránh chạy lặp không kiểm soát.
+- Retry từ `FAILED` xóa chunk dở dang, tăng `processing_attempts`, chuyển `PENDING` và enqueue đúng một job.
+- Demo 1 không re-index document `READY`. Thay model/chunking trên dữ liệu đã phát hành cần một feature migration riêng để tránh downtime hoặc mất index cũ.
+
+## 8. Kiểm thử bắt buộc
+
+- Parser PDF/DOCX fixture nhỏ; Unicode NFC; khoảng trắng; tiêu đề, bullet và bảng không bị ghép sai.
+- Chunk overlap, chunk index, provenance và content hash.
+- Embedding sai số chiều/số lượng/NaN bị từ chối.
+- Timeout Ollama, retry thành công, retry cạn và trạng thái FAILED.
+- Chạy cùng job hai lần không tạo chunk trùng.
+- Retry sau lỗi xóa dữ liệu dở dang và không nhận kết quả muộn từ attempt cũ.
+- Tài liệu ngoài quyền chưa liên quan ở worker, nhưng chunk phải mang đủ khóa để F06 lọc bằng document.
+
+## 9. Tiêu chí hoàn thành
+
+- Một PDF và một DOCX tiếng Việt từ manifest đạt `READY` với chunk truy vết được về nguồn.
+- Atlas vector index được mô tả trong hướng dẫn cài đặt, đúng dimensions.
+- Không có bước dùng LLM để viết lại nội dung.
+- Metrics tối thiểu: queue depth, processing duration, success/failure count và embedding latency.

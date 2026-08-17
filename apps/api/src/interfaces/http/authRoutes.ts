@@ -1,0 +1,42 @@
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import type { LoginResponse } from "@document-rag/contracts";
+import { AuthService, CreateUserInput, UpdateUserInput } from "../../domain/auth/AuthService";
+import { toUserDto, UserListFilter } from "../../domain/auth/types";
+import { getRequestId } from "../../common/middleware/requestLogger";
+import { NotFoundError } from "../../common/errors/AppError";
+import { TooManyRequestsError, UnauthenticatedError } from "../../common/errors/httpErrors";
+import { authenticate, requireAdmin } from "./authMiddleware";
+import { schemas, validate } from "./validation";
+
+export function createAuthRouter(service: AuthService, loginLimit: number): Router {
+  const router = Router();
+  const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: loginLimit, standardHeaders: true, legacyHeaders: false, handler: (_req, _res, next) => next(new TooManyRequestsError()) });
+  router.post("/auth/login", loginLimiter, validate("body", schemas.login), async (req, res, next) => {
+    try {
+      const input = req.validated as { username: string; password: string };
+      const result = await service.login(input.username, input.password, getRequestId(req));
+      const response: LoginResponse = { data: { access_token: result.token, token_type: "Bearer", expires_in: result.expiresIn, user: toUserDto(result.user) } };
+      res.json(response);
+    } catch (error) { next(error); }
+  });
+  router.get("/auth/me", authenticate(service), (req, res, next) => { if (!req.currentUser) return next(new UnauthenticatedError()); res.json({ data: toUserDto(req.currentUser) }); });
+
+  const admin = [authenticate(service), requireAdmin(service)];
+  router.get("/users", ...admin, validate("query", schemas.listUsers), async (req, res, next) => {
+    try { const filter = req.validated as UserListFilter; const result = await service.listUsers(filter); res.json({ data: result.users.map(toUserDto), meta: { page: filter.page, limit: filter.limit, total: result.total, total_pages: Math.ceil(result.total / filter.limit) } }); } catch (error) { next(error); }
+  });
+  router.post("/users", ...admin, validate("body", schemas.createUser), async (req, res, next) => {
+    try { const user = await service.createUser(req.validated as CreateUserInput, req.currentUser!, getRequestId(req)); res.status(201).json({ data: toUserDto(user) }); } catch (error) { next(error); }
+  });
+  router.get("/users/:userId", ...admin, validate("params", schemas.userId), async (req, res, next) => {
+    try { const { userId } = req.validated as { userId: string }; const user = await service.findUser(userId); if (!user) throw new NotFoundError("User not found"); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }
+  });
+  router.patch("/users/:userId", ...admin, validate("params", schemas.userId), (req, _res, next) => { req.params = req.validated as { userId: string }; next(); }, validate("body", schemas.updateUser), async (req, res, next) => {
+    try { const user = await service.updateUser(req.params.userId!, req.validated as UpdateUserInput, req.currentUser!, getRequestId(req)); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }
+  });
+  router.patch("/users/:userId/status", ...admin, validate("params", schemas.userId), (req, _res, next) => { req.params = req.validated as { userId: string }; next(); }, validate("body", schemas.status), async (req, res, next) => {
+    try { const { status } = req.validated as { status: "ACTIVE" | "LOCKED" }; const user = await service.changeStatus(req.params.userId!, status, req.currentUser!, getRequestId(req)); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }
+  });
+  return router;
+}

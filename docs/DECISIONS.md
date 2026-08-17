@@ -1,0 +1,66 @@
+# Decision Log
+
+Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lịch sử quyết định cũ để che giấu thay đổi.
+
+## ADR-001 — TypeScript toàn bộ ứng dụng
+
+- Trạng thái: Accepted.
+- Quyết định: Next.js/TypeScript cho web; Node.js/Express.js/TypeScript cho API.
+- Lý do: thống nhất kiểu dữ liệu, hợp đồng và công cụ kiểm tra giữa frontend/backend.
+
+## ADR-002 — MongoDB Atlas cho nghiệp vụ và vector
+
+- Trạng thái: Accepted.
+- Quyết định: dùng MongoDB Atlas và Atlas Vector Search; không dùng relational DB hoặc vector DB riêng trong Demo 1.
+- Lý do: giảm số thành phần và phù hợp SRS.
+
+## ADR-003 — Ollama qua adapter
+
+- Trạng thái: Accepted.
+- Quyết định: embedding và chat dùng Ollama qua `EmbeddingProvider`/`LlmProvider`; model được cấu hình bằng môi trường.
+- Lý do: chạy cục bộ và tránh khóa nghiệp vụ vào một model cụ thể.
+
+## ADR-004 — Lưu tệp riêng, không public
+
+- Trạng thái: Accepted.
+- Quyết định: Demo dùng local private storage qua `StorageProvider`; download luôn đi qua API có kiểm tra quyền.
+
+## ADR-005 — Tài khoản do Admin quản lý
+
+- Trạng thái: Accepted.
+- Quyết định: không có đăng ký công khai. Admin tạo/khóa/mở khóa tài khoản.
+
+## ADR-006 — Phân quyền tài liệu ba mức
+
+- Trạng thái: Accepted.
+- `PUBLIC`: mọi người dùng đã xác thực và còn hoạt động.
+- `DEPARTMENT`: Admin hoặc User cùng `department_id` với tài liệu.
+- `RESTRICTED`: Admin hoặc User/Department nằm trong danh sách cho phép.
+
+## ADR-007 — Liên kết toàn tài liệu
+
+- Trạng thái: Accepted.
+- Quyết định: `REFERENCES`, `ATTACHMENT`, `REPLACES`, `RELATED`; không có page/paragraph anchor trong Demo 1.
+
+## ADR-008 — Worker trong tiến trình cho Demo
+
+- Trạng thái: Accepted for Demo.
+- Quyết định: xử lý bất đồng bộ qua abstraction nhưng chạy trong tiến trình backend. Chưa thêm Redis/BullMQ.
+- Hạn chế: job đang chạy có thể mất khi tiến trình dừng; khi khởi động lại phải enqueue document `PENDING`, xử lý document `PROCESSING` quá hạn và requeue document `cleanup_pending=true` có kiểm soát.
+
+## ADR-009 — Dữ liệu Đại học Hàng hải chỉ dùng thử
+
+- Trạng thái: Accepted.
+- Quyết định: giữ bản gốc, nguồn và checksum; chuyển bản sao `.doc` sang DOCX/PDF; không xem dữ liệu này là quy định hiện hành của doanh nghiệp.
+
+## ADR-010 — Hybrid search dùng Reciprocal Rank Fusion
+
+- Trạng thái: Accepted for Demo.
+- Quyết định: keyword và vector tạo hai tập ứng viên đã lọc quyền; backend hợp nhất thứ hạng bằng RRF. Không dùng chat LLM làm reranker mặc định.
+- Lý do: tránh so trực tiếp hai thang điểm khác nhau, dễ kiểm thử và chạy hoàn toàn với stack đã chốt.
+
+## ADR-011 — Nội dung document bất biến trong Demo 1
+
+- Trạng thái: Accepted for Demo.
+- Quyết định: không có API thay tệp của document đã tạo. Retry chỉ áp dụng cho trạng thái `FAILED`; thay nội dung được tải thành document mới và có thể nối bằng `REPLACES`.
+- Lý do: giữ provenance rõ ràng và tránh thiết kế version/re-index phức tạp ngoài phạm vi demo.

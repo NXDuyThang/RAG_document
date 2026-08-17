@@ -1,0 +1,78 @@
+# F03 — Quản lý vòng đời tài liệu
+
+## 1. Mục tiêu
+
+Cho phép Admin tải lên, cập nhật metadata, theo dõi trạng thái, tải xuống, xóa mềm và yêu cầu xử lý lại tài liệu; User chỉ xem/tải tài liệu trong quyền.
+
+## 2. Phụ thuộc
+
+F01 và F02. Dùng `StorageProvider`, collection `documents` và API `/documents*`.
+
+## 3. Phạm vi API
+
+- `GET|POST /documents`
+- `GET|PATCH|DELETE /documents/{documentId}`
+- `GET /documents/{documentId}/download`
+- `POST /documents/{documentId}/process/retry`
+
+Upload dùng `multipart/form-data`; metadata phải validate cùng tệp như một transaction nghiệp vụ bù trừ được.
+
+## 4. Tiếp nhận tài liệu
+
+Thứ tự xử lý:
+
+1. Xác thực và yêu cầu role Admin.
+2. Parse multipart theo giới hạn dung lượng.
+3. Xác minh phần mở rộng, MIME do client khai báo và magic bytes. Demo 1 chỉ nhận PDF và DOCX.
+4. Từ chối tệp rỗng, mã hóa/password-protected không hỗ trợ, macro hoặc cấu trúc lỗi.
+5. Validate `title`, `document_code`, owner department, category, access level và allowlist.
+6. Stream vào vùng tạm riêng; tính SHA-256, không nạp toàn bộ tệp lớn vào RAM.
+7. Tạo bản ghi `PENDING`, chuyển tệp sang private storage và enqueue xử lý.
+8. Nếu lưu DB thất bại, xóa tệp tạm/tệp mới; nếu enqueue thất bại, đặt `FAILED` với lỗi an toàn để Admin retry.
+
+## 5. Trạng thái
+
+```text
+PENDING -> PROCESSING -> READY
+                    \-> FAILED
+FAILED -> PENDING (Admin retry, sau đó worker chuyển PROCESSING)
+Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
+```
+
+- Chỉ worker đổi `PROCESSING` thành `READY`/`FAILED`.
+- Retry chỉ hợp lệ từ `FAILED` và phải idempotent: một tài liệu không có hai job active trong cùng `processing_attempts`.
+- Demo 1 không có API thay tệp cho document đã tạo. Muốn thay nội dung phải tải thành document mới và có thể dùng quan hệ `REPLACES`.
+- Thay metadata không ảnh hưởng nội dung, chỉ cập nhật `updated_at`; thay quyền có hiệu lực tức thì với search/download/relation.
+
+## 6. Download và storage
+
+- Tệp nằm ngoài thư mục static của Web/API.
+- `storage_key` là giá trị sinh phía server, không dùng tên tệp người dùng làm path.
+- Download tải document, áp quyền F02, rồi stream qua backend với `Content-Disposition` an toàn.
+- Không nhận path tùy ý từ request; chống traversal và header injection.
+- Nếu storage thiếu tệp, trả lỗi phụ thuộc chuẩn và audit, không lộ path vật lý.
+
+## 7. List/detail/delete
+
+- List luôn ghép filter quyền trước phân trang và count; User chỉ thấy `READY`, Admin có thể lọc mọi trạng thái chưa xóa.
+- Bộ lọc hợp lệ: từ khóa metadata, department, category, status, access level và thời gian theo OpenAPI.
+- Detail User chỉ áp dụng cho `READY`; Admin xem được metadata, trạng thái và thông tin lỗi đã làm sạch. Không trả `storage_key`.
+- Delete mềm đặt `deleted_at/deleted_by/cleanup_pending`, loại khỏi mọi API/search/RAG ngay, hủy job chờ nếu có rồi enqueue cleanup tệp/chunk/relation. Cleanup thất bại giữ cờ để retry; response 204 chỉ xác nhận logical delete.
+- Quan hệ/chunk không được cascade xóa cứng ngoài quy tắc `DATA_MODEL.md`.
+
+## 8. Kiểm thử bắt buộc
+
+- Upload PDF/DOCX hợp lệ và chuyển sang `PENDING`.
+- Sai role, MIME giả, extension không khớp, quá dung lượng, tệp rỗng, metadata thiếu và allowlist sai.
+- Lỗi DB sau upload không để tệp mồ côi; lỗi enqueue đưa trạng thái có thể retry.
+- List/count theo quyền; download được phép/bị từ chối; path traversal.
+- Retry đồng thời chỉ tạo một job.
+- Delete mềm loại tài liệu khỏi list/download ngay; mô phỏng cleanup lỗi vẫn giữ `cleanup_pending` và lần retry sau xóa hết tài nguyên.
+- Thay quyền có tác dụng trên token đang còn hạn ở request tiếp theo.
+
+## 9. Tiêu chí hoàn thành
+
+- API đúng OpenAPI và audit đủ `DOCUMENT_UPLOADED`, `DOCUMENT_UPDATED`, `DOCUMENT_DOWNLOADED`, `DOCUMENT_DELETED`, `DOCUMENT_RETRY_REQUESTED`.
+- Storage có test contract để sau Demo có thể thay local bằng object storage.
+- Chưa cần trích xuất/chunk/embedding thật; F04 tiếp quản job.
+- UI Admin có form upload/trạng thái/retry; UI User chỉ thấy tài liệu được phép.

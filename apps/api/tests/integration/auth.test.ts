@@ -1,0 +1,96 @@
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import request from "supertest";
+import { createApp } from "../../src/app";
+import type { UserRecord } from "../../src/domain/auth/types";
+import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
+
+const secret = "integration-test-secret-that-is-long-enough";
+const departmentId = "64b000000000000000000001";
+const adminId = "64a000000000000000000001";
+const userId = "64a000000000000000000002";
+
+async function fixture(loginLimit = 20) {
+  const now = new Date("2026-08-17T00:00:00.000Z");
+  const records: UserRecord[] = [
+    { id: adminId, username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
+    { id: userId, username: "regular", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "Regular User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
+    { id: "64a000000000000000000003", username: "locked", password_hash: await bcrypt.hash("LockedPass123!", 4), display_name: "Locked", role: "USER", department_id: departmentId, status: "LOCKED", token_version: 1, created_at: now, updated_at: now },
+  ];
+  const users = new InMemoryUsers(records); const audits = new InMemoryAudits();
+  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
+  return { app, users, audits };
+}
+
+async function login(app: ReturnType<typeof createApp>, username = "admin", password = "AdminPass123!") {
+  return request(app).post("/api/v1/auth/login").send({ username, password });
+}
+
+describe("F01 authentication and user management", () => {
+  let logSpy: jest.SpyInstance;
+  beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); });
+  afterEach(() => logSpy.mockRestore());
+
+  it("logs in with normalized username, returns contract DTO and safe audit", async () => {
+    const { app, audits } = await fixture(); const response = await login(app, "  ADMIN  ");
+    expect(response.status).toBe(200); expect(response.body.data.token_type).toBe("Bearer"); expect(response.body.data.expires_in).toBe(900);
+    expect(response.body.data.user).toEqual(expect.objectContaining({ id: adminId, username: "admin", role: "ADMIN", email: null, department_id: null }));
+    expect(response.body.data.user).not.toHaveProperty("password_hash"); expect(response.body.data.user).not.toHaveProperty("token_version");
+    const decoded = jwt.verify(response.body.data.access_token, secret) as jwt.JwtPayload;
+    expect(decoded).toEqual(expect.objectContaining({ sub: adminId, role: "ADMIN", token_version: 0, jti: expect.any(String), iat: expect.any(Number), exp: expect.any(Number) }));
+    expect(JSON.stringify(audits.entries)).not.toContain("AdminPass123!"); expect(JSON.stringify(audits.entries)).not.toContain(response.body.data.access_token);
+  });
+
+  it.each([["admin", "WrongPass123!"], ["missing", "WrongPass123!"]])("uses the same generic error for invalid credentials", async (username, password) => {
+    const { app } = await fixture(); const response = await login(app, username, password);
+    expect(response.status).toBe(401); expect(response.body.error).toEqual({ code: "UNAUTHENTICATED", message: "Invalid username or password" });
+  });
+
+  it("rejects a locked user and enforces the configured login rate limit", async () => {
+    const lockedFixture = await fixture(); expect((await login(lockedFixture.app, "locked", "LockedPass123!")).status).toBe(401);
+    const limited = await fixture(1); await login(limited.app, "missing", "WrongPass123!"); const response = await login(limited.app, "missing", "WrongPass123!");
+    expect(response.status).toBe(429); expect(response.body.error.code).toBe("TOO_MANY_REQUESTS");
+  });
+
+  it("serves /auth/me for a valid token and rejects expired, bad-signature and stale tokens", async () => {
+    const { app, users } = await fixture(); const token = (await login(app)).body.data.access_token as string;
+    expect((await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`)).status).toBe(200);
+    const expired = jwt.sign({ role: "ADMIN", token_version: 0 }, secret, { subject: adminId, expiresIn: -1 });
+    const wrong = jwt.sign({ role: "ADMIN", token_version: 0 }, "different-secret-that-is-also-long-enough", { subject: adminId, expiresIn: 60 });
+    expect((await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${expired}`)).status).toBe(401);
+    expect((await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${wrong}`)).status).toBe(401);
+    users.records[0]!.token_version += 1;
+    expect((await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`)).status).toBe(401);
+  });
+
+  it("lets an admin create a user, rejects duplicates, inactive departments and extra fields", async () => {
+    const { app } = await fixture(); const token = (await login(app)).body.data.access_token as string;
+    const valid = { username: "  NEW.USER ", password: "Initial123!", display_name: " New User ", role: "USER", department_id: departmentId };
+    const created = await request(app).post("/api/v1/users").set("Authorization", `Bearer ${token}`).send(valid);
+    expect(created.status).toBe(201); expect(created.body.data).toEqual(expect.objectContaining({ username: "new.user", display_name: "New User" })); expect(created.body.data).not.toHaveProperty("password_hash");
+    expect((await request(app).post("/api/v1/users").set("Authorization", `Bearer ${token}`).send(valid)).status).toBe(409);
+    expect((await request(app).post("/api/v1/users").set("Authorization", `Bearer ${token}`).send({ ...valid, username: "another", department_id: "64b000000000000000000099" })).status).toBe(400);
+    expect((await request(app).post("/api/v1/users").set("Authorization", `Bearer ${token}`).send({ ...valid, username: "extra", unexpected: true })).status).toBe(400);
+  });
+
+  it("returns 401 without auth, 403 for USER, 400 for malformed id and 404 for a missing user", async () => {
+    const { app } = await fixture(); expect((await request(app).get("/api/v1/users")).status).toBe(401);
+    const userToken = (await login(app, "regular", "UserPass123!")).body.data.access_token as string;
+    expect((await request(app).get("/api/v1/users").set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
+    const adminToken = (await login(app)).body.data.access_token as string;
+    expect((await request(app).get("/api/v1/users/not-an-id").set("Authorization", `Bearer ${adminToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/users/64a000000000000000000099").set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
+  });
+
+  it("revokes a user's token immediately when the account is locked", async () => {
+    const { app } = await fixture(); const adminToken = (await login(app)).body.data.access_token as string; const userToken = (await login(app, "regular", "UserPass123!")).body.data.access_token as string;
+    const locked = await request(app).patch(`/api/v1/users/${userId}/status`).set("Authorization", `Bearer ${adminToken}`).send({ status: "LOCKED" });
+    expect(locked.status).toBe(200); expect(locked.body.data.status).toBe("LOCKED"); expect((await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${userToken}`)).status).toBe(401);
+  });
+
+  it("does not lock or demote the last active admin", async () => {
+    const { app } = await fixture(); const token = (await login(app)).body.data.access_token as string;
+    expect((await request(app).patch(`/api/v1/users/${adminId}/status`).set("Authorization", `Bearer ${token}`).send({ status: "LOCKED" })).status).toBe(409);
+    expect((await request(app).patch(`/api/v1/users/${adminId}`).set("Authorization", `Bearer ${token}`).send({ role: "USER", department_id: departmentId })).status).toBe(409);
+  });
+});

@@ -1,0 +1,93 @@
+import bcrypt from "bcrypt";
+import jwt, { JwtPayload } from "jsonwebtoken";
+import { randomUUID } from "crypto";
+import { ConflictError, ForbiddenError, UnauthenticatedError } from "../../common/errors/httpErrors";
+import { NotFoundError, ValidationError } from "../../common/errors/AppError";
+import type { Role, UserStatus } from "@document-rag/contracts";
+import type { AuditRepository, DepartmentRepository, UserListFilter, UserRecord, UserRepository } from "./types";
+
+export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number }
+export interface CreateUserInput { username: string; password: string; display_name: string; email?: string; role: Role; department_id?: string }
+export interface UpdateUserInput { display_name?: string; email?: string | null; role?: Role; department_id?: string | null; password?: string }
+
+export class AuthService {
+  private readonly dummyHash: string;
+  constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig) {
+    this.dummyHash = bcrypt.hashSync("timing-only-password", config.bcryptRounds);
+  }
+
+  async login(username: string, password: string, requestId: string): Promise<{ token: string; expiresIn: number; user: UserRecord }> {
+    const normalized = username.trim().toLowerCase();
+    const user = await this.users.findByUsername(normalized);
+    const passwordMatches = await bcrypt.compare(password, user?.password_hash ?? this.dummyHash);
+    if (!user || !passwordMatches || user.status !== "ACTIVE") {
+      await this.audits.write({ action: "LOGIN_FAILED", resource_type: "USER", resource_id: user?.id, request_id: requestId, outcome: "FAILURE", metadata: { username: normalized }, created_at: new Date() });
+      throw new UnauthenticatedError("Invalid username or password");
+    }
+    const now = new Date();
+    const updated = await this.users.update(user.id, { last_login_at: now, updated_at: now });
+    const current = updated ?? { ...user, last_login_at: now, updated_at: now };
+    const token = jwt.sign({ role: current.role, token_version: current.token_version, ...(current.department_id ? { department_id: current.department_id } : {}) }, this.config.jwtSecret, { subject: current.id, expiresIn: this.config.jwtTtl as jwt.SignOptions["expiresIn"], jwtid: randomUUID() });
+    await this.audits.write({ actor_user_id: current.id, action: "LOGIN_SUCCESS", resource_type: "USER", resource_id: current.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
+    return { token, expiresIn: this.config.jwtTtlSeconds, user: current };
+  }
+
+  async authenticate(token: string): Promise<UserRecord> {
+    let claims: JwtPayload;
+    try { const decoded = jwt.verify(token, this.config.jwtSecret); if (typeof decoded === "string") throw new Error("invalid claims"); claims = decoded; }
+    catch { throw new UnauthenticatedError(); }
+    if (!claims.sub || typeof claims.token_version !== "number") throw new UnauthenticatedError();
+    const user = await this.users.findById(claims.sub);
+    if (!user || user.status !== "ACTIVE" || user.token_version !== claims.token_version) throw new UnauthenticatedError();
+    return user;
+  }
+
+  requireAdmin(user: UserRecord): void { if (user.role !== "ADMIN") throw new ForbiddenError(); }
+  findUser(id: string): Promise<UserRecord | null> { return this.users.findById(id); }
+  listUsers(filter: UserListFilter) { return this.users.list(filter); }
+
+  async createUser(input: CreateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {
+    await this.validateDepartment(input.role, input.department_id);
+    if (await this.users.findByUsername(input.username)) throw new ConflictError("Username already exists");
+    const now = new Date();
+    const { password, ...safeInput } = input;
+    const created = await this.users.create({ ...safeInput, password_hash: await bcrypt.hash(password, this.config.bcryptRounds), status: "ACTIVE", token_version: 0, created_by: actor.id, created_at: now, updated_at: now });
+    await this.audits.write({ actor_user_id: actor.id, action: "USER_CREATED", resource_type: "USER", resource_id: created.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
+    return created;
+  }
+
+  async updateUser(id: string, input: UpdateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {
+    const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("User not found");
+    const role = input.role ?? existing.role;
+    const departmentId = input.department_id === undefined ? existing.department_id : input.department_id ?? undefined;
+    await this.validateDepartment(role, departmentId);
+    if (existing.role === "ADMIN" && input.role === "USER" && existing.status === "ACTIVE" && await this.users.countActiveAdmins() <= 1) throw new ConflictError("The last active admin cannot be demoted");
+    const now = new Date();
+    const securityChanged = input.password !== undefined || (input.role !== undefined && input.role !== existing.role) || (input.department_id !== undefined && departmentId !== existing.department_id);
+    const values: Partial<UserRecord> = { updated_at: now };
+    if (input.display_name !== undefined) values.display_name = input.display_name;
+    if (input.email !== undefined) values.email = input.email ?? undefined;
+    if (input.role !== undefined) values.role = input.role;
+    if (input.department_id !== undefined) values.department_id = departmentId;
+    if (input.password !== undefined) values.password_hash = await bcrypt.hash(input.password, this.config.bcryptRounds);
+    if (securityChanged) values.token_version = existing.token_version + 1;
+    const updated = await this.users.update(id, values); if (!updated) throw new NotFoundError("User not found");
+    if (securityChanged) await this.audits.write({ actor_user_id: actor.id, action: "USER_SECURITY_UPDATED", resource_type: "USER", resource_id: id, request_id: requestId, outcome: "SUCCESS", created_at: now });
+    return updated;
+  }
+
+  async changeStatus(id: string, status: UserStatus, actor: UserRecord, requestId: string): Promise<UserRecord> {
+    const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("User not found");
+    if (existing.role === "ADMIN" && existing.status === "ACTIVE" && status === "LOCKED" && await this.users.countActiveAdmins() <= 1) throw new ConflictError("The last active admin cannot be locked");
+    const now = new Date();
+    const updated = await this.users.update(id, { status, token_version: existing.token_version + 1, updated_at: now });
+    if (!updated) throw new NotFoundError("User not found");
+    await this.audits.write({ actor_user_id: actor.id, action: "USER_STATUS_CHANGED", resource_type: "USER", resource_id: id, request_id: requestId, outcome: "SUCCESS", metadata: { status }, created_at: now });
+    return updated;
+  }
+
+  private async validateDepartment(role: Role, departmentId?: string): Promise<void> {
+    if (role === "USER" && !departmentId) throw new ValidationError("department_id is required for USER");
+    if (departmentId && !(await this.departments.isActive(departmentId))) throw new ValidationError("department_id must reference an active department");
+  }
+}
