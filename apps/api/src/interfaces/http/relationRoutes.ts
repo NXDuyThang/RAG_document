@@ -20,7 +20,7 @@ export function createRelationRouter(auth: AuthService, relations: RelationServi
     }
   });
 
-  router.get("/documents/:documentId/relations", authenticate(auth, true), validate("params", schemas.documentId), validate("query", listRelationsQuerySchema), async (req, res, next) => {
+  router.get("/documents/:documentId/relations", authenticate(auth), validate("params", schemas.documentId), validate("query", listRelationsQuerySchema), async (req, res, next) => {
     try {
       const actor = req.currentUser;
       const documentId = req.params.documentId!;

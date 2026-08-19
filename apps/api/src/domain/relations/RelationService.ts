@@ -92,7 +92,7 @@ export class RelationService {
   }
 
   async listRelations(documentId: string, direction: "OUTGOING" | "INCOMING" | "BOTH", actor?: UserRecord) {
-    await this.documents.get(documentId, actor); // ensure document exists and accessible
+    await this.documents.get(documentId, actor as UserRecord); // ensure document exists and accessible
 
     const relations: DocumentRelationRecord[] = [];
 
@@ -120,7 +120,7 @@ export class RelationService {
     for (const r of uniqueRelations) {
       const otherDocId = r.source_document_id === documentId ? r.target_document_id : r.source_document_id;
       try {
-        const otherDoc = await this.documents.get(otherDocId, actor);
+        const otherDoc = await this.documents.get(otherDocId, actor as UserRecord);
         validRelations.push({ relation: r, targetDocument: otherDoc });
       } catch {
         // ignore if not found or unauthorized

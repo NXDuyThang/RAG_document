@@ -70,7 +70,7 @@ const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
 const storage = new LocalStorageProvider(env.STORAGE_LOCAL_ROOT);
 const processingQueue = new InMemoryProcessingQueue();
-const processingService = new ProcessingService(processingRepository, storage, new DefaultTextExtractor(), new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS), { chunkSize: env.CHUNK_SIZE_TOKENS, overlap: env.CHUNK_OVERLAP_TOKENS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)));
+const processingService = new ProcessingService(processingRepository, storage, new DefaultTextExtractor(), new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS), { chunkSize: env.CHUNK_SIZE_TOKENS, overlap: env.CHUNK_OVERLAP_TOKENS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)), relations, documents);
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),

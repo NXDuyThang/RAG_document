@@ -1,0 +1,17 @@
+relation_id,source_code,target_code,relation_type,direction,evidence_type,evidence_url,verification_status,notes
+r001,QT.TCHC.01,BM.01-QT.TCHC.01,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTTCHC01-Quy-trinh-tuyen-dung-va-quan-ly-vien-chuc,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r002,QT.TCHC.01,BM.02-QT.TCHC.01,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTTCHC01-Quy-trinh-tuyen-dung-va-quan-ly-vien-chuc,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r003,QT.TCHC.03,BM.01-QT.TCHC.03,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTTCHC03-Quy-trinh-quan-ly-thong-tin-noi-bo,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r004,QT.TCHC.03,BM.04-QT.TCHC.03,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTTCHC03-Quy-trinh-quan-ly-thong-tin-noi-bo,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r005,QT.PDT.02,BM.01-QT.PDT.02,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTPDT02-Quy-trinh-tuyen-sinh,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r006,QT.PDT.02,BM.04-QT.PDT.02,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTPDT02-Quy-trinh-tuyen-sinh,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r007,QT.PDT.06,BM.01-QT.PDT.06,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTPDT06-Quy-trinh-danh-gia-ket-qua-hoc-tap,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r008,QT.PDT.06,BM.04-QT.PDT.06,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTPDT06-Quy-trinh-danh-gia-ket-qua-hoc-tap,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r009,QT.CTSV.02,BM.01-QT.CTSV.02,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTCTSV02-Quy-trinh-ky-luat-sinh-vien,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r010,QT.CTSV.02,BM.02-QT.CTSV.02,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTCTSV02-Quy-trinh-ky-luat-sinh-vien,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r011,QT.CTSV.06,BM.01-QT.CTSV.06,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTCTSV06-Quy-trinh-quan-ly-sinh-vien-noi-tru,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r012,QT.CTSV.06,BM.02-QT.CTSV.06,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTCTSV06-Quy-trinh-quan-ly-sinh-vien-noi-tru,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r013,QT.KHCN.02,BM.01-QT.KHCN.02,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTKHCN02-Quy-trinh-chuc-hoi-nghi-hoi-thao-khoa-hoc,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r014,QT.KHCN.02,BM.03-QT.KHCN.02,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTKHCN02-Quy-trinh-chuc-hoi-nghi-hoi-thao-khoa-hoc,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+r015,QT.KHCN.04,BM.01-QT.KHCN.04,ATTACHMENT,DIRECTED,SOURCE_CATEGORY_PAGE,https://qlvb.vimaru.edu.vn/hethongiso/QTKHCN04-Quy-trinh-bien-soan-va-phat-hanh-bai-giang-giao-trinh,PENDING_SOURCE_CHECK,Kiểm tra lại nhãn liên kết trên trang nguồn
+

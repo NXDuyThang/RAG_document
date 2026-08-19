@@ -12,11 +12,15 @@
 - Đã thêm model/DTO cho relations.
 - Đã thêm `RelationService` (có logic chống vòng lặp cho loại quan hệ REPLACES) và `MongoRelationRepository`.
 - Đã thêm endpoints `/api/v1/documents/:documentId/relations` (tạo/liệt kê quan hệ), DELETE `/api/v1/document-relations/:id`.
+- Đã cập nhật workflow trích xuất nội dung PDF để xuất cấu trúc (`StructuredDocument`) với các phần tử `heading`, `paragraph`, `table` qua toạ độ X/Y bằng thư viện `pdf.js` (`pdf-parse`).
+- Chuyển cấu trúc tài liệu sang các đoạn nội dung ngữ nghĩa (`SemanticConverter`) giúp cải thiện chất lượng embedding.
+- Tự động quét các mã số tài liệu (VD: QT.TCHC.03) trong nội dung và tạo liên kết `REFERENCES` thông qua `ReferenceExtractor`.
 - Tích hợp access control (chỉ xem được nếu user có quyền đọc).
 - UI: đã tạo trang quản trị `/admin/documents/[documentId]` và trang cho user `/documents/[documentId]` để hiển thị chi tiết và quản lý các quan hệ tài liệu (REFERENCES, REPLACES, RELATED, ATTACHMENT).
 - Typecheck, unit test và integration test PASS cho F05.
 
 - Worker claim `PENDING` bằng lease/attempt, xác minh checksum, trích xuất PDF/DOCX/DOC/XLSX, lưu bản raw có checksum, chuẩn hóa tối thiểu và tạo chunk overlap kèm provenance/hash.
+- Ghi đè phương thức chunking hỗ trợ cấu trúc theo element (`table` không bị cắt tùy ý nếu không cần thiết).
 - Adapter Ollama gửi batch với timeout/backoff/retry hữu hạn; pipeline kiểm tra count, dimensions và số hữu hạn trước khi ghi.
 - Chunk mang `processing_attempt`; repository kiểm tra lease trước/sau write, dọn attempt cũ, chống trùng bằng unique index và chỉ commit `READY` khi đầy đủ.
 - Startup phục hồi lease hết hạn thành `FAILED/PROCESSING_STALE` và enqueue tài liệu `PENDING`; queue trong process khử trùng job cùng document.

@@ -15,6 +15,7 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"PDF" | "TEXT">("PDF");
   const [rawText, setRawText] = useState<string>("");
+  const [structuredDoc, setStructuredDoc] = useState<any>(null);
   const [newRelation, setNewRelation] = useState({ target_document_id: "", relation_type: "REFERENCES", note: "" });
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
 
@@ -50,7 +51,8 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
               const textRes = await fetch(`${apiBase}/documents/${documentId}/text`, { headers: { authorization: `Bearer ${token}` } });
               if (textRes.ok) {
                   const textBody = await textRes.json();
-                  setRawText(textBody.data.text);
+                  if (textBody.data.text) setRawText(textBody.data.text);
+                  if (textBody.data.structured) setStructuredDoc(textBody.data.structured);
               }
             } catch (e) {
               console.error("Failed to load preview or text", e);
@@ -82,7 +84,8 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
     e.preventDefault();
     setError("");
     setBusy(true);
-    const form = new FormData(e.currentTarget);
+    const formEl = e.currentTarget;
+    const form = new FormData(formEl);
     const target_document_id = form.get("target_document_id") as string;
     const relation_type = form.get("relation_type") as string;
     const note = form.get("note") as string;
@@ -97,7 +100,7 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
         const body = await res.json();
         throw new Error(body.error?.message || "Tạo liên kết thất bại");
       }
-      e.currentTarget.reset();
+      formEl.reset();
       setNewRelation({ target_document_id: "", relation_type: "REFERENCES", note: "" });
       await load();
     } catch (err: any) {
@@ -121,52 +124,188 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
     }
   }
 
-  function renderTextWithLinks() {
-    if (!rawText) return <p style={{ color: "#666" }}>Không có văn bản thô cho tài liệu này.</p>;
-    let result = rawText.normalize("NFC");
-    
-    result = result.replace(/ +/g, ' ');
-    result = result.replace(/ (?=\d+\.\s)/g, '\n\n'); 
-    result = result.replace(/ (?=-\s)/g, '\n');
-    result = result.replace(/ (?=Điều \d+)/gi, '\n\n');
-    result = result.replace(/ (?=Chương [IVXLCDM]+)/gi, '\n\n');
-    result = result.replace(/ (?=[a-z]\)\s)/gi, '\n');
-    result = result.replace(/\n{3,}/g, '\n\n');
+  function renderStructuredContent() {
+    if (!structuredDoc || !structuredDoc.pages) {
+      return <div style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "18px" }}>{rawText || "Không có văn bản thô cho tài liệu này."}</div>;
+    }
 
-    relations.forEach(({ relation, targetDocument }) => {
-      if (targetDocument) {
-        const matchText = relation.note || targetDocument.document_code || targetDocument.title;
-        if (matchText) {
-          const normalizedMatchText = matchText.normalize("NFC");
-          const chars = Array.from(normalizedMatchText.replace(/\s+/g, ''));
-          const regexParts = chars.map(c => {
-            if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
-            if (c === '-') return '[-–—]';
-            return c;
-          });
-          const flexibleCode = regexParts.join('\\s*');
-          const regex = new RegExp(`(${flexibleCode})`, "gi");
-          result = result.replace(regex, `<a href="/admin/documents/${targetDocument.id}" style="color: #0056b3; text-decoration: underline; font-weight: 500; background-color: #e6f2ff; padding: 0 4px; border-radius: 4px;">$1</a>`);
+    function injectLinks(inputText: string) {
+      if (!inputText) return "";
+      let result = inputText;
+      relations.forEach(({ relation, targetDocument }) => {
+        if (targetDocument) {
+          const matchText = relation.note || targetDocument.document_code || targetDocument.title;
+          if (matchText) {
+            const normalizedMatchText = matchText.normalize("NFC");
+            const chars = Array.from(normalizedMatchText.replace(/\s+/g, ''));
+            const regexParts = chars.map(c => {
+              if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
+              if (c === '-') return '[-–—]';
+              return c;
+            });
+            const flexibleCode = regexParts.join('\\s*');
+            const regex = new RegExp(`(${flexibleCode})`, "gi");
+            result = result.replace(regex, `<a href="/admin/documents/${targetDocument.id}" style="color: #0056b3; text-decoration: underline; font-weight: 500; background-color: #e6f2ff; padding: 0 4px; border-radius: 4px;">$1</a>`);
+          }
         }
-      }
-    });
+      });
+      return result;
+    }
+
+    const escapeHtml = (unsafe: string) => unsafe.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
     const containerStyle: React.CSSProperties = { 
-      whiteSpace: "pre-wrap", 
-      padding: "2rem", 
+      whiteSpace: "normal", 
+      padding: "3rem", 
       background: "#fff", 
       borderRadius: "8px", 
-      maxHeight: "800px", 
+      maxHeight: "85vh", 
       overflowY: "auto", 
+      overflowX: "auto",
       border: "1px solid #e2e8f0",
-      fontFamily: "'Segoe UI', system-ui, sans-serif",
-      fontSize: "16px",
-      lineHeight: "1.8",
+      fontFamily: "'Times New Roman', Times, serif",
+      fontSize: "18px",
+      lineHeight: "1.6",
       color: "#1e293b",
       boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
     };
 
-    return <div style={containerStyle} dangerouslySetInnerHTML={{ __html: result }} />;
+    const allElements: any[] = [];
+    structuredDoc.pages.forEach((page: any) => {
+        allElements.push(...page.elements);
+    });
+
+    const mergedElements: any[] = [];
+    let lastTableIndex = -1;
+
+    for (const el of allElements) {
+       let clonedEl = { ...el, rows: el.rows ? [...el.rows] : undefined };
+
+       if (clonedEl.type === "table" && clonedEl.rows && clonedEl.rows.length > 0) {
+           if (lastTableIndex !== -1) {
+               const prevTable = mergedElements[lastTableIndex];
+               const prevCols = prevTable.rows[0].length;
+               const currCols = clonedEl.rows[0].length;
+               
+               if (prevCols === currCols) {
+                   let canMerge = true;
+                   for (let i = lastTableIndex + 1; i < mergedElements.length; i++) {
+                       const midEl = mergedElements[i];
+                       if (midEl.type === "table") { canMerge = false; break; }
+                       if ((midEl.text || "").length > 150) { canMerge = false; break; } 
+                   }
+                   
+                   if (canMerge) {
+                       const header1 = prevTable.rows[0];
+                       const header2 = clonedEl.rows[0];
+                       
+                       let isDuplicateHeader = true;
+                       for (let c = 0; c < prevCols; c++) {
+                           const h1 = (header1[c] || "").trim().toLowerCase().replace(/\s+/g, '');
+                           const h2 = (header2[c] || "").trim().toLowerCase().replace(/\s+/g, '');
+                           if (h1 !== h2) {
+                               isDuplicateHeader = false;
+                               break;
+                           }
+                       }
+                       
+                       if (isDuplicateHeader) {
+                           prevTable.rows.push(...clonedEl.rows.slice(1));
+                       } else {
+                           prevTable.rows.push(...clonedEl.rows);
+                       }
+                       continue;
+                   }
+               }
+           }
+           mergedElements.push(clonedEl);
+           lastTableIndex = mergedElements.length - 1;
+       } else {
+           mergedElements.push(clonedEl);
+       }
+    }
+
+    const renderedElements: React.ReactNode[] = [];
+    mergedElements.forEach((el: any) => {
+        if (el.type === "table" && el.rows) {
+           renderedElements.push(
+             <div key={el.id} style={{ marginBottom: "1rem" }}>
+               <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                 <tbody>
+                   {el.rows.map((row: string[], rIdx: number) => (
+                     <tr key={rIdx}>
+                       {row.map((cell: string, cIdx: number) => (
+                         <td key={cIdx} style={{ border: "1px solid #94a3b8", padding: "8px", verticalAlign: "top", whiteSpace: "pre-wrap" }} dangerouslySetInnerHTML={{ __html: injectLinks(escapeHtml(cell)) }} />
+                       ))}
+                     </tr>
+                   ))}
+                 </tbody>
+               </table>
+             </div>
+           );
+        } else {
+           let text = el.text || "";
+           let lines = text.split('\n');
+           let paragraphs: string[] = [];
+           let currentPara: string[] = [];
+
+           for (let line of lines) {
+             let trimmed = line.trim();
+             if (!trimmed) {
+                 if (currentPara.length > 0) { paragraphs.push(currentPara.join(' ')); currentPara = []; }
+                 continue;
+             }
+             
+             let isNewPara = false;
+             let isBulletOrNumber = trimmed.match(/^([-+*]\s*|->\s*|=>\s*|\d+[-.)]\s*|[IVX]+[-.)]\s*|[a-zA-Z][.)]\s*)/);
+             let isAllUppercase = trimmed === trimmed.toUpperCase() && trimmed.length > 3 && !trimmed.match(/^[0-9\W]+$/);
+             let prevTrimmed = currentPara.length > 0 ? (currentPara[currentPara.length - 1] || "").trim() : "";
+             let previousLineEndedWithPunctuation = prevTrimmed.match(/[.:;!?]["”]?$/);
+             let startsWithCapital = trimmed.match(/^[A-ZĐÁÀẢÃẠÂẤẦẨẪẬĂẮẰẲẴẶÊẾỀỂỄỆÔỐỒỔỖỘƠỚỜỞỠỢƯỨỪỬỮỰÍÌỈĨỊÚÙỦŨỤÝỲỶỸỴ"“]/);
+             let previousLineWasShort = prevTrimmed.length < 70; 
+             let previousIsHeading = currentPara.length === 1 && prevTrimmed.length < 100 && prevTrimmed.match(/^([-+*]\s*|->\s*|=>\s*|\d+[-.)]\s*|[IVX]+[-.)]\s*|[a-zA-Z][.)]\s*)/) && previousLineEndedWithPunctuation;
+
+             if (currentPara.length === 0) {
+                 isNewPara = true;
+             } else if (isBulletOrNumber || isAllUppercase) {
+                 isNewPara = true;
+             } else if (previousIsHeading) {
+                 isNewPara = true;
+             } else if (previousLineEndedWithPunctuation && startsWithCapital && previousLineWasShort) {
+                 isNewPara = true;
+             }
+
+             if (isNewPara && currentPara.length > 0) {
+                 paragraphs.push(currentPara.join(' '));
+                 currentPara = [];
+             }
+             currentPara.push(trimmed);
+           }
+           if (currentPara.length > 0) {
+               paragraphs.push(currentPara.join(' '));
+           }
+
+           paragraphs.forEach((pText, pIdx) => {
+             let escaped = escapeHtml(pText);
+             escaped = escaped.replace(/“([^”]+)”/g, '<i>“$1”</i>').replace(/"([^"]+)"/g, '<i>"$1"</i>');
+             const key = `${el.id}-${pIdx}`;
+             
+             if (el.type === "heading" || pText.match(/^([IVX]+[-.)]|\d+[-.)])\s*/)) {
+                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+             } else if (pText.match(/^[a-z][.)]\s*/)) {
+                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", fontStyle: "italic", marginTop: "0.5rem", marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+             } else if (pText === pText.toUpperCase() && pText.length > 3 && !pText.match(/^[0-9\W]+$/)) {
+                 renderedElements.push(<div key={key} style={{ textAlign: "center", fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+             } else if (pText.match(/^([-+*]|->|=>)\s*/)) {
+                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", paddingLeft: "1.5rem", textIndent: "-1rem" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+             } else {
+                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+             }
+           });
+        }
+      });
+
+    return <div style={{ ...containerStyle, fontFamily: "'Times New Roman', Times, serif" }}>{renderedElements}</div>;
   }
 
   return (
@@ -175,7 +314,11 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
         <p className="eyebrow">QUẢN TRỊ</p>
         <h1>{doc ? doc.title : "Đang tải..."}</h1>
         <nav className="admin-nav">
-          <a href="/admin/documents">Quay lại danh sách</a>
+          <a href="/admin/users">Tài khoản</a>
+          <a href="/admin/departments">Phòng ban</a>
+          <a href="/admin/categories">Danh mục</a>
+          <a href="/admin/documents">Tài liệu</a>
+          <a href="#" onClick={(e) => { e.preventDefault(); sessionStorage.removeItem("access_token"); window.location.href = "/"; }}>Đăng xuất</a>
         </nav>
       </header>
       {error && <p className="error">{error}</p>}
@@ -208,7 +351,7 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
                      <p style={{ marginTop: "1rem", color: "#666" }}>Đang tải bản xem trước...</p>
                  )
              ) : (
-                 <div style={{ marginTop: "1rem" }}>{renderTextWithLinks()}</div>
+                 <div style={{ marginTop: "1rem" }}>{renderStructuredContent()}</div>
              )
           ) : (
              <p style={{ marginTop: "1rem", color: "#666" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>

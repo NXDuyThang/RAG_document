@@ -16,7 +16,7 @@ export interface DocumentRecord {
 export interface DocumentListFilter { page: number; limit: number; query?: string; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType }
 export interface DocumentRepository {
   ensureIndexes(): Promise<void>; list(filter: DocumentListFilter, accessFilter: Record<string, unknown>): Promise<{ documents: DocumentRecord[]; total: number }>;
-  findById(id: string): Promise<DocumentRecord | null>; create(record: Omit<DocumentRecord, "id">): Promise<DocumentRecord>;
+  findById(id: string): Promise<DocumentRecord | null>; findByCode(code: string): Promise<DocumentRecord | null>; create(record: Omit<DocumentRecord, "id">): Promise<DocumentRecord>;
   update(id: string, values: Partial<DocumentRecord>): Promise<DocumentRecord | null>; softDelete(id: string, actor: string): Promise<DocumentRecord | null>;
   retryFailed(id: string): Promise<DocumentRecord | null>; completeCleanup(id: string): Promise<void>;
   failCleanup(id: string, error: { code: string; message: string }): Promise<void>; cleanupResources(id: string): Promise<void>;

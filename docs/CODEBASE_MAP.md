@@ -30,11 +30,16 @@ apps/
         types.ts                   # Document record, repository contract và DTO mapper
         DocumentService.ts         # Upload, quyền đọc, metadata, delete, retry, download
       domain/processing/
-        TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu
-        Chunker.ts                 # Chunk overlap, provenance và content hash
-        ProcessingService.ts       # Lease pipeline, embedding validation và trạng thái
+        TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu, có cấu trúc bbox
+        SemanticConverter.ts       # Chuyển đổi element cấu trúc thành text semantic cho nhúng
+        Chunker.ts                 # Chunk overlap, provenance, bảo toàn table structure
+        ProcessingService.ts       # Pipeline, lưu cấu trúc, trích xuất References
         ProcessingMetrics.ts       # Metrics tiến trình/embedding trong process
         types.ts                   # Contract extraction/chunk/repository
+      domain/relations/
+        types.ts
+        RelationService.ts
+        ReferenceExtractor.ts      # Trích xuất mã số tài liệu từ text để tự động tạo liên kết
       interfaces/http/
         authMiddleware.ts          # Xác thực token và tải User hiện hành
         authRoutes.ts              # Endpoint auth/users và login rate limit
