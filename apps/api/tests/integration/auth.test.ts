@@ -4,6 +4,7 @@ import request from "supertest";
 import { createApp } from "../../src/app";
 import type { UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
+import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 
 const secret = "integration-test-secret-that-is-long-enough";
 const departmentId = "64b000000000000000000001";
@@ -18,7 +19,7 @@ async function fixture(loginLimit = 20) {
     { id: "64a000000000000000000003", username: "locked", password_hash: await bcrypt.hash("LockedPass123!", 4), display_name: "Locked", role: "USER", department_id: departmentId, status: "LOCKED", token_version: 1, created_at: now, updated_at: now },
   ];
   const users = new InMemoryUsers(records); const audits = new InMemoryAudits();
-  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
+  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
   return { app, users, audits };
 }
 

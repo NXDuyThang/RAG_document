@@ -1,0 +1,142 @@
+import crypto from "crypto";
+import { ForbiddenError } from "../../common/errors/httpErrors";
+import { NotFoundError, ValidationError } from "../../common/errors/AppError";
+import type { UserRecord, AuditRepository } from "../auth/types";
+import type { DocumentRelationRecord, RelationRepository } from "./types";
+import { DocumentService } from "../documents/DocumentService";
+import type { RelationType } from "@document-rag/contracts";
+
+export interface CreateRelationInput {
+  target_document_id: string;
+  relation_type: RelationType;
+  note?: string;
+}
+
+export class RelationService {
+  constructor(
+    private readonly repo: RelationRepository,
+    private readonly documents: DocumentService,
+    private readonly audits?: AuditRepository
+  ) {}
+
+  private async audit(action: string, actor: UserRecord, relationId: string, sourceId: string, targetId: string, type: RelationType) {
+    await this.audits?.write({
+      actor_user_id: actor.id,
+      action,
+      resource_type: "DOCUMENT_RELATION",
+      resource_id: relationId,
+      request_id: crypto.randomUUID(),
+      outcome: "SUCCESS",
+      created_at: new Date(),
+    });
+  }
+
+  async createRelation(sourceId: string, input: CreateRelationInput, actor: UserRecord): Promise<DocumentRelationRecord> {
+    if (actor.role !== "ADMIN") throw new ForbiddenError();
+    if (sourceId === input.target_document_id) throw new ValidationError("Source and target documents must be different");
+
+    const sourceDoc = await this.documents.get(sourceId, actor);
+    const targetDoc = await this.documents.get(input.target_document_id, actor);
+
+    if (sourceDoc.status !== "READY" || targetDoc.status !== "READY") {
+      throw new ValidationError("Both documents must be in READY state");
+    }
+
+    let actualSource = sourceId;
+    let actualTarget = input.target_document_id;
+
+    if (input.relation_type === "RELATED") {
+      if (sourceId > input.target_document_id) {
+        actualSource = input.target_document_id;
+        actualTarget = sourceId;
+      }
+    } else if (input.relation_type === "REPLACES") {
+      await this.checkReplacesCycle(actualSource, actualTarget);
+    }
+
+    const note = input.note ? input.note.trim() : null;
+
+    const created = await this.repo.create({
+      source_document_id: actualSource,
+      target_document_id: actualTarget,
+      relation_type: input.relation_type,
+      note,
+      created_by: actor.id,
+      created_at: new Date(),
+    });
+
+    await this.audit("DOCUMENT_RELATION_CREATED", actor, created.id, sourceId, input.target_document_id, input.relation_type);
+    return created;
+  }
+
+  private async checkReplacesCycle(sourceId: string, targetId: string) {
+    const visited = new Set<string>();
+    let current = targetId;
+
+    while (current) {
+      if (current === sourceId) {
+        throw new ValidationError("Cycle detected in REPLACES relation");
+      }
+      visited.add(current);
+      
+      const outgoing = await this.repo.findOutgoing(current);
+      const replacedBy = outgoing.find(r => r.relation_type === "REPLACES");
+      
+      if (replacedBy) {
+        current = replacedBy.target_document_id;
+        if (visited.has(current)) break;
+      } else {
+        break;
+      }
+    }
+  }
+
+  async listRelations(documentId: string, direction: "OUTGOING" | "INCOMING" | "BOTH", actor?: UserRecord) {
+    await this.documents.get(documentId, actor); // ensure document exists and accessible
+
+    const relations: DocumentRelationRecord[] = [];
+
+    if (direction === "OUTGOING" || direction === "BOTH") {
+      relations.push(...await this.repo.findOutgoing(documentId));
+      const related = await this.repo.findRelated(documentId);
+      for (const r of related) {
+        if (!relations.find(x => x.id === r.id)) relations.push(r);
+      }
+    }
+
+    if (direction === "INCOMING" || direction === "BOTH") {
+      relations.push(...await this.repo.findIncoming(documentId));
+      if (direction === "INCOMING") {
+        const related = await this.repo.findRelated(documentId);
+        for (const r of related) {
+          if (!relations.find(x => x.id === r.id)) relations.push(r);
+        }
+      }
+    }
+
+    const uniqueRelations = Array.from(new Map(relations.map(r => [r.id, r])).values());
+    const validRelations: { relation: DocumentRelationRecord; targetDocument: any }[] = [];
+
+    for (const r of uniqueRelations) {
+      const otherDocId = r.source_document_id === documentId ? r.target_document_id : r.source_document_id;
+      try {
+        const otherDoc = await this.documents.get(otherDocId, actor);
+        validRelations.push({ relation: r, targetDocument: otherDoc });
+      } catch {
+        // ignore if not found or unauthorized
+      }
+    }
+
+    return validRelations;
+  }
+
+  async deleteRelation(id: string, actor: UserRecord) {
+    if (actor.role !== "ADMIN") throw new ForbiddenError();
+    const relation = await this.repo.findById(id);
+    if (!relation) throw new NotFoundError("Relation not found");
+
+    await this.repo.delete(id);
+    await this.audit("DOCUMENT_RELATION_DELETED", actor, id, relation.source_document_id, relation.target_document_id, relation.relation_type);
+    return relation;
+  }
+}

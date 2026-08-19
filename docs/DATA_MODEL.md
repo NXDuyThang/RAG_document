@@ -104,6 +104,7 @@ Chỉ mục: unique `{ code: 1 }`.
     message: string;
   };
   embedding_model?: string;
+  processing_fingerprint?: string; // SHA-256 của checksum + model + cấu hình chunk
   chunk_count: number;
   created_by: ObjectId;
   created_at: Date;
@@ -149,6 +150,7 @@ Chỉ mục:
   token_count?: number;
   embedding: number[];
   embedding_model: string;
+  processing_attempt: number;       // attempt đã tạo chunk; dùng loại kết quả worker cũ
   created_at: Date;
 }
 ```
@@ -164,7 +166,22 @@ Không coi metadata quyền trong chunk là nguồn sự thật độc lập. Qu
 
 Khi dựng DTO search/citation, `page_number` trong OpenAPI lấy từ `page_from`; `source_location` dùng cho DOCX hoặc vị trí không có số trang. Không được tự tạo số trang nếu parser không cung cấp.
 
-## 7. document_relations
+## 7. document_extractions
+
+```ts
+{
+  _id: ObjectId;
+  document_id: ObjectId;
+  processing_attempt: number;
+  raw_text: string;                 // bản parser gốc để đối chiếu, không đưa vào log/API
+  raw_checksum_sha256: string;
+  created_at: Date;
+}
+```
+
+Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải còn đúng lease và attempt trước/sau khi ghi; bản raw không thay thế tệp gốc trong private storage.
+
+## 8. document_relations
 
 ```ts
 {
@@ -187,7 +204,7 @@ Quy tắc:
 - Với `REPLACES`, `source` là tài liệu mới và `target` là tài liệu bị thay thế.
 - Xóa document phải xử lý relation có source hoặc target tương ứng.
 
-## 8. chats
+## 9. chats
 
 Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhóm lịch sử, không bắt buộc LLM sử dụng toàn bộ hội thoại làm ngữ cảnh.
 
@@ -227,7 +244,7 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
 
 Chỉ mục: `{ user_id: 1, created_at: -1 }`, `{ session_id: 1, created_at: 1 }`.
 
-## 9. feedback
+## 10. feedback
 
 ```ts
 {
@@ -244,7 +261,7 @@ Chỉ mục: `{ user_id: 1, created_at: -1 }`, `{ session_id: 1, created_at: 1 }
 
 Chỉ mục: unique `{ chat_id: 1, user_id: 1 }` để một người chỉ có một đánh giá hiện hành cho một lượt trả lời.
 
-## 10. audit_logs
+## 11. audit_logs
 
 ```ts
 {
@@ -262,7 +279,7 @@ Chỉ mục: unique `{ chat_id: 1, user_id: 1 }` để một người chỉ có 
 
 Không đưa password, JWT, secret, toàn bộ nội dung tài liệu, embedding hoặc prompt đầy đủ vào `metadata`.
 
-## 11. Quy tắc xóa và xử lý lại
+## 12. Quy tắc xóa và xử lý lại
 
 - Xóa document: ghi `deleted_at`, `deleted_by`, `cleanup_pending=true` trước để ẩn tài liệu ngay, sau đó enqueue cleanup tệp/chunk/relation. Thành công đặt `cleanup_pending=false`; thất bại giữ cờ và mã lỗi an toàn để tiến trình khởi động/maintenance retry. HTTP 204 chỉ xác nhận logical delete, không tuyên bố tệp vật lý đã bị hủy ngay.
 - Retry chỉ từ `FAILED`: chuyển lại `PENDING`, enqueue một job; worker claim bằng lease, tăng `processing_attempts`, xóa chunk dở dang rồi xử lý lại. Request retry đồng thời phải tạo tối đa một attempt mới.

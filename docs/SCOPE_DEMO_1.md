@@ -11,10 +11,10 @@
 
 ### 1.2 Quản lý tài liệu
 
-- Nhận PDF có lớp văn bản và DOCX.
+- Nhận PDF có lớp văn bản, DOCX, DOC và XLSX.
 - Kiểm tra quyền tải lên, phần mở rộng, MIME, dung lượng và metadata bắt buộc.
 - Lưu tệp gốc trong vùng không public; lưu checksum, phiên bản và trạng thái.
-- Xem danh sách, chi tiết, tải xuống, cập nhật metadata, xóa và xử lý lại.
+- Xem danh sách, chi tiết, xem trực tiếp nội dung trên web (với PDF), tải xuống, cập nhật metadata, xóa và xử lý lại.
 - Trạng thái xử lý: `PENDING`, `PROCESSING`, `READY`, `FAILED`.
 
 ### 1.3 Liên kết tài liệu cấp 1
@@ -58,7 +58,7 @@
 ## 3. Dữ liệu demo
 
 - 25 tài liệu công khai từ Hệ thống quản lý văn bản Đại học Hàng hải Việt Nam.
-- Bản `.doc` được giữ nguyên trong vùng `original`; bản sao được chuyển sang DOCX/PDF để nạp.
+- Tệp `.doc` và `.xlsx` được hệ thống xử lý trực tiếp.
 - 4 phòng ban, 6 tài khoản test và tối thiểu 15 quan hệ đã được kiểm chứng.
 - Câu hỏi đánh giá chỉ được chuyển sang trạng thái `VERIFIED` sau khi đối chiếu nội dung thực tế.
 

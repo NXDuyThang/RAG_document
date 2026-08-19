@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu
 
-Biến PDF/DOCX đã tiếp nhận thành các đoạn có thể truy vết, tạo embedding bằng Ollama và lập chỉ mục Atlas Vector Search mà không làm thay đổi ý nghĩa tài liệu.
+Biến PDF, DOCX, DOC và XLSX đã tiếp nhận thành các đoạn có thể truy vết, tạo embedding bằng Ollama và lập chỉ mục Atlas Vector Search mà không làm thay đổi ý nghĩa tài liệu.
 
 ## 2. Phụ thuộc
 
@@ -12,7 +12,7 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 
 1. Claim job theo `document_id + processing_attempts`; chỉ nhận document `PENDING`, đặt `PROCESSING` và lease.
 2. Đọc tệp từ private storage, xác minh checksum.
-3. Trích xuất văn bản và thông tin trang bằng parser phù hợp PDF hoặc DOCX.
+3. Trích xuất văn bản và thông tin trang bằng parser phù hợp (PDF, DOCX, DOC, XLSX).
 4. Lưu/ghi dấu bản trích xuất thô để có thể đối chiếu.
 5. Làm sạch tối thiểu theo mục 4.
 6. Chia đoạn có overlap, ưu tiên ranh giới tiêu đề/đoạn văn.
@@ -38,7 +38,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 - Không tạo chunk rỗng hoặc chỉ có ký tự trang trí.
 - Mỗi chunk lưu `document_id`, `chunk_index`, `content`, `content_hash`, `page_from`, `page_to`, `source_location`, `heading_path`, embedding và `embedding_model`.
 - `chunk_index` liên tục từ 0 trong một document.
-- Nếu parser không cung cấp trang cho DOCX, lưu vị trí đoạn/heading tương đương và để page null theo schema; không bịa số trang.
+- Nếu parser không cung cấp trang cho DOCX/DOC/XLSX, lưu vị trí đoạn/heading tương đương và để page null theo schema; không bịa số trang.
 - Cùng nội dung/cấu hình/model phải cho fingerprint để tránh index lại không cần thiết.
 
 ## 6. Ollama và vector index
@@ -59,7 +59,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 
 ## 8. Kiểm thử bắt buộc
 
-- Parser PDF/DOCX fixture nhỏ; Unicode NFC; khoảng trắng; tiêu đề, bullet và bảng không bị ghép sai.
+- Parser PDF/DOCX/DOC/XLSX fixture nhỏ; Unicode NFC; khoảng trắng; tiêu đề, bullet và bảng không bị ghép sai.
 - Chunk overlap, chunk index, provenance và content hash.
 - Embedding sai số chiều/số lượng/NaN bị từ chối.
 - Timeout Ollama, retry thành công, retry cạn và trạng thái FAILED.
@@ -69,7 +69,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 
 ## 9. Tiêu chí hoàn thành
 
-- Một PDF và một DOCX tiếng Việt từ manifest đạt `READY` với chunk truy vết được về nguồn.
+- Một PDF, một DOCX tiếng Việt (và tùy chọn DOC, XLSX) từ manifest đạt `READY` với chunk truy vết được về nguồn.
 - Atlas vector index được mô tả trong hướng dẫn cài đặt, đúng dimensions.
 - Không có bước dùng LLM để viết lại nội dung.
 - Metrics tối thiểu: queue depth, processing duration, success/failure count và embedding latency.

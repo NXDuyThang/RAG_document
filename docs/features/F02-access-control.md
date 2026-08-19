@@ -2,6 +2,7 @@
 
 ## 1. Mục tiêu
 
+
 Tạo nguồn dữ liệu phòng ban/danh mục và một `DocumentAccessService` duy nhất để mọi API, tìm kiếm và RAG áp dụng cùng quy tắc quyền.
 
 ## 2. Phụ thuộc

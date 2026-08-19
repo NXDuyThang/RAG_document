@@ -1,6 +1,6 @@
 # Codebase Map
 
-Cấu trúc thực tế sau F00:
+Cấu trúc thực tế sau phần triển khai F04:
 
 ```text
 package.json                       # Quality gate và script dev toàn monorepo
@@ -21,37 +21,81 @@ apps/
       domain/auth/
         types.ts                   # User, repository contract và DTO mapper
         AuthService.ts             # Login, JWT, vòng đời và luật Admin cuối cùng
+      domain/access/
+        DocumentAccessService.ts   # Nguồn sự thật quyền tài liệu CONSUME/MANAGE
+      domain/masterData/
+        types.ts                   # Record, repository contract và DTO mapper
+        MasterDataService.ts       # Luật phòng ban, danh mục và hierarchy
+      domain/documents/
+        types.ts                   # Document record, repository contract và DTO mapper
+        DocumentService.ts         # Upload, quyền đọc, metadata, delete, retry, download
+      domain/processing/
+        TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu
+        Chunker.ts                 # Chunk overlap, provenance và content hash
+        ProcessingService.ts       # Lease pipeline, embedding validation và trạng thái
+        ProcessingMetrics.ts       # Metrics tiến trình/embedding trong process
+        types.ts                   # Contract extraction/chunk/repository
       interfaces/http/
         authMiddleware.ts          # Xác thực token và tải User hiện hành
         authRoutes.ts              # Endpoint auth/users và login rate limit
+        masterDataRoutes.ts        # API phòng ban/danh mục F02
+        documentRoutes.ts          # API vòng đời tài liệu F03 và multipart parser
         validation.ts              # Zod schema strict cho body/query/path
       infrastructure/
         mongodb/
           connection.ts            # MongoClient lifecycle
           authRepositories.ts      # users/departments/audit_logs và index
-        storage/StorageProvider.ts
+          masterDataRepository.ts  # CRUD departments/categories và kiểm tra usage
+          documentAccessFilters.ts # Adapter ACL filter dùng BSON ObjectId
+          documentRepository.ts    # Mongo documents collection và index
+          processingRepository.ts  # Lease, raw extraction, chunk/index và stale recovery
+        storage/
+          StorageProvider.ts       # Contract private file storage
+          LocalStorageProvider.ts  # Local private storage adapter
         ollama/EmbeddingProvider.ts
         ollama/LlmProvider.ts
         queue/ProcessingQueue.ts
+        queue/InMemoryProcessingQueue.ts # Queue dedupe và worker handler trong process
       scripts/
         demoUsersConfig.ts        # Validate password seed từ environment
         seedDemoUsers.ts          # Nạp idempotent admin và nhân viên TCHC
     tests/
+      unit/relationService.test.ts # Logic vòng lặp quan hệ F05
+      integration/relations.test.ts # API/Quyền quan hệ F05
       unit/env.test.ts
       unit/authService.test.ts
       unit/demoUsersConfig.test.ts
       integration/health.test.ts
       integration/auth.test.ts
+      integration/masterData.test.ts
+      integration/documentAccessFilters.test.ts
+      unit/documentAccessService.test.ts
+      unit/masterDataService.test.ts
+      unit/documentService.test.ts   # Nghiệp vụ lifecycle, ACL và cleanup F03
+      unit/localStorageProvider.test.ts # Storage provider contract và traversal
+      unit/processingPrimitives.test.ts # PDF/DOCX, chuẩn hóa, chunk/provenance
+      unit/processingService.test.ts # Pipeline, validation, idempotency và recovery
+      unit/ollamaEmbeddingProvider.test.ts # Timeout/retry/batch Ollama
+      unit/processingQueue.test.ts # Dedupe và queue depth
+      integration/documentManagement.test.ts # API multipart/lifecycle/quyền F03
       helpers/inMemoryAuth.ts       # Adapter cô lập cho test F01
+      helpers/inMemoryMasterData.ts # Adapter cô lập cho test F02
     tsconfig.build.json             # Chỉ emit source vào dist
   web/
     src/app/layout.tsx              # Next.js root layout
     src/app/page.tsx                # Login F01
     src/app/admin/users/page.tsx    # Quản trị tài khoản tối thiểu
+    src/app/admin/master-data-page.tsx # UI master data dùng chung, ẩn write action theo role
+    src/app/admin/departments/page.tsx # Quản trị phòng ban
+    src/app/admin/categories/page.tsx  # Quản trị danh mục
+    src/app/admin/documents/page.tsx   # UI Admin upload/trạng thái tài liệu F03
+    src/app/admin/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 Admin)
+    src/app/documents/page.tsx         # UI User list/download tài liệu trong quyền
+    src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
     src/app/styles.css              # Giao diện login/admin responsive
 packages/
   contracts/
-    src/index.ts                    # Health, error, auth và User DTO dùng chung
+    src/index.ts                    # Health, error, auth, master data và ACL enums dùng chung
 ```
 
 Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ được thêm trong feature tương ứng.
