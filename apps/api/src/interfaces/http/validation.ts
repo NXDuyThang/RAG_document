@@ -26,6 +26,7 @@ export const schemas = {
   departmentId: z.object({ departmentId: objectId }),
   categoryId: z.object({ categoryId: objectId }),
   listDepartments: z.strictObject({ status: masterStatus.optional() }),
+  listCategories: z.strictObject({ status: masterStatus.optional() }),
   createDepartment: z.strictObject({ name: z.string().trim().min(1).max(200), code: departmentCode, parent_id: objectId.optional() }),
   updateDepartment: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), parent_id: objectId.nullable().optional(), status: masterStatus.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   createCategory: z.strictObject({ name: z.string().trim().min(1).max(200), code: categoryCode, description: z.string().trim().max(1000).optional() }),

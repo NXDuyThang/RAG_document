@@ -53,8 +53,8 @@ export class MasterDataService {
     return updated;
   }
 
-  listCategories(user: UserRecord): Promise<CategoryRecord[]> {
-    return this.repository.listCategories(user.role === "ADMIN" ? undefined : "ACTIVE");
+  listCategories(user: UserRecord, requestedStatus?: MasterStatus): Promise<CategoryRecord[]> {
+    return this.repository.listCategories(user.role === "ADMIN" ? requestedStatus : "ACTIVE");
   }
 
   async getCategory(id: string, user: UserRecord): Promise<CategoryRecord> {

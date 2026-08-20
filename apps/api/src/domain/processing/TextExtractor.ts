@@ -126,8 +126,8 @@ export class PdfTextExtractor implements TextExtractor {
                  if (lastRight !== -1) {
                      const gap = i.x - lastRight;
                      // A typical space width is ~20-30% of font height.
-                     // We use a dynamic threshold based on height, with a minimum of 3.5 to avoid splitting words like "Thô ng"
-                     const spaceThreshold = Math.max(i.height * 0.2, 3.5);
+                     // Lowered the threshold to 1.5 to catch smaller spaces in Vietnamese text
+                     const spaceThreshold = Math.max(i.height * 0.1, 1.5);
                      
                      if (gap > 25) { 
                         lineText += " \t "; // Use a distinct separator

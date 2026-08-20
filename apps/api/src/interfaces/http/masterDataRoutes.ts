@@ -23,8 +23,8 @@ export function createMasterDataRouter(auth: AuthService, service: MasterDataSer
     try { const record = await service.updateDepartment(req.params.departmentId!, req.validated as UpdateDepartmentInput, req.currentUser!); res.json({ data: toDepartmentDto(record) }); } catch (error) { next(error); }
   });
 
-  router.get("/categories", authenticated, validate("query", schemas.emptyQuery), async (req, res, next) => {
-    try { const records = await service.listCategories(req.currentUser!); res.json({ data: records.map(toCategoryDto) }); } catch (error) { next(error); }
+  router.get("/categories", authenticated, validate("query", schemas.listCategories), async (req, res, next) => {
+    try { const { status } = req.validated as { status?: "ACTIVE" | "INACTIVE" }; const records = await service.listCategories(req.currentUser!, status); res.json({ data: records.map(toCategoryDto) }); } catch (error) { next(error); }
   });
   router.post("/categories", ...admin, validate("body", schemas.createCategory), async (req, res, next) => {
     try { const record = await service.createCategory(req.validated as CreateCategoryInput, req.currentUser!); res.status(201).json({ data: toCategoryDto(record) }); } catch (error) { next(error); }

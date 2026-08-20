@@ -127,7 +127,7 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
             });
             const flexibleCode = regexParts.join('\\s*');
             const regex = new RegExp(`(${flexibleCode})`, "gi");
-            result = result.replace(regex, `<a href="/documents/${targetDocument.id}" style="color: #0056b3; text-decoration: underline; font-weight: 500; background-color: #e6f2ff; padding: 0 4px; border-radius: 4px;">$1</a>`);
+            result = result.replace(regex, `<a href="/documents/${targetDocument.id}" style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
           }
         }
       });
@@ -237,23 +237,29 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
                  if (currentPara.length > 0) { paragraphs.push(currentPara.join(' ')); currentPara = []; }
                  continue;
              }
+             if (/^\d+$/.test(trimmed)) {
+                 // Ignore isolated numbers (likely page numbers or PDF artifact)
+                 continue;
+             }
              
              let isNewPara = false;
              let isBulletOrNumber = trimmed.match(/^([-+*]\s*|->\s*|=>\s*|\d+[-.)]\s*|[IVX]+[-.)]\s*|[a-zA-Z][.)]\s*)/);
              let isAllUppercase = trimmed === trimmed.toUpperCase() && trimmed.length > 3 && !trimmed.match(/^[0-9\W]+$/);
              let prevTrimmed = currentPara.length > 0 ? (currentPara[currentPara.length - 1] || "").trim() : "";
              let previousLineEndedWithPunctuation = prevTrimmed.match(/[.:;!?]["”]?$/);
-             let startsWithCapital = trimmed.match(/^[A-ZĐÁÀẢÃẠÂẤẦẨẪẬĂẮẰẲẴẶÊẾỀỂỄỆÔỐỒỔỖỘƠỚỜỞỠỢƯỨỪỬỮỰÍÌỈĨỊÚÙỦŨỤÝỲỶỸỴ"“]/);
+             let previousLineEndedWithComma = prevTrimmed.match(/,$/);
+             let startsWithCapital = trimmed.match(/^[A-ZĐÁÀẢÃẠÂẤẦẨẪẬĂẮẰẲẴẶÊẾỀỂỄỆÔỐỒỔỖỘƠỚỜỞỠỢƯỨỪỬỮỰÍÌỈĨỊÚÙỦŨỤÝỲỶỸỴ"“(]/);
              let previousLineWasShort = prevTrimmed.length < 70; 
              let previousIsHeading = currentPara.length === 1 && prevTrimmed.length < 100 && prevTrimmed.match(/^([-+*]\s*|->\s*|=>\s*|\d+[-.)]\s*|[IVX]+[-.)]\s*|[a-zA-Z][.)]\s*)/) && previousLineEndedWithPunctuation;
+             let prevIsAllUppercase = prevTrimmed === prevTrimmed.toUpperCase() && prevTrimmed.length > 3 && !prevTrimmed.match(/^[0-9\W]+$/);
 
              if (currentPara.length === 0) {
                  isNewPara = true;
              } else if (isBulletOrNumber || isAllUppercase) {
                  isNewPara = true;
-             } else if (previousIsHeading) {
+             } else if (previousIsHeading || prevIsAllUppercase) {
                  isNewPara = true;
-             } else if (previousLineEndedWithPunctuation && startsWithCapital && previousLineWasShort) {
+             } else if (startsWithCapital && previousLineWasShort && !previousLineEndedWithComma) {
                  isNewPara = true;
              }
 
