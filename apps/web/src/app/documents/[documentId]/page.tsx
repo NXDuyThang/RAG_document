@@ -1,15 +1,28 @@
 "use client";
 import { useEffect, useState } from "react";
+import UserLayout from "../../../components/UserLayout";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
 interface Document { id: string; title: string; document_code: string | null; status: string; access_level: string; original_file_name: string; file_type: string; }
-interface Relation { id: string; source_document_id: string; target_document_id: string; relation_type: string; note?: string; target_document?: Document; }
+interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
+
+function safeExternalUrl(value: string | null) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export default function DocumentDetailPage({ params }: { params: { documentId: string } }) {
   const { documentId } = params;
   const [doc, setDoc] = useState<Document | null>(null);
-  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document }[]>([]);
+  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -81,55 +94,28 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
     URL.revokeObjectURL(url); setBusy(false);
   }
 
-  const groupBy = (type: string) => relations.filter(r => r.relation.relation_type === type);
-
-  function injectLinks(inputText: string) {
-    if (!inputText) return "";
-    let result = inputText.normalize("NFC");
-    relations.forEach(({ relation, targetDocument }) => {
-      if (targetDocument) {
-        const matchText = relation.note || targetDocument.document_code || targetDocument.title;
-        if (matchText) {
-          const normalizedMatchText = matchText.normalize("NFC");
-          const chars = Array.from(normalizedMatchText.replace(/\s+/g, ''));
-          const regexParts = chars.map(c => {
-            if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
-            if (c === '-') return '[-–—]';
-            return c;
-          });
-          const flexibleCode = regexParts.join('\\s*');
-          const regex = new RegExp(`(${flexibleCode})`, "gi");
-          result = result.replace(regex, `<a href="/documents/${targetDocument.id}" style="color: #0056b3; text-decoration: underline; font-weight: 500; background-color: #e6f2ff; padding: 0 4px; border-radius: 4px;">$1</a>`);
-        }
-      }
-    });
-    return result;
-  }
-
   function renderStructuredContent() {
     if (!structuredDoc || !structuredDoc.pages) {
-      return <div style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "18px" }}>{rawText || "Không có văn bản thô cho tài liệu này."}</div>;
+      return <div style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px" }}>{rawText || "Không có văn bản thô cho tài liệu này."}</div>;
     }
 
     function injectLinks(inputText: string) {
       if (!inputText) return "";
       let result = inputText;
       relations.forEach(({ relation, targetDocument }) => {
-        if (targetDocument) {
-          const matchText = relation.note || targetDocument.document_code || targetDocument.title;
-          if (matchText) {
-            const normalizedMatchText = matchText.normalize("NFC");
-            const chars = Array.from(normalizedMatchText.replace(/\s+/g, ''));
-            const regexParts = chars.map(c => {
-              if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
-              if (c === '-') return '[-–—]';
-              return c;
-            });
-            const flexibleCode = regexParts.join('\\s*');
-            const regex = new RegExp(`(${flexibleCode})`, "gi");
-            result = result.replace(regex, `<a href="/documents/${targetDocument.id}" style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
-          }
-        }
+        const externalUrl = safeExternalUrl(relation.target_url);
+        const href = targetDocument ? `/documents/${targetDocument.id}` : externalUrl;
+        const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
+        if (!href || !matchText) return;
+        const chars = Array.from(matchText.normalize("NFC").replace(/\s+/g, ''));
+        const regexParts = chars.map(c => {
+          if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
+          if (c === '-') return '[-–—]';
+          return c;
+        });
+        const regex = new RegExp(`(${regexParts.join('\\s*')})`, "gi");
+        const externalAttributes = externalUrl ? ' target="_blank" rel="noopener noreferrer"' : '';
+        result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
       });
       return result;
     }
@@ -146,7 +132,7 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
       overflowX: "auto",
       border: "1px solid #e2e8f0",
       fontFamily: "'Times New Roman', Times, serif",
-      fontSize: "18px",
+      fontSize: "14px",
       lineHeight: "1.6",
       color: "#1e293b",
       boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
@@ -277,17 +263,24 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
              let escaped = escapeHtml(pText);
              escaped = escaped.replace(/“([^”]+)”/g, '<i>“$1”</i>').replace(/"([^"]+)"/g, '<i>"$1"</i>');
              const key = `${el.id}-${pIdx}`;
+             const savedStyle: React.CSSProperties = {
+               ...(el.style?.fontSize ? { fontSize: `${el.style.fontSize}px` } : {}),
+               ...(el.style?.bold !== undefined ? { fontWeight: el.style.bold ? "bold" : "normal" } : {}),
+               ...(el.style?.italic !== undefined ? { fontStyle: el.style.italic ? "italic" : "normal" } : {}),
+               ...(el.style?.underline !== undefined ? { textDecoration: el.style.underline ? "underline" : "none" } : {}),
+               ...(el.style?.alignment ? { textAlign: el.style.alignment } : {}),
+             };
              
              if (el.type === "heading" || pText.match(/^([IVX]+[-.)]|\d+[-.)])\s*/)) {
-                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else if (pText.match(/^[a-z][.)]\s*/)) {
-                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", fontStyle: "italic", marginTop: "0.5rem", marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", fontStyle: "italic", marginTop: "0.5rem", marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else if (pText === pText.toUpperCase() && pText.length > 3 && !pText.match(/^[0-9\W]+$/)) {
-                 renderedElements.push(<div key={key} style={{ textAlign: "center", fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ textAlign: "center", fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else if (pText.match(/^([-+*]|->|=>)\s*/)) {
-                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", paddingLeft: "1.5rem", textIndent: "-1rem" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", paddingLeft: "1.5rem", textIndent: "-1rem", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else {
-                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              }
            });
         }
@@ -297,111 +290,80 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
   }
 
   return (
-    <main className="admin">
-      <header>
-        <p className="eyebrow">TÀI LIỆU</p>
-        <h1>{doc ? doc.title : "Đang tải..."}</h1>
-        <nav className="admin-nav">
-          <a href="/documents">Quay lại danh sách</a>
-        </nav>
-      </header>
-      {error && <p className="error">{error}</p>}
-
-      {doc && (
-        <section className="card list" style={{ marginBottom: "2rem" }}>
-          <h2>Thông tin chung</h2>
-          <article>
+    <UserLayout title={doc ? doc.title : "Đang tải..."} activePath="/documents" hideTitle={true}>
+      {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
+      
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+        
+        {/* Thông tin chung & Nội dung */}
+        {doc ? (
+          <section className="card">
+            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thông tin chung</h2>
+            
             <div>
-              <strong>{doc.title}</strong>
-              <span>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
+              <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "white" }}>{doc.title}</strong>
+              <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
             </div>
-            <button className="primary" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
-          </article>
 
-          {doc.status === "READY" && (
-            <div style={{ marginTop: "1rem", display: "flex", gap: "10px" }}>
-              {doc.file_type === "PDF" && (
-                <button className={viewMode === "PDF" ? "primary" : "secondary"} onClick={() => setViewMode("PDF")}>Xem bản gốc (PDF)</button>
+            <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              {doc.status === "READY" && (
+                <>
+                  {doc.file_type === "PDF" && (
+                    <button className={viewMode === "PDF" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("PDF")}>Xem bản gốc (PDF)</button>
+                  )}
+                  <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản (Có liên kết)</button>
+                </>
               )}
-              <button className={viewMode === "TEXT" ? "primary" : "secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản (Có liên kết)</button>
+              <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
             </div>
-          )}
 
-          {doc.status === "READY" ? (
-            viewMode === "PDF" && doc.file_type === "PDF" ? (
-              previewUrl ? (
-                <iframe src={previewUrl} style={{ width: "100%", height: "800px", border: "1px solid #ddd", borderRadius: "8px", marginTop: "1rem" }} title="Nội dung tài liệu" />
-              ) : (
-                <p style={{ marginTop: "1rem", color: "#666" }}>Đang tải bản xem trước...</p>
-              )
+            {doc.status === "READY" ? (
+                viewMode === "PDF" && doc.file_type === "PDF" ? (
+                   previewUrl ? (
+                       <iframe src={previewUrl || undefined} style={{ width: "100%", height: "1000px", border: "1px solid #334155", borderRadius: "8px", marginTop: "16px", background: "#f8f9fa" }} title="Nội dung tài liệu" />
+                   ) : (
+                       <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Đang tải bản xem trước...</p>
+                   )
+               ) : (
+                   <div style={{ marginTop: "16px" }}>{renderStructuredContent()}</div>
+               )
             ) : (
-              <div style={{ marginTop: "1rem" }}>{renderStructuredContent()}</div>
-            )
-          ) : (
-            <p style={{ marginTop: "1rem", color: "#666" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
-          )}
-        </section>
-      )}
+               <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
+            )}
+          </section>
+        ) : (
+          <div style={{ color: "#94a3b8" }}>Đang tải dữ liệu tài liệu...</div>
+        )}
 
-      {relations.length > 0 && (
-        <section className="grid">
-          <div className="card list">
-            <h2>Tài liệu tham chiếu (REFERENCES)</h2>
-            {groupBy("REFERENCES").map(({ relation, targetDocument }) => (
-              <article key={relation.id}>
-                <div>
-                  <strong>{targetDocument?.title ?? "N/A"}</strong>
-                  <span>Mã: {targetDocument?.document_code ?? "N/A"}</span>
-                </div>
-                <a href={`/documents/${targetDocument?.id}`}>Xem chi tiết</a>
-              </article>
-            ))}
-            {groupBy("REFERENCES").length === 0 && <p>Không có tài liệu tham chiếu.</p>}
+        {/* Các liên kết hiện có */}
+        <div className="card">
+          <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết tài liệu</h2>
+          {relations.length === 0 && <p style={{ color: "#94a3b8" }}>Tài liệu này chưa có liên kết nào.</p>}
+          
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "16px" }}>
+            {relations.map(({ relation, targetDocument }) => {
+              const isTarget = relation.target_document_id === documentId;
+              const otherDoc = targetDocument;
+              const dir = isTarget ? "⬅" : "➡";
+              const externalUrl = safeExternalUrl(relation.target_url);
+              const isExternal = !relation.target_document_id && Boolean(externalUrl);
+              const displayTitle = otherDoc?.title ?? relation.note ?? relation.target_url ?? (isTarget ? relation.source_document_id : relation.target_document_id) ?? "Liên kết";
+              const href = isExternal ? externalUrl! : `/documents/${otherDoc?.id || (isTarget ? relation.source_document_id : relation.target_document_id)}`;
+              
+              return (
+                <a key={relation.id} href={href} target={isExternal ? "_blank" : undefined} rel={isExternal ? "noopener noreferrer" : undefined} style={{ display: "block", textDecoration: "none", background: "#0f172a", border: "1px solid #334155", padding: "16px", borderRadius: "8px", transition: "border-color 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.borderColor = "#2563eb"} onMouseLeave={(e) => e.currentTarget.style.borderColor = "#334155"}>
+                  <strong style={{ display: "block", color: "white", marginBottom: "8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={displayTitle}>{displayTitle}</strong>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#94a3b8", fontSize: "0.85rem" }}>
+                    <span>{relation.relation_type} {dir}</span>
+                    {otherDoc?.document_code && <span>{otherDoc.document_code}</span>}
+                  </div>
+                </a>
+              );
+            })}
           </div>
-
-          <div className="card list">
-            <h2>Thay thế (REPLACES)</h2>
-            {groupBy("REPLACES").map(({ relation, targetDocument }) => (
-              <article key={relation.id}>
-                <div>
-                  <strong>{targetDocument?.title ?? "N/A"}</strong>
-                  <span>Mã: {targetDocument?.document_code ?? "N/A"}</span>
-                </div>
-                <a href={`/documents/${targetDocument?.id}`}>Xem chi tiết</a>
-              </article>
-            ))}
-            {groupBy("REPLACES").length === 0 && <p>Không có tài liệu thay thế.</p>}
-          </div>
-
-          <div className="card list">
-            <h2>Biểu mẫu/đính kèm (ATTACHMENT)</h2>
-            {groupBy("ATTACHMENT").map(({ relation, targetDocument }) => (
-              <article key={relation.id}>
-                <div>
-                  <strong>{targetDocument?.title ?? "N/A"}</strong>
-                  <span>Mã: {targetDocument?.document_code ?? "N/A"}</span>
-                </div>
-                <a href={`/documents/${targetDocument?.id}`}>Xem chi tiết</a>
-              </article>
-            ))}
-            {groupBy("ATTACHMENT").length === 0 && <p>Không có biểu mẫu/đính kèm.</p>}
-          </div>
-
-          <div className="card list">
-            <h2>Liên quan (RELATED)</h2>
-            {groupBy("RELATED").map(({ relation, targetDocument }) => (
-              <article key={relation.id}>
-                <div>
-                  <strong>{targetDocument?.title ?? "N/A"}</strong>
-                  <span>Mã: {targetDocument?.document_code ?? "N/A"}</span>
-                </div>
-                <a href={`/documents/${targetDocument?.id}`}>Xem chi tiết</a>
-              </article>
-            ))}
-            {groupBy("RELATED").length === 0 && <p>Không có tài liệu liên quan.</p>}
-          </div>
-        </section>
-      )}
-    </main>
+        </div>
+        
+      </div>
+    </UserLayout>
   );
 }

@@ -16,7 +16,7 @@ export class ConflictError extends AppError {
   }
 }
 export class TooManyRequestsError extends AppError {
-  constructor() { super(429, "TOO_MANY_REQUESTS", "Too many login attempts"); }
+  constructor(message = "Too many login attempts") { super(429, "TOO_MANY_REQUESTS", message); }
 }
 export class PayloadTooLargeError extends AppError { constructor() { super(413, "PAYLOAD_TOO_LARGE", "Uploaded file is too large"); } }
 export class UnsupportedMediaTypeError extends AppError { constructor(message = "Unsupported file type") { super(415, "UNSUPPORTED_MEDIA_TYPE", message); } }

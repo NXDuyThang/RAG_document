@@ -3,7 +3,8 @@ import type { DocumentRelationDto, RelationType, DocumentDto } from "@document-r
 export interface DocumentRelationRecord {
   id: string;
   source_document_id: string;
-  target_document_id: string;
+  target_document_id: string | null;
+  target_url: string | null;
   relation_type: RelationType;
   note: string | null;
   created_by: string;
@@ -15,6 +16,7 @@ export function toDocumentRelationDto(r: DocumentRelationRecord, targetDocument?
     id: r.id,
     source_document_id: r.source_document_id,
     target_document_id: r.target_document_id,
+    target_url: r.target_url,
     relation_type: r.relation_type,
     note: r.note,
     created_by: r.created_by,

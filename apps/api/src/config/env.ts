@@ -70,8 +70,8 @@ const environmentSchema = {
   MAX_UPLOAD_BYTES: positiveInteger(),
   ALLOWED_MIME_TYPES: str(),
 
-  CHUNK_SIZE_TOKENS: positiveInteger(),
-  CHUNK_OVERLAP_TOKENS: nonNegativeInteger(),
+  CHUNK_SIZE_WORDS: positiveInteger(),
+  CHUNK_OVERLAP_WORDS: nonNegativeInteger(),
   PROCESSING_STALE_MINUTES: positiveInteger(),
 
   OLLAMA_BASE_URL: url(),
@@ -94,7 +94,8 @@ const environmentSchema = {
 };
 
 export function validateEnv(source: NodeJS.ProcessEnv) {
-  const validated = cleanEnv(source, environmentSchema, {
+  const normalizedSource = { ...source, CHUNK_SIZE_WORDS: source.CHUNK_SIZE_WORDS ?? source.CHUNK_SIZE_TOKENS, CHUNK_OVERLAP_WORDS: source.CHUNK_OVERLAP_WORDS ?? source.CHUNK_OVERLAP_TOKENS };
+  const validated = cleanEnv(normalizedSource, environmentSchema, {
     reporter: ({ errors }) => {
       const invalidNames = Object.entries(errors)
         .filter(([, error]) => error !== undefined)
@@ -112,8 +113,8 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
     throw new Error("Invalid environment variables: BCRYPT_ROUNDS");
   }
 
-  if (validated.CHUNK_OVERLAP_TOKENS >= validated.CHUNK_SIZE_TOKENS) {
-    throw new Error("Invalid environment variables: CHUNK_OVERLAP_TOKENS");
+  if (validated.CHUNK_OVERLAP_WORDS >= validated.CHUNK_SIZE_WORDS) {
+    throw new Error("Invalid environment variables: CHUNK_OVERLAP_WORDS");
   }
 
   const mongoDbDnsServers = validated.MONGODB_DNS_SERVERS.split(",")

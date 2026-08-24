@@ -1,22 +1,40 @@
 "use client";
 import { useEffect, useState, FormEvent, useMemo } from "react";
+import AdminLayout from "../../../../components/AdminLayout";
+import StructuredDocumentEditor, { StructuredDocument } from "../../../../components/StructuredDocumentEditor";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+// Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
+const STRUCTURED_EDITING_ENABLED = false;
 
 interface Document { id: string; title: string; document_code: string | null; status: string; access_level: string; original_file_name: string; file_type: string; }
-interface Relation { id: string; source_document_id: string; target_document_id: string; relation_type: string; note?: string; target_document?: Document; }
+interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
+
+function safeExternalUrl(value: string | null) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export default function AdminDocumentDetailPage({ params }: { params: { documentId: string } }) {
   const { documentId } = params;
   const [doc, setDoc] = useState<Document | null>(null);
-  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document }[]>([]);
+  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"PDF" | "TEXT">("PDF");
   const [rawText, setRawText] = useState<string>("");
-  const [structuredDoc, setStructuredDoc] = useState<any>(null);
-  const [newRelation, setNewRelation] = useState({ target_document_id: "", relation_type: "REFERENCES", note: "" });
+  const [structuredDoc, setStructuredDoc] = useState<StructuredDocument | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftDocument, setDraftDocument] = useState<StructuredDocument | null>(null);
+  const [linkMode, setLinkMode] = useState<"INTERNAL" | "EXTERNAL">("INTERNAL");
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
 
   const extractedKeywords = useMemo(() => {
@@ -26,6 +44,8 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
     return Array.from(new Set(matches)).filter(m => m.length > 4);
   }, [rawText]);
 
+  const [allDocs, setAllDocs] = useState<Document[]>([]);
+
   async function load() {
     try {
       const [docRes, relRes] = await Promise.all([
@@ -34,7 +54,8 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
       ]);
       
       const docBody = await docRes.json();
-      const document = docBody.data.find((d: Document) => d.id === documentId);
+      setAllDocs(docBody.data || []);
+      const document = (docBody.data || []).find((d: Document) => d.id === documentId);
       if (document) {
         setDoc(document);
         if (document.status === "READY") {
@@ -52,7 +73,7 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
               if (textRes.ok) {
                   const textBody = await textRes.json();
                   if (textBody.data.text) setRawText(textBody.data.text);
-                  if (textBody.data.structured) setStructuredDoc(textBody.data.structured);
+                  if (textBody.data.structured) setStructuredDoc({ revision: 0, ...textBody.data.structured });
               }
             } catch (e) {
               console.error("Failed to load preview or text", e);
@@ -86,22 +107,42 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
     setBusy(true);
     const formEl = e.currentTarget;
     const form = new FormData(formEl);
-    const target_document_id = form.get("target_document_id") as string;
-    const relation_type = form.get("relation_type") as string;
+    
+    let targetDocumentId: string | null = null;
+    let targetUrl: string | null = null;
+    if (linkMode === "INTERNAL") {
+      const targetDocumentName = form.get("target_document_name") as string;
+      const targetDocument = allDocs.find(d => `${d.title} ${d.document_code ? `(${d.document_code})` : ""}` === targetDocumentName);
+      if (!targetDocument) {
+        setError("Không tìm thấy tài liệu nội bộ. Vui lòng chọn từ danh sách.");
+        setBusy(false);
+        return;
+      }
+      targetDocumentId = targetDocument.id;
+    } else {
+      const inputUrl = String(form.get("target_url") ?? "").trim();
+      targetUrl = /^https?:\/\//i.test(inputUrl) ? inputUrl : `https://${inputUrl}`;
+    }
+
+    let relation_type = form.get("relation_type_name") as string;
+    if (relation_type === "Tham chiếu (REFERENCES)") relation_type = "REFERENCES";
+    else if (relation_type === "Thay thế (REPLACES)") relation_type = "REPLACES";
+    else if (relation_type === "Đính kèm/Biểu mẫu (ATTACHMENT)") relation_type = "ATTACHMENT";
+    else if (relation_type === "Liên quan (RELATED)") relation_type = "RELATED";
+
     const note = form.get("note") as string;
     
     try {
       const res = await fetch(`${apiBase}/documents/${documentId}/relations`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify({ target_document_id, relation_type, note })
+        body: JSON.stringify({ target_document_id: targetDocumentId, target_url: targetUrl, relation_type, note })
       });
       if (!res.ok) {
         const body = await res.json();
         throw new Error(body.error?.message || "Tạo liên kết thất bại");
       }
       formEl.reset();
-      setNewRelation({ target_document_id: "", relation_type: "REFERENCES", note: "" });
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -124,36 +165,49 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
     }
   }
 
-  function renderStructuredContent() {
-    if (!structuredDoc || !structuredDoc.pages) {
-      return <div style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "18px" }}>{rawText || "Không có văn bản thô cho tài liệu này."}</div>;
-    }
-
-    function injectLinks(inputText: string) {
-      if (!inputText) return "";
-      let result = inputText;
-      relations.forEach(({ relation, targetDocument }) => {
-        if (targetDocument) {
-          const matchText = relation.note || targetDocument.document_code || targetDocument.title;
-          if (matchText) {
-            const normalizedMatchText = matchText.normalize("NFC");
-            const chars = Array.from(normalizedMatchText.replace(/\s+/g, ''));
-            const regexParts = chars.map(c => {
-              if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
-              if (c === '-') return '[-–—]';
-              return c;
-            });
-            const flexibleCode = regexParts.join('\\s*');
-            const regex = new RegExp(`(${flexibleCode})`, "gi");
-            result = result.replace(regex, `<a href="/admin/documents/${targetDocument.id}" style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
-          }
-        }
+  
+  async function saveEdits() {
+    if (!structuredDoc || !draftDocument) return;
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch(`${apiBase}/documents/${documentId}/structured-document`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ expected_revision: structuredDoc.revision ?? 0, structured_document: draftDocument })
       });
-      return result;
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error?.message ?? "Lưu văn bản thất bại");
+      setStructuredDoc(body.data);
+      setDraftDocument(null);
+      setIsEditing(false);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEditing() {
+    if (!structuredDoc) return;
+    setError("");
+    setDraftDocument(structuredClone(structuredDoc));
+    setIsEditing(true);
+  }
+
+  function cancelEditing() {
+    if (!confirm("Hủy các thay đổi chưa lưu?")) return;
+    setDraftDocument(null);
+    setIsEditing(false);
+  }
+
+  function renderStructuredContent() {
+
+    if (!structuredDoc || !structuredDoc.pages) {
+      return <div style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px" }}>{rawText || "Không có văn bản thô cho tài liệu này."}</div>;
     }
 
-    const escapeHtml = (unsafe: string) => unsafe.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
+    
     const containerStyle: React.CSSProperties = { 
       whiteSpace: "normal", 
       padding: "3rem", 
@@ -164,11 +218,42 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
       overflowX: "auto",
       border: "1px solid #e2e8f0",
       fontFamily: "'Times New Roman', Times, serif",
-      fontSize: "18px",
+      fontSize: "14px",
       lineHeight: "1.6",
       color: "#1e293b",
       boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
     };
+
+    if (isEditing && draftDocument) return <StructuredDocumentEditor value={draftDocument} disabled={busy} onChange={setDraftDocument} />;
+
+    function injectLinks(inputText: string) {
+      if (!inputText) return "";
+      let result = inputText;
+      relations.forEach(({ relation, targetDocument }) => {
+        const externalUrl = safeExternalUrl(relation.target_url);
+        const href = targetDocument ? `/admin/documents/${targetDocument.id}` : externalUrl;
+        const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
+        if (!href || !matchText) return;
+        if (matchText) {
+          const normalizedMatchText = matchText.normalize("NFC");
+          const chars = Array.from(String(normalizedMatchText).replace(/\s+/g, ''));
+          const regexParts = chars.map((c: string) => {
+            if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
+            if (c === '-') return '[-–—]';
+            return c;
+          });
+          const flexibleCode = regexParts.join('\\s*');
+          const regex = new RegExp(`(${flexibleCode})`, "gi");
+          
+          const externalAttributes = externalUrl ? ' target="_blank" rel="noopener noreferrer"' : '';
+          result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
+        }
+      });
+      return result;
+    }
+
+    const escapeHtml = (unsafe: string) => unsafe.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 
     const allElements: any[] = [];
     structuredDoc.pages.forEach((page: any) => {
@@ -228,6 +313,13 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
+           const isBorderless = el.rows[0]?.length === 2 && el.rows.some((row: string[]) => 
+               row.some(cell => 
+                   /CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM|Độc lập\s*-\s*Tự do|Nơi nhận|KT\.|TM\.|TL\.|CHỦ TỊCH|GIÁM ĐỐC|BỘ TRƯỞNG|_{5,}/i.test(cell)
+               )
+           );
+           const borderStyle = isBorderless ? "none" : "1px solid #94a3b8";
+
            renderedElements.push(
              <div key={el.id} style={{ marginBottom: "1rem" }}>
                <table style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -235,7 +327,7 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
                    {el.rows.map((row: string[], rIdx: number) => (
                      <tr key={rIdx}>
                        {row.map((cell: string, cIdx: number) => (
-                         <td key={cIdx} style={{ border: "1px solid #94a3b8", padding: "8px", verticalAlign: "top", whiteSpace: "pre-wrap" }} dangerouslySetInnerHTML={{ __html: injectLinks(escapeHtml(cell)) }} />
+                         <td key={cIdx} style={{ border: borderStyle, padding: isBorderless ? "4px 0" : "8px", verticalAlign: "top", whiteSpace: "pre-wrap" }} dangerouslySetInnerHTML={{ __html: injectLinks(escapeHtml(cell)) }} />
                        ))}
                      </tr>
                    ))}
@@ -295,17 +387,24 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
              let escaped = escapeHtml(pText);
              escaped = escaped.replace(/“([^”]+)”/g, '<i>“$1”</i>').replace(/"([^"]+)"/g, '<i>"$1"</i>');
              const key = `${el.id}-${pIdx}`;
+             const savedStyle: React.CSSProperties = {
+               ...(el.style?.fontSize ? { fontSize: `${el.style.fontSize}px` } : {}),
+               ...(el.style?.bold !== undefined ? { fontWeight: el.style.bold ? "bold" : "normal" } : {}),
+               ...(el.style?.italic !== undefined ? { fontStyle: el.style.italic ? "italic" : "normal" } : {}),
+               ...(el.style?.underline !== undefined ? { textDecoration: el.style.underline ? "underline" : "none" } : {}),
+               ...(el.style?.alignment ? { textAlign: el.style.alignment } : {}),
+             };
              
              if (el.type === "heading" || pText.match(/^([IVX]+[-.)]|\d+[-.)])\s*/)) {
-                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else if (pText.match(/^[a-z][.)]\s*/)) {
-                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", fontStyle: "italic", marginTop: "0.5rem", marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", fontStyle: "italic", marginTop: "0.5rem", marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else if (pText === pText.toUpperCase() && pText.length > 3 && !pText.match(/^[0-9\W]+$/)) {
-                 renderedElements.push(<div key={key} style={{ textAlign: "center", fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ textAlign: "center", fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else if (pText.match(/^([-+*]|->|=>)\s*/)) {
-                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", paddingLeft: "1.5rem", textIndent: "-1rem" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", paddingLeft: "1.5rem", textIndent: "-1rem", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              } else {
-                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify" }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
+                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
              }
            });
         }
@@ -315,99 +414,148 @@ export default function AdminDocumentDetailPage({ params }: { params: { document
   }
 
   return (
-    <main className="admin">
-      <header>
-        <p className="eyebrow">QUẢN TRỊ</p>
-        <h1>{doc ? doc.title : "Đang tải..."}</h1>
-        <nav className="admin-nav">
-          <a href="/admin/users">Tài khoản</a>
-          <a href="/admin/departments">Phòng ban</a>
-          <a href="/admin/categories">Danh mục</a>
-          <a href="/admin/documents">Tài liệu</a>
-          <a href="#" onClick={(e) => { e.preventDefault(); sessionStorage.removeItem("access_token"); window.location.href = "/"; }}>Đăng xuất</a>
-        </nav>
-      </header>
-      {error && <p className="error">{error}</p>}
+    <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
+      {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
       
-      {doc && (
-        <section className="card list" style={{ marginBottom: "2rem" }}>
-          <h2>Thông tin chung</h2>
-          <article>
-            <div>
-              <strong>{doc.title}</strong>
-              <span>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
-            </div>
-            <button className="primary" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
-          </article>
-
-          {doc.status === "READY" && (
-             <div style={{ marginTop: "1rem", display: "flex", gap: "10px" }}>
-               {doc.file_type === "PDF" && (
-                 <button className={viewMode === "PDF" ? "primary" : "secondary"} onClick={() => setViewMode("PDF")}>Xem bản gốc (PDF)</button>
-               )}
-               <button className={viewMode === "TEXT" ? "primary" : "secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản (Có liên kết)</button>
-             </div>
-          )}
-
-          {doc.status === "READY" ? (
-             viewMode === "PDF" && doc.file_type === "PDF" ? (
-                 previewUrl ? (
-                     <iframe src={previewUrl} style={{ width: "100%", height: "800px", border: "1px solid #ddd", borderRadius: "8px", marginTop: "1rem" }} title="Nội dung tài liệu" />
-                 ) : (
-                     <p style={{ marginTop: "1rem", color: "#666" }}>Đang tải bản xem trước...</p>
-                 )
-             ) : (
-                 <div style={{ marginTop: "1rem" }}>{renderStructuredContent()}</div>
-             )
-          ) : (
-             <p style={{ marginTop: "1rem", color: "#666" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
-          )}
-        </section>
-      )}
-
-      <section className="grid">
-        <form className="card" onSubmit={createRelation}>
-          <h2>Thêm liên kết</h2>
-          <label>ID tài liệu đích (Bắt buộc lấy dãy 24 ký tự ở URL tài liệu kia)<input name="target_document_id" required placeholder="VD: 6a834d4c6e982c0f8ff9b806" /></label>
-          <label>Loại liên kết
-            <select name="relation_type">
-              <option value="REFERENCES">Tham chiếu (REFERENCES)</option>
-              <option value="REPLACES">Thay thế (REPLACES)</option>
-              <option value="ATTACHMENT">Đính kèm/Biểu mẫu (ATTACHMENT)</option>
-              <option value="RELATED">Liên quan (RELATED)</option>
-            </select>
-          </label>
-          <label>Từ khóa cần bôi xanh (Hệ thống đã trích xuất sẵn một số từ khóa từ nội dung, vui lòng chọn hoặc tự nhập)
-            <input name="note" list="keyword-suggestions" maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
-          </label>
-          <datalist id="keyword-suggestions">
-            {extractedKeywords.map((kw, idx) => (
-              <option key={idx} value={kw} />
-            ))}
-          </datalist>
-          <button disabled={busy}>Tạo liên kết</button>
-        </form>
+      <div style={{ display: "grid", gridTemplateColumns: isEditing ? "minmax(0, 1fr)" : "minmax(0, 1fr) 400px", gap: "24px", alignItems: "start" }}>
         
-        <div className="card list">
-          <h2>Các liên kết hiện có</h2>
-          {relations.length === 0 && <p>Chưa có liên kết nào.</p>}
-          {relations.map(({ relation, targetDocument }) => {
-            const isTarget = relation.target_document_id === documentId;
-            const otherDoc = targetDocument;
-            const dir = isTarget ? "⬅" : "➡";
-            
-            return (
-              <article key={relation.id}>
-                <div>
-                  <strong>{otherDoc ? otherDoc.title : (isTarget ? relation.source_document_id : relation.target_document_id)}</strong>
-                  <span>{relation.relation_type} {dir}</span>
+        {/* Cột trái: Thông tin chung & Nội dung */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+          {doc ? (
+            <section className="card">
+              <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thông tin chung</h2>
+              
+              <div>
+                <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "white" }}>{doc.title}</strong>
+                <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
+              </div>
+
+              <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                {doc.status === "READY" && (
+                  <>
+                    {doc.file_type === "PDF" && (
+                      <button className={viewMode === "PDF" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("PDF")}>Xem bản gốc (PDF)</button>
+                    )}
+                    <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản (Có liên kết)</button>
+                  </>
+                )}
+                <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
+              </div>
+
+              {STRUCTURED_EDITING_ENABLED && viewMode === "TEXT" && structuredDoc && (
+                <div style={{ marginTop: "12px", padding: "12px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: "#0f172a", border: "1px solid #334155", borderRadius: "8px" }}>
+                  {!isEditing ? (
+                    <button type="button" className="btn-action" disabled={busy} onClick={startEditing}>Chỉnh sửa văn bản</button>
+                  ) : (
+                    <>
+                      <button type="button" className="btn-action" disabled={busy} onClick={() => void saveEdits()}>{busy ? "Đang lưu..." : "Lưu thay đổi"}</button>
+                      <button type="button" className="btn-secondary" disabled={busy} onClick={cancelEditing}>Hủy</button>
+                    </>
+                  )}
+                  <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Phiên bản nội dung: {structuredDoc.revision ?? 0}</span>
                 </div>
-                <button className="secondary" onClick={() => void removeRelation(relation.id)}>Xóa</button>
-              </article>
-            );
-          })}
+              )}
+
+              {doc.status === "READY" ? (
+                 viewMode === "PDF" && doc.file_type === "PDF" ? (
+                     previewUrl ? (
+                         <iframe src={previewUrl} style={{ width: "100%", height: "1000px", border: "1px solid #334155", borderRadius: "8px", marginTop: "16px", background: "#f8f9fa" }} title="Nội dung tài liệu" />
+                     ) : (
+                         <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Đang tải bản xem trước...</p>
+                     )
+                 ) : (
+                     <div style={{ marginTop: "16px" }}>{renderStructuredContent()}</div>
+                 )
+              ) : (
+                 <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
+              )}
+            </section>
+          ) : (
+            <div style={{ color: "#94a3b8" }}>Đang tải dữ liệu tài liệu...</div>
+          )}
         </div>
-      </section>
-    </main>
+
+        {/* Cột phải: Thêm & Xem liên kết */}
+        <div style={{ display: isEditing ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
+          <form className="card" onSubmit={createRelation} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thêm liên kết</h2>
+            
+            <div style={{ display: "flex", gap: "12px" }}>
+              <label><input type="radio" checked={linkMode === "INTERNAL"} onChange={() => setLinkMode("INTERNAL")} /> Tài liệu hệ thống</label>
+              <label><input type="radio" checked={linkMode === "EXTERNAL"} onChange={() => setLinkMode("EXTERNAL")} /> URL Internet</label>
+            </div>
+
+            {linkMode === "INTERNAL" ? (
+              <div>
+                <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>Tài liệu đích (Tìm kiếm theo tên hoặc mã)</label>
+                <input style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="target_document_name" required list="target-docs-suggestions" placeholder="Gõ để tìm kiếm tài liệu..." autoComplete="off" />
+                <datalist id="target-docs-suggestions">
+                  {(allDocs || []).filter(d => d.id !== documentId).map(d => (
+                    <option key={d.id} value={`${d.title} ${d.document_code ? `(${d.document_code})` : ""}`} />
+                  ))}
+                </datalist>
+              </div>
+            ) : (
+              <div>
+                <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>URL tài liệu công khai</label>
+                <input type="url" style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="target_url" required placeholder="https://example.com/document.pdf" autoComplete="off" />
+              </div>
+            )}
+            
+            <div>
+              <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>Loại liên kết</label>
+              <input style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="relation_type_name" required list="relation-suggestions" placeholder="Chọn loại liên kết..." autoComplete="off" />
+              <datalist id="relation-suggestions">
+                <option value="Tham chiếu (REFERENCES)" />
+                <option value="Thay thế (REPLACES)" />
+                <option value="Đính kèm/Biểu mẫu (ATTACHMENT)" />
+                <option value="Liên quan (RELATED)" />
+              </datalist>
+            </div>
+            
+            <div>
+              <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>Từ khóa (Hệ thống đề xuất tự động)</label>
+              <input style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="note" list="keyword-suggestions" maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
+              <datalist id="keyword-suggestions">
+                {extractedKeywords.map((kw, idx) => (
+                  <option key={idx} value={kw} />
+                ))}
+              </datalist>
+            </div>
+            
+            <button className="btn-action" disabled={busy} style={{ marginTop: "8px" }}>Tạo liên kết</button>
+          </form>
+          
+          <div className="card">
+            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết hiện có</h2>
+            {relations.length === 0 && <p style={{ color: "#94a3b8" }}>Chưa có liên kết nào.</p>}
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+              {relations.map(({ relation, targetDocument }) => {
+                const isTarget = relation.target_document_id === documentId;
+                const otherDoc = targetDocument;
+                const dir = isTarget ? "⬅" : "➡";
+                const displayTitle = otherDoc?.title ?? relation.note ?? relation.target_url ?? (isTarget ? relation.source_document_id : relation.target_document_id) ?? "Liên kết";
+                const externalUrl = safeExternalUrl(relation.target_url);
+                const href = externalUrl ?? (otherDoc ? `/admin/documents/${otherDoc.id}` : null);
+                
+                return (
+                  <div key={relation.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #334155", paddingBottom: "16px" }}>
+                    <div style={{ maxWidth: "80%" }}>
+                      {href ? (
+                        <a href={href} target={externalUrl ? "_blank" : undefined} rel={externalUrl ? "noopener noreferrer" : undefined} style={{ display: "block", color: "#60a5fa", marginBottom: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: "bold" }} title={displayTitle}>{displayTitle}</a>
+                      ) : (
+                        <strong style={{ display: "block", color: "white", marginBottom: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayTitle}</strong>
+                      )}
+                      <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>{relation.relation_type} {dir}</span>
+                    </div>
+                    <button className="danger-btn" onClick={() => void removeRelation(relation.id)} style={{ padding: "4px 8px" }}>Xóa</button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </AdminLayout>
   );
 }

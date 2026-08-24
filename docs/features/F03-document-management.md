@@ -14,6 +14,9 @@ F01 và F02. Dùng `StorageProvider`, collection `documents` và API `/documents
 - `GET|PATCH|DELETE /documents/{documentId}`
 - `GET /documents/{documentId}/download`
 - `POST /documents/{documentId}/process/retry`
+- `POST /documents/{documentId}/process/reindex` (Admin, từ `document_contents`)
+- `GET /documents/{documentId}/text`
+- `PATCH /documents/{documentId}/structured-document` (Admin)
 
 Upload dùng `multipart/form-data`; metadata phải validate cùng tệp như một transaction nghiệp vụ bù trừ được.
 
@@ -69,10 +72,19 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - Retry đồng thời chỉ tạo một job.
 - Delete mềm loại tài liệu khỏi list/download ngay; mô phỏng cleanup lỗi vẫn giữ `cleanup_pending` và lần retry sau xóa hết tài nguyên.
 - Thay quyền có tác dụng trên token đang còn hạn ở request tiếp theo.
+- Chỉnh sửa văn bản có cấu trúc: payload hợp lệ, payload sai, chưa đăng nhập, sai role, không tìm thấy và xung đột revision.
+
+## 8.1 Chỉnh sửa bản văn bản trên web
+
+- Chỉ Admin được sửa; User chỉ đọc qua endpoint text sau khi backend kiểm tra quyền tài liệu.
+- Cho phép sửa nhiều trang, thêm/xóa/sắp xếp đoạn, tiêu đề, danh sách và bảng; định dạng cơ bản áp dụng ở cấp block.
+- `expected_revision` bắt buộc khi lưu. Repository tăng revision nguyên tử và trả `409` nếu một phiên khác đã lưu trước.
+- Validate nghiêm số trang, số phần tử, độ dài nội dung, kích thước bảng và thuộc tính định dạng tại API.
+- Bản raw extraction và tệp gốc không bị ghi đè. Chỉnh sửa thay `structured_document`, tăng content revision, chuyển tài liệu sang `PENDING` và enqueue tái tạo chunk/embedding từ `document_contents`; trong thời gian đó tài liệu không tham gia search/RAG.
 
 ## 9. Tiêu chí hoàn thành
 
-- API đúng OpenAPI và audit đủ `DOCUMENT_UPLOADED`, `DOCUMENT_UPDATED`, `DOCUMENT_DOWNLOADED`, `DOCUMENT_DELETED`, `DOCUMENT_RETRY_REQUESTED`.
+- API đúng OpenAPI và audit đủ `DOCUMENT_UPLOADED`, `DOCUMENT_UPDATED`, `DOCUMENT_DOWNLOADED`, `DOCUMENT_DELETED`, `DOCUMENT_RETRY_REQUESTED`, `DOCUMENT_STRUCTURED_CONTENT_UPDATED`.
 - Storage có test contract để sau Demo có thể thay local bằng object storage.
-- Chưa cần trích xuất/chunk/embedding thật; F04 tiếp quản job.
+- Việc trích xuất/chunk/embedding thuộc F04; F03 chỉ chuyển trạng thái và enqueue đúng nguồn `ORIGINAL` hoặc `CONTENT`.
 - UI Admin có form upload/trạng thái/retry; UI User chỉ thấy tài liệu được phép.

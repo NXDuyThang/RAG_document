@@ -9,6 +9,7 @@ async function start(): Promise<void> {
   await defaultRepositories.documents.ensureIndexes();
   await defaultRepositories.processingRepository.ensureIndexes();
   await defaultRepositories.relations.ensureIndexes();
+  await defaultRepositories.searchRepository.ensureIndexes();
   await defaultRepositories.processingService.recoverOnStartup();
   for (const documentId of await defaultRepositories.processingService.pendingDocumentIds()) await defaultRepositories.processingQueue.enqueue({ documentId });
   const server = app.listen(env.API_PORT, () => console.log(JSON.stringify({ event: "server_started", port: env.API_PORT })));

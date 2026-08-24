@@ -28,11 +28,11 @@ export class DocumentAccessService {
   }
 
   assertCanReadDocument(user: UserRecord, document: DocumentAccessRecord, context: DocumentAccessContext = "CONSUME"): void {
-    if (!this.canReadDocument(user, document, context)) throw new NotFoundError("Document not found");
+    if (!this.canReadDocument(user, document, context)) throw new NotFoundError("Không tìm thấy tài liệu");
   }
 
   assertCanManageDocument(user: UserRecord, document: DocumentAccessRecord): void {
-    if (document.deleted_at) throw new NotFoundError("Document not found");
+    if (document.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
     if (user.status !== "ACTIVE" || user.role !== "ADMIN") throw new ForbiddenError();
   }
 

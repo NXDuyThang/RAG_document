@@ -10,6 +10,9 @@ export interface DocumentRecord {
   processing_error?: { code: string; message: string }; chunk_count: number; created_by: string;
   embedding_model?: string;
   processing_fingerprint?: string;
+  processing_source?: "ORIGINAL" | "CONTENT";
+  content_revision?: number;
+  indexed_content_revision?: number;
   created_at: Date; updated_at: Date; deleted_at?: Date; deleted_by?: string; cleanup_pending?: boolean;
   cleanup_error?: { code: string; message: string };
 }

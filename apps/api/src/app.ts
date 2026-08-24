@@ -33,8 +33,12 @@ import type { RelationRepository } from "./domain/relations/types";
 import { RelationService } from "./domain/relations/RelationService";
 import { MongoRelationRepository } from "./infrastructure/mongodb/relationRepository";
 import { createRelationRouter } from "./interfaces/http/relationRoutes";
+import type { SearchRepository } from "./domain/search/types";
+import { SearchService } from "./domain/search/SearchService";
+import { MongoSearchRepository } from "./infrastructure/mongodb/searchRepository";
+import { createSearchRouter } from "./interfaces/http/searchRoutes";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; storage?: StorageProvider; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; loginLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; storage?: StorageProvider; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -57,7 +61,11 @@ export function createApp(dependencies: AppDependencies): Express {
   app.get("/api/v1/health", (_req, res) => { const body: HealthResponse = { status: "ok", timestamp: new Date().toISOString() }; res.json(body); });
   app.use("/api/v1", createAuthRouter(service, dependencies.loginLimit ?? env.LOGIN_RATE_LIMIT_PER_15_MINUTES));
   app.use("/api/v1", createMasterDataRouter(service, new MasterDataService(dependencies.masterData)));
-  if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository)); if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
+  if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository, queue)); if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
+  if (dependencies.searchRepository && dependencies.embeddingProvider) {
+    const searchService = new SearchService(dependencies.searchRepository, dependencies.embeddingProvider, { keywordCandidates: env.SEARCH_KEYWORD_CANDIDATES, vectorCandidates: env.SEARCH_VECTOR_CANDIDATES, rrfK: env.SEARCH_RRF_K, dimensions: env.EMBEDDING_DIMENSIONS, embeddingModel: env.OLLAMA_EMBEDDING_MODEL }, (event) => console.log(JSON.stringify(event)));
+    app.use("/api/v1", createSearchRouter(service, searchService, dependencies.searchLimit ?? env.SEARCH_RATE_LIMIT_PER_MINUTE));
+  }
   app.use((req, _res, next) => next(new NotFoundError(`Route ${req.method} ${req.path} not found`)));
   app.use(errorHandler);
   return app;
@@ -68,9 +76,11 @@ const masterData = new MongoMasterDataRepository(db);
 const documents = new MongoDocumentRepository(db);
 const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
+const searchRepository = new MongoSearchRepository(db, env.MONGODB_VECTOR_INDEX);
 const storage = new LocalStorageProvider(env.STORAGE_LOCAL_ROOT);
 const processingQueue = new InMemoryProcessingQueue();
-const processingService = new ProcessingService(processingRepository, storage, new DefaultTextExtractor(), new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS), { chunkSize: env.CHUNK_SIZE_TOKENS, overlap: env.CHUNK_OVERLAP_TOKENS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)), relations, documents);
+const embeddingProvider = new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS);
+const processingService = new ProcessingService(processingRepository, storage, new DefaultTextExtractor(), embeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)));
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),
@@ -82,5 +92,7 @@ export const defaultRepositories = {
   processingQueue,
   processingService,
   relations,
+  searchRepository,
+  embeddingProvider,
 };
 export default createApp(defaultRepositories);

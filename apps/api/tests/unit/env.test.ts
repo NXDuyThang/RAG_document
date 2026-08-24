@@ -19,8 +19,8 @@ function validEnvironment(): NodeJS.ProcessEnv {
     MAX_UPLOAD_BYTES: "26214400",
     ALLOWED_MIME_TYPES:
       "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    CHUNK_SIZE_TOKENS: "700",
-    CHUNK_OVERLAP_TOKENS: "100",
+    CHUNK_SIZE_WORDS: "700",
+    CHUNK_OVERLAP_WORDS: "100",
     PROCESSING_STALE_MINUTES: "30",
     OLLAMA_BASE_URL: "http://127.0.0.1:11434",
     OLLAMA_CHAT_MODEL: "test-chat-model",
@@ -78,10 +78,10 @@ describe("environment configuration", () => {
 
   it("rejects overlap that is not smaller than chunk size", () => {
     const source = validEnvironment();
-    source.CHUNK_OVERLAP_TOKENS = source.CHUNK_SIZE_TOKENS;
+    source.CHUNK_OVERLAP_WORDS = source.CHUNK_SIZE_WORDS;
 
     expect(() => validateEnv(source)).toThrow(
-      "Invalid environment variables: CHUNK_OVERLAP_TOKENS",
+      "Invalid environment variables: CHUNK_OVERLAP_WORDS",
     );
   });
 });

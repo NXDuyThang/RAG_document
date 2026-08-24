@@ -11,17 +11,18 @@
 
 ### 1.2 Quản lý tài liệu
 
-- Nhận PDF có lớp văn bản, DOCX, DOC và XLSX.
+- Nhận PDF có lớp văn bản, DOCX, DOC, XLS và XLSX.
 - Kiểm tra quyền tải lên, phần mở rộng, MIME, dung lượng và metadata bắt buộc.
 - Lưu tệp gốc trong vùng không public; lưu checksum, phiên bản và trạng thái.
 - Xem danh sách, chi tiết, xem trực tiếp nội dung trên web (với PDF), tải xuống, cập nhật metadata, xóa và xử lý lại.
+- Admin chỉnh sửa bản văn bản có cấu trúc dùng cho trình xem web theo kiểu soạn thảo trực tiếp (đoạn, tiêu đề, danh sách, bảng và định dạng cơ bản); thao tác này không sửa tệp gốc và không phải workflow soạn thảo/phê duyệt.
 - Trạng thái xử lý: `PENDING`, `PROCESSING`, `READY`, `FAILED`.
 
 ### 1.3 Liên kết tài liệu cấp 1
 
-- Admin tạo/xóa quan hệ `REFERENCES`, `ATTACHMENT`, `REPLACES`, `RELATED`.
+- Admin tạo/xóa quan hệ `REFERENCES`, `ATTACHMENT`, `REPLACES`, `RELATED` tới một tài liệu nội bộ hoặc một URL tài liệu công khai trên Internet.
 - Quan hệ áp dụng cho toàn tài liệu, không chứa anchor tới trang, đoạn hoặc câu.
-- User chỉ thấy tài liệu liên quan khi có quyền với tài liệu đích.
+- User chỉ thấy tài liệu nội bộ liên quan khi có quyền với tài liệu đích; relation URL ngoài không làm lộ metadata của tài liệu nội bộ khác.
 
 ### 1.4 Xử lý và tìm kiếm
 
@@ -49,6 +50,7 @@
 - Đăng ký tài khoản công khai, quên mật khẩu, social login hoặc SSO.
 - Liên kết đến điều khoản/câu/đoạn được chọn trong trình xem tài liệu.
 - Tự nhận diện văn bản được viện dẫn và tự tạo liên kết chính thức.
+- Thu thập, tải về, lập chỉ mục hoặc xác minh tự động nội dung từ URL ngoài.
 - OCR nâng cao, nhận dạng bảng phức tạp hoặc ảnh chất lượng thấp.
 - Fine-tuning embedding/LLM hoặc huấn luyện mô hình từ đầu.
 - AI tự phân loại danh mục, trích xuất từ khóa, tạo mô tả, gợi ý tài liệu/câu hỏi hoặc tự lưu metadata đề xuất.

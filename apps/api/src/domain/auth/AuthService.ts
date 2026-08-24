@@ -48,7 +48,7 @@ export class AuthService {
 
   async createUser(input: CreateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {
     await this.validateDepartment(input.role, input.department_id);
-    if (await this.users.findByUsername(input.username)) throw new ConflictError("Username already exists");
+    if (await this.users.findByUsername(input.username)) throw new ConflictError("Tên đăng nhập đã tồn tại");
     const now = new Date();
     const { password, ...safeInput } = input;
     const created = await this.users.create({ ...safeInput, password_hash: await bcrypt.hash(password, this.config.bcryptRounds), status: "ACTIVE", token_version: 0, created_by: actor.id, created_at: now, updated_at: now });
@@ -57,7 +57,7 @@ export class AuthService {
   }
 
   async updateUser(id: string, input: UpdateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {
-    const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("User not found");
+    const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("Không tìm thấy người dùng");
     const role = input.role ?? existing.role;
     const departmentId = input.department_id === undefined ? existing.department_id : input.department_id ?? undefined;
     await this.validateDepartment(role, departmentId);
@@ -71,23 +71,23 @@ export class AuthService {
     if (input.department_id !== undefined) values.department_id = departmentId;
     if (input.password !== undefined) values.password_hash = await bcrypt.hash(input.password, this.config.bcryptRounds);
     if (securityChanged) values.token_version = existing.token_version + 1;
-    const updated = await this.users.update(id, values); if (!updated) throw new NotFoundError("User not found");
+    const updated = await this.users.update(id, values); if (!updated) throw new NotFoundError("Không tìm thấy người dùng");
     if (securityChanged) await this.audits.write({ actor_user_id: actor.id, action: "USER_SECURITY_UPDATED", resource_type: "USER", resource_id: id, request_id: requestId, outcome: "SUCCESS", created_at: now });
     return updated;
   }
 
   async changeStatus(id: string, status: UserStatus, actor: UserRecord, requestId: string): Promise<UserRecord> {
-    const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("User not found");
+    const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("Không tìm thấy người dùng");
     if (existing.role === "ADMIN" && existing.status === "ACTIVE" && status === "LOCKED" && await this.users.countActiveAdmins() <= 1) throw new ConflictError("The last active admin cannot be locked");
     const now = new Date();
     const updated = await this.users.update(id, { status, token_version: existing.token_version + 1, updated_at: now });
-    if (!updated) throw new NotFoundError("User not found");
+    if (!updated) throw new NotFoundError("Không tìm thấy người dùng");
     await this.audits.write({ actor_user_id: actor.id, action: "USER_STATUS_CHANGED", resource_type: "USER", resource_id: id, request_id: requestId, outcome: "SUCCESS", metadata: { status }, created_at: now });
     return updated;
   }
 
   private async validateDepartment(role: Role, departmentId?: string): Promise<void> {
-    if (role === "USER" && !departmentId) throw new ValidationError("department_id is required for USER");
-    if (departmentId && !(await this.departments.isActive(departmentId))) throw new ValidationError("department_id must reference an active department");
+    if (role === "USER" && !departmentId) throw new ValidationError("Mã phòng ban là bắt buộc đối với người dùng (USER)");
+    if (departmentId && !(await this.departments.isActive(departmentId))) throw new ValidationError("Phòng ban phải tồn tại và đang hoạt động");
   }
 }

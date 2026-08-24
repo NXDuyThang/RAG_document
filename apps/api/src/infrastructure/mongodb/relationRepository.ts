@@ -6,7 +6,7 @@ import type { RelationType } from "@document-rag/contracts";
 interface Doc extends Omit<DocumentRelationRecord, "id" | "source_document_id" | "target_document_id" | "created_by"> {
   _id: ObjectId;
   source_document_id: ObjectId;
-  target_document_id: ObjectId;
+  target_document_id: ObjectId | null;
   created_by: ObjectId;
 }
 
@@ -18,7 +18,7 @@ function from(d: Doc): DocumentRelationRecord {
     ...rest,
     id: _id.toHexString(),
     source_document_id: d.source_document_id.toHexString(),
-    target_document_id: d.target_document_id.toHexString(),
+    target_document_id: d.target_document_id?.toHexString() ?? null,
     created_by: d.created_by.toHexString(),
   };
 }
@@ -32,9 +32,14 @@ export class MongoRelationRepository implements RelationRepository {
 
   async ensureIndexes() {
     await this.relations.createIndexes([
-      { key: { source_document_id: 1, target_document_id: 1, relation_type: 1 }, unique: true, name: "relations_unique" },
+      { key: { source_document_id: 1, target_document_id: 1, target_url: 1, relation_type: 1 }, unique: true, name: "relations_unique_v2" },
       { key: { target_document_id: 1 }, name: "relations_target" },
     ]);
+    try {
+      await this.relations.dropIndex("relations_unique");
+    } catch (error) {
+      if (!(error instanceof MongoServerError) || error.code !== 27) throw error;
+    }
   }
 
   async create(record: Omit<DocumentRelationRecord, "id">) {
@@ -42,7 +47,7 @@ export class MongoRelationRepository implements RelationRepository {
       ...record,
       _id: new ObjectId(),
       source_document_id: new ObjectId(record.source_document_id),
-      target_document_id: new ObjectId(record.target_document_id),
+      target_document_id: record.target_document_id ? new ObjectId(record.target_document_id) : null,
       created_by: new ObjectId(record.created_by),
     } as Doc;
 

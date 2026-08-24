@@ -69,8 +69,23 @@ describe("F02 department and category APIs", () => {
   it("rejects USER writes, missing resources and deactivation of a department in use", async () => {
     const { app } = await fixture(); const userToken = await token(app, "user"); const adminToken = await token(app, "admin");
     expect((await request(app).post("/api/v1/categories").set("Authorization", `Bearer ${userToken}`).send({ name: "X", code: "XX" })).status).toBe(403);
+    expect((await request(app).patch(`/api/v1/departments/${inactiveDepartmentId}`).set("Authorization", `Bearer ${userToken}`).send({ status: "ACTIVE" })).status).toBe(403);
     expect((await request(app).patch("/api/v1/departments/64b000000000000000000099").set("Authorization", `Bearer ${adminToken}`).send({ name: "Missing" })).status).toBe(404);
     expect((await request(app).patch(`/api/v1/departments/${departmentId}`).set("Authorization", `Bearer ${adminToken}`).send({ status: "INACTIVE" })).status).toBe(409);
+  });
+
+  it("lets ADMIN lock and reopen a department that is not in use", async () => {
+    const { app, masters } = await fixture(); const adminToken = await token(app, "admin");
+    const opened = await request(app).patch(`/api/v1/departments/${inactiveDepartmentId}`).set("Authorization", `Bearer ${adminToken}`).send({ status: "ACTIVE" });
+    expect(opened.status).toBe(200);
+    expect(opened.body.data.status).toBe("ACTIVE");
+
+    const locked = await request(app).patch(`/api/v1/departments/${inactiveDepartmentId}`).set("Authorization", `Bearer ${adminToken}`).send({ status: "INACTIVE" });
+    expect(locked.status).toBe(200);
+    expect(locked.body.data.status).toBe("INACTIVE");
+    expect(masters.departments.find((item) => item.id === inactiveDepartmentId)?.status).toBe("INACTIVE");
+
+    expect((await request(app).patch(`/api/v1/departments/${inactiveDepartmentId}`).set("Authorization", `Bearer ${adminToken}`).send({ status: "LOCKED" })).status).toBe(400);
   });
 
   it("updates records idempotently without reusing inactive codes", async () => {

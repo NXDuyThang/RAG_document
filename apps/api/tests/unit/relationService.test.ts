@@ -83,7 +83,7 @@ describe("RelationService", () => {
       service.createRelation("doc-A", { target_document_id: "doc-B", relation_type: "ATTACHMENT" }, user)
     ).rejects.toThrow();
 
-    await repo.create({ source_document_id: "A", target_document_id: "B", relation_type: "ATTACHMENT", created_by: "u1", note: null, created_at: new Date() });
+    await repo.create({ source_document_id: "A", target_document_id: "B", target_url: null, relation_type: "ATTACHMENT", created_by: "u1", note: null, created_at: new Date() });
     await expect(service.deleteRelation("1", user)).rejects.toThrow();
   });
 });

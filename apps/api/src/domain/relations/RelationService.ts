@@ -7,7 +7,8 @@ import { DocumentService } from "../documents/DocumentService";
 import type { RelationType } from "@document-rag/contracts";
 
 export interface CreateRelationInput {
-  target_document_id: string;
+  target_document_id?: string | null;
+  target_url?: string | null;
   relation_type: RelationType;
   note?: string;
 }
@@ -27,30 +28,36 @@ export class RelationService {
       resource_id: relationId,
       request_id: crypto.randomUUID(),
       outcome: "SUCCESS",
+      metadata: { source_document_id: sourceId, target_document_id: targetId, relation_type: type },
       created_at: new Date(),
     });
   }
 
   async createRelation(sourceId: string, input: CreateRelationInput, actor: UserRecord): Promise<DocumentRelationRecord> {
     if (actor.role !== "ADMIN") throw new ForbiddenError();
+    const hasDocumentTarget = Boolean(input.target_document_id);
+    const hasUrlTarget = Boolean(input.target_url);
+    if (hasDocumentTarget === hasUrlTarget) throw new ValidationError("Exactly one relation target is required");
     if (sourceId === input.target_document_id) throw new ValidationError("Source and target documents must be different");
 
     const sourceDoc = await this.documents.get(sourceId, actor);
-    const targetDoc = await this.documents.get(input.target_document_id, actor);
+    if (sourceDoc.status !== "READY") throw new ValidationError("Source document must be in READY state");
 
-    if (sourceDoc.status !== "READY" || targetDoc.status !== "READY") {
-      throw new ValidationError("Both documents must be in READY state");
+    if (input.target_document_id) {
+      const targetDoc = await this.documents.get(input.target_document_id, actor);
+      if (targetDoc.status !== "READY") throw new ValidationError("Target document must be in READY state");
     }
 
     let actualSource = sourceId;
-    let actualTarget = input.target_document_id;
+    let actualTarget = input.target_document_id ?? null;
+    const targetUrl = input.target_url ? new URL(input.target_url).toString() : null;
 
-    if (input.relation_type === "RELATED") {
-      if (sourceId > input.target_document_id) {
-        actualSource = input.target_document_id;
+    if (input.relation_type === "RELATED" && actualTarget) {
+      if (sourceId > actualTarget) {
+        actualSource = actualTarget;
         actualTarget = sourceId;
       }
-    } else if (input.relation_type === "REPLACES") {
+    } else if (input.relation_type === "REPLACES" && actualTarget) {
       await this.checkReplacesCycle(actualSource, actualTarget);
     }
 
@@ -59,13 +66,14 @@ export class RelationService {
     const created = await this.repo.create({
       source_document_id: actualSource,
       target_document_id: actualTarget,
+      target_url: targetUrl,
       relation_type: input.relation_type,
       note,
       created_by: actor.id,
       created_at: new Date(),
     });
 
-    await this.audit("DOCUMENT_RELATION_CREATED", actor, created.id, sourceId, input.target_document_id, input.relation_type);
+    await this.audit("DOCUMENT_RELATION_CREATED", actor, created.id, sourceId, actualTarget ?? targetUrl!, input.relation_type);
     return created;
   }
 
@@ -82,7 +90,7 @@ export class RelationService {
       const outgoing = await this.repo.findOutgoing(current);
       const replacedBy = outgoing.find(r => r.relation_type === "REPLACES");
       
-      if (replacedBy) {
+      if (replacedBy?.target_document_id) {
         current = replacedBy.target_document_id;
         if (visited.has(current)) break;
       } else {
@@ -119,6 +127,12 @@ export class RelationService {
 
     for (const r of uniqueRelations) {
       const otherDocId = r.source_document_id === documentId ? r.target_document_id : r.source_document_id;
+
+      if (!otherDocId) {
+        validRelations.push({ relation: r, targetDocument: null });
+        continue;
+      }
+      
       try {
         const otherDoc = await this.documents.get(otherDocId, actor as UserRecord);
         validRelations.push({ relation: r, targetDocument: otherDoc });
@@ -136,7 +150,7 @@ export class RelationService {
     if (!relation) throw new NotFoundError("Relation not found");
 
     await this.repo.delete(id);
-    await this.audit("DOCUMENT_RELATION_DELETED", actor, id, relation.source_document_id, relation.target_document_id, relation.relation_type);
+    await this.audit("DOCUMENT_RELATION_DELETED", actor, id, relation.source_document_id, relation.target_document_id ?? relation.target_url!, relation.relation_type);
     return relation;
   }
 }

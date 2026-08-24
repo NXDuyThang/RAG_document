@@ -30,7 +30,7 @@ export function createAuthRouter(service: AuthService, loginLimit: number): Rout
     try { const user = await service.createUser(req.validated as CreateUserInput, req.currentUser!, getRequestId(req)); res.status(201).json({ data: toUserDto(user) }); } catch (error) { next(error); }
   });
   router.get("/users/:userId", ...admin, validate("params", schemas.userId), async (req, res, next) => {
-    try { const { userId } = req.validated as { userId: string }; const user = await service.findUser(userId); if (!user) throw new NotFoundError("User not found"); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }
+    try { const { userId } = req.validated as { userId: string }; const user = await service.findUser(userId); if (!user) throw new NotFoundError("Không tìm thấy người dùng"); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }
   });
   router.patch("/users/:userId", ...admin, validate("params", schemas.userId), (req, _res, next) => { req.params = req.validated as { userId: string }; next(); }, validate("body", schemas.updateUser), async (req, res, next) => {
     try { const user = await service.updateUser(req.params.userId!, req.validated as UpdateUserInput, req.currentUser!, getRequestId(req)); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }

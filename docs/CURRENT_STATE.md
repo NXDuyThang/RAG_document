@@ -1,12 +1,56 @@
 # Current State
 
-- Cập nhật: 2026-08-17.
+- Cập nhật: 2026-08-25.
 - Giai đoạn: Implementation.
 - Branch: `feature/F05-relations`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F05 — quản lý liên kết tài liệu.
+- Feature hiện tại: F06 — tìm kiếm từ khóa, ngữ nghĩa và kết hợp.
 
 ## Đã hoàn thành
+
+### F04 — Chuẩn hóa bảng hậu extraction
+
+- Thêm `TableNormalizer` giữa extractor và `document_contents`: NFC, normalize header, phân loại `group_header`/`data`, biểu diễn cell column/text/rowspan/colspan và giữ raw cells để đối chiếu.
+- Repair rule 13-digit ID chỉ kích hoạt khi header có cột mã sinh viên/họ tên; text tên bị chia cell được nối trước NFC. Row mơ hồ không bị đoán và được đánh dấu `needs_review`.
+- Sparse row có nhãn group hoặc span thật được biểu diễn bằng một merged cell; empty value thật vẫn là cell `1x1`.
+- Bảng ở trang kế tiếp có cùng normalized header/schema được merge thành logical table; repeated header bị loại khỏi data rows, mỗi row có stable ID/page/source element/source row index.
+- `SemanticConverter` chỉ đọc `normalized_rows` khi có và phát một `table_row` semantic block cho mỗi data row. `Chunker` giữ mỗi row thành một atomic chunk, không overlap row trước/sau, đồng thời lưu `table_id` và `source_row_ids`.
+- Re-index từ nội dung cũ ghi lại normalized canonical `document_contents` bằng lease guard trước khi tạo embedding; Admin edit cũng tái-normalize trước compare-and-set.
+- Geometry repair PDF chưa bật: PDF.js có word coordinates nhưng pipeline hiện loại word trong bbox bảng, còn bridge Camelot chỉ trả `table.data` và bbox toàn bảng, không trả cell boundary/word bbox/span.
+
+### F06 — Tìm kiếm
+
+- Search mã chữ-số có nhánh literal an toàn bên cạnh Mongo `$text`, nên truy vấn prefix như `D22` tìm được chunk chứa `D22KTPM01`; response đếm `occurrence_count` theo chunk và `meta.total_occurrences` thay vì giả mỗi lần xuất hiện là một kết quả độc lập.
+- Chunk dẫn xuất lưu `element_ids`, `content_type`, `heading_path`, số/tên mục, `token_count`, document version và content revision; Search API/UI đưa provenance này ra sau khi lọc quyền.
+- `document_contents` là source of truth cho nội dung có cấu trúc. Chỉnh sửa hoặc `POST /documents/{id}/process/reindex` chuyển document sang `PENDING`, rồi worker tái tạo chunk/embedding từ content revision hiện hành trước khi trả lại `READY`.
+- Thêm `GET /api/v1/search` với validation strict, phân trang, filter phòng ban/danh mục/loại tệp và rate limit theo user.
+- `MongoSearchRepository` lấy tập document `READY` có quyền bằng `DocumentAccessService` trước, sau đó mới chạy text query hoặc `$vectorSearch` với pre-filter `document_id`.
+- Hỗ trợ `KEYWORD`, `SEMANTIC`, `HYBRID`; hybrid dùng RRF theo `SEARCH_RRF_K`, tie-break ổn định và loại trùng theo candidate key.
+- Keyword tìm cả metadata document và nội dung chunk; một tài liệu có thể trả nhiều excerpt theo các vị trí khớp và `meta.total` đếm số match.
+- Semantic/hybrid validate số lượng, dimensions và finite embedding; tập quyền rỗng không gọi Ollama; lỗi dependency trả 503 và keyword không bị phụ thuộc Ollama.
+- Response không trả embedding/chunk đầy đủ/ACL/storage key; excerpt được làm sạch, giới hạn độ dài, ưu tiên trọn câu/mệnh đề, không cắt đôi từ và React render escaped.
+- Chuẩn hóa readable text sửa các ranh giới parser làm dính trong excerpt hiện có và semantic text mới, đồng thời bảo toàn version/số thập phân/ngày/URL.
+- UI dùng chung tại `/search` và `/admin/search` cho phép chọn mode, lọc loại tệp, phân trang và nhóm các match hiện có theo tài liệu; route Admin có mục điều hướng riêng và mở kết quả tại `/admin/documents/{documentId}`. Kết quả trình bày tên, mã tài liệu, provenance dạng `Trang … · Mục …` khi dữ liệu nguồn có vị trí và đoạn trích trong ngoặc kép. Mỗi kết quả có thao tác xem nhanh đoạn, bung chi tiết provenance và mở toàn tài liệu để backend kiểm tra quyền lại; không tạo deep-link tới câu/mục/đoạn.
+- Search response trả định danh/chỉ số chunk an toàn sau lọc quyền và `total_matches`/`total_documents`; không giả metadata match thành chunk và vẫn không trả chunk đầy đủ hoặc embedding.
+- Unit/integration test bao phủ ranking/RRF, nhiều chunk cùng document, provenance, invalid query, unauthenticated, ACL giữa phòng ban, trạng thái/deleted, filter, Ollama lỗi/embedding sai và rate limit.
+- Validation toàn repository sau chuẩn hóa bảng: lint/typecheck/build PASS; 96 unit test và 66 integration test PASS.
+
+### Sửa thao tác trạng thái phòng ban — 2026-08-25
+
+- Trang Admin cập nhật trực tiếp bản ghi sau khi `PATCH /departments/{departmentId}` thành công và chặn gửi lặp trong lúc yêu cầu đang chạy.
+- Lỗi validation/conflict từ API được hiển thị trên trang, gồm trường hợp phòng ban còn User active hoặc tài liệu chưa xóa; không còn tình trạng thao tác thất bại nhưng không có phản hồi.
+- Bổ sung integration test cho khóa/mở khóa thành công, trạng thái sai, User không đủ quyền và giữ nguyên conflict khi phòng ban đang được sử dụng.
+- Validation toàn repository: lint, typecheck và build PASS; 96 unit test và 67 integration test PASS.
+
+### Cải thiện chunking F04 — 2026-08-23
+
+- Chunker gom các paragraph ngắn trong cùng section, giữ dấu ngắt đoạn trong `content` và tổng hợp provenance trang/element thay vì tạo một chunk cho từng element.
+- Heading mở section mới và được lặp lại khi một section dài phải chia nhiều chunk; list và bảng giữ ranh giới cấu trúc riêng.
+- Overlap ưu tiên paragraph hoàn chỉnh; block đơn lẻ quá dài vẫn dùng cửa sổ cố định để bảo đảm giới hạn.
+- Bảng quá dài được chia theo hàng và lặp nhãn `Bảng dữ liệu:`; không ghép bảng với paragraph xung quanh.
+- `SemanticConverter` giữ nguyên chữ của heading, truyền `heading_path` vào chunk và loại header/footer ngắn lặp y hệt ở vùng biên trên đủ nhiều trang; raw extraction không bị thay đổi.
+- Bổ sung unit test cho paragraph merging, heading boundary/repetition, overlap nguyên đoạn, table boundary/row split và repeated-margin cleanup.
+- Validation: lint, typecheck, 65 unit test, 42 integration test và production build đều PASS.
 
 ### F05 — Quản lý liên kết tài liệu
 - Đã thêm model/DTO cho relations.
@@ -14,10 +58,25 @@
 - Đã thêm endpoints `/api/v1/documents/:documentId/relations` (tạo/liệt kê quan hệ), DELETE `/api/v1/document-relations/:id`.
 - Đã cập nhật workflow trích xuất nội dung PDF để xuất cấu trúc (`StructuredDocument`) với các phần tử `heading`, `paragraph`, `table` qua toạ độ X/Y bằng thư viện `pdf.js` (`pdf-parse`).
 - Chuyển cấu trúc tài liệu sang các đoạn nội dung ngữ nghĩa (`SemanticConverter`) giúp cải thiện chất lượng embedding.
-- Tự động quét các mã số tài liệu (VD: QT.TCHC.03) trong nội dung và tạo liên kết `REFERENCES` thông qua `ReferenceExtractor`.
+- Relation chính thức chỉ do Admin tạo; pipeline xử lý không tự phát hiện hoặc tự tạo liên kết.
+- API/model/UI relation hỗ trợ đích là một tài liệu nội bộ hoặc URL tài liệu công khai HTTP(S); hệ thống không tải hay lập chỉ mục URL ngoài.
+- Audit tạo/xóa relation lưu source ID, target ID và loại relation trong metadata.
 - Tích hợp access control (chỉ xem được nếu user có quyền đọc).
 - UI: đã tạo trang quản trị `/admin/documents/[documentId]` và trang cho user `/documents/[documentId]` để hiển thị chi tiết và quản lý các quan hệ tài liệu (REFERENCES, REPLACES, RELATED, ATTACHMENT).
 - Typecheck, unit test và integration test PASS cho F05.
+
+### Kiểm tra và sửa lỗi 2026-08-21
+
+- Sửa viewer Admin/User để từ khóa của relation URL ngoài và mục relation trong danh sách mở đúng URL HTTP(S) ở tab mới với `noopener noreferrer`.
+- Bổ sung trình chỉnh sửa bản văn bản có liên kết cho Admin: sửa nhiều trang, đoạn/tiêu đề/danh sách/bảng, định dạng block, sắp xếp và lưu/hủy.
+- Điểm vào chỉnh sửa hiện được ẩn trên UI theo yêu cầu trực tiếp ngày 2026-08-21; implementation và API được giữ lại để có thể bật lại nhanh khi được yêu cầu.
+- API `PATCH /documents/{documentId}/structured-document` validate body nghiêm, chặn User, kiểm tra document ID và dùng revision để trả `409` khi lưu từ phiên cũ.
+- Bản chỉnh sửa cập nhật `document_contents.structured_document` và content revision; tệp gốc/raw extraction không đổi, còn chunk/embedding được tái tạo bất đồng bộ từ nội dung mới trước khi tài liệu trở lại `READY`.
+- Kết quả sau sub-feature chỉnh sửa văn bản: lint/typecheck/build PASS; 58 unit test và 42 integration test PASS.
+- Đồng bộ `ProcessingRepository` test double với contract structured-document mới.
+- Sửa các lỗi lint trong extractor và dependency của React Hook tải danh sách tài liệu.
+- Loại bỏ luồng tự tạo relation; bổ sung relation URL ngoài theo yêu cầu đã xác nhận và cập nhật `SCOPE_DEMO_1.md`, F05, Data Model, OpenAPI.
+- Kết quả: lint/typecheck/build PASS; 58 unit test và 36 integration test PASS.
 
 - Worker claim `PENDING` bằng lease/attempt, xác minh checksum, trích xuất PDF/DOCX/DOC/XLSX, lưu bản raw có checksum, chuẩn hóa tối thiểu và tạo chunk overlap kèm provenance/hash.
 - Ghi đè phương thức chunking hỗ trợ cấu trúc theo element (`table` không bị cắt tùy ý nếu không cần thiết).
@@ -90,6 +149,7 @@
 - Việc vận hành còn lại ngoài source: rotate credential có dạng thật từng xuất hiện trong `.env.example`; việc này cần quyền MongoDB Atlas và không được AI tự thực hiện.
 - Integration test dùng adapter in-memory có cùng contract repository; kết nối và lệnh `ping` bằng production artifact tới Atlas đã PASS trong lượt này.
 - F04 chưa thể chuyển `DONE`: `data/demo/documents.csv` có 25 dòng `PENDING_DOWNLOAD`, không có tệp nguồn trong repository. Tự tải/đổi manifest thuộc luồng thu thập, xác minh dữ liệu F09 và không được giả định trong F04. Phải đợi bước 2 của mục Bước tiếp theo.
+- F06 đã hoàn thành ở mức source và fixture xác định; chưa chạy acceptance semantic/hybrid trực tiếp trên Atlas vì chưa có document nguồn đã xác minh đạt `READY` và cần xác nhận Atlas Vector Search index ở môi trường vận hành.
 
 ## File liên quan
 
@@ -166,3 +226,19 @@ Ollama embedding local    PASS (1 vector, 768 dimensions, finite)
 PDF/DOCX/DOC/XLSX parser  PASS
 Manifest READY            BLOCKED (chưa có tệp nguồn thực sự)
 ```
+
+## Kết quả kiểm tra F06
+
+```text
+npm run lint              PASS
+npm run typecheck         PASS
+npm run test              PASS (96 tests)
+npm run test:integration  PASS (66 tests)
+npm run build             PASS (/search và /admin/search generated)
+Atlas semantic acceptance BLOCKED (phụ thuộc document READY/index vận hành)
+```
+# Cập nhật pipeline structure-first (2026-08-24)
+
+- Parser version 2 phân đoạn PDF theo dòng/layout/font trước khi ghép paragraph; DOCX/DOC giữ heading/list/table; XLS/XLSX giữ sheet/range/row/cell/formula/merge mà không flatten qua CSV.
+- Chunk giữ `element_ids`, loại nội dung, hierarchy, provenance spreadsheet, `word_count`, version/revision; `document_contents` tiếp tục là source of truth và chunk là dữ liệu dẫn xuất.
+- Admin có endpoint re-extract từ tệp gốc cho dữ liệu cũ đã flatten: `POST /documents/{documentId}/process/reextract`.

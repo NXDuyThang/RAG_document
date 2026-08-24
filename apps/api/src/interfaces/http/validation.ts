@@ -11,9 +11,70 @@ const masterStatus = z.enum(["ACTIVE", "INACTIVE"]);
 const departmentCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,30}$/);
 const categoryCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,50}$/);
 const documentStatus = z.enum(["PENDING", "PROCESSING", "READY", "FAILED"]);
-const fileType = z.enum(["PDF", "DOCX", "DOC", "XLSX"]);
+const fileType = z.enum(["PDF", "DOCX", "DOC", "XLS", "XLSX"]);
 const accessLevel = z.enum(["PUBLIC", "DEPARTMENT", "RESTRICTED"]);
 const multipartIdList = z.preprocess((value) => value === undefined ? [] : (Array.isArray(value) ? value : String(value).split(",")).filter(Boolean), z.array(objectId).max(100));
+const structuredElementStyle = z.strictObject({
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  alignment: z.enum(["left", "center", "right", "justify"]).optional(),
+  fontSize: z.number().int().min(8).max(72).optional(),
+});
+const structuredTableCell = z.strictObject({
+  text: z.string().max(20_000), row: z.number().int().min(1).max(100_000), column: z.number().int().min(1).max(50_000),
+  rowspan: z.number().int().min(1).max(10_000).optional(), colspan: z.number().int().min(1).max(10_000).optional(),
+  is_header: z.boolean().optional(), address: z.string().max(30).optional(), formula: z.string().max(20_000).optional(),
+  value: z.union([z.string().max(20_000), z.number().finite(), z.boolean(), z.null()]).optional(),
+});
+const normalizedTableHeader = z.strictObject({ column: z.number().int().min(0).max(49_999), text: z.string().max(20_000) });
+const normalizedTableCell = z.strictObject({
+  column: z.number().int().min(0).max(49_999), text: z.string().max(20_000),
+  rowspan: z.number().int().min(1).max(10_000), colspan: z.number().int().min(1).max(10_000),
+});
+const normalizedTableContext = z.strictObject({
+  label: z.string().min(1).max(100), text: z.string().max(20_000), name: z.string().max(20_000).optional(), code: z.string().max(500).optional(),
+});
+const normalizedTableRow = z.strictObject({
+  id: z.string().trim().min(1).max(200), type: z.enum(["group_header", "data"]), page: z.number().int().min(1).max(100_000),
+  source_element_id: z.string().trim().min(1).max(200), source_row_index: z.number().int().min(0).max(1_000_000),
+  cells: z.array(normalizedTableCell).max(50_000), raw_cells: z.array(z.string().max(20_000)).max(50_000),
+  normalization_status: z.enum(["normalized", "needs_review"]), context: normalizedTableContext.optional(),
+});
+const structuredElement = z.strictObject({
+  id: z.string().trim().min(1).max(200),
+  type: z.enum(["heading", "paragraph", "table", "list", "image"]),
+  order: z.number().int().min(0).max(100_000),
+  text: z.string().max(100_000).optional(),
+  bbox: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]).optional(),
+  rows: z.array(z.array(z.string().max(20_000)).min(1).max(50)).min(1).max(500).optional(),
+  cells: z.array(z.array(structuredTableCell).max(50)).max(500).optional(),
+  headers: z.array(normalizedTableHeader).max(50_000).optional(), normalized_rows: z.array(normalizedTableRow).max(500_000).optional(),
+  source_element_ids: z.array(z.string().trim().min(1).max(200)).max(10_000).optional(),
+  page_from: z.number().int().min(1).max(100_000).optional(), page_to: z.number().int().min(1).max(100_000).optional(),
+  normalization_status: z.enum(["normalized", "needs_review"]).optional(),
+  heading_level: z.number().int().min(1).max(10).optional(), heading_number: z.string().max(100).optional(), heading_title: z.string().max(500).optional(),
+  list_level: z.number().int().min(1).max(20).optional(), list_marker: z.string().max(20).optional(), caption: z.string().max(1_000).optional(),
+  source_type: z.enum(["document", "spreadsheet"]).optional(), sheet_name: z.string().max(200).optional(), range: z.string().max(100).optional(),
+  row_from: z.number().int().min(1).max(1_048_576).optional(), row_to: z.number().int().min(1).max(1_048_576).optional(),
+  column_from: z.number().int().min(1).max(16_384).optional(), column_to: z.number().int().min(1).max(16_384).optional(),
+  style: structuredElementStyle.optional(),
+}).superRefine((value, context) => {
+  if (value.type === "table" && !value.rows) context.addIssue({ code: z.ZodIssueCode.custom, path: ["rows"], message: "Table rows are required" });
+  if (value.type !== "table" && value.type !== "image" && value.text === undefined) context.addIssue({ code: z.ZodIssueCode.custom, path: ["text"], message: "Element text is required" });
+});
+const structuredDocument = z.strictObject({
+  documentId: objectId,
+  type: z.literal("structured_document"),
+  parserVersion: z.string().trim().min(1).max(100),
+  revision: z.number().int().min(0).optional(),
+  pages: z.array(z.strictObject({
+    pageNumber: z.number().int().min(1).max(100_000),
+    width: z.number().finite().positive().max(100_000),
+    height: z.number().finite().positive().max(100_000),
+    elements: z.array(structuredElement).max(5_000),
+  })).min(1).max(1_000),
+});
 
 export const schemas = {
   emptyQuery: z.strictObject({}),
@@ -33,14 +94,23 @@ export const schemas = {
   updateCategory: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), description: z.string().trim().max(1000).nullable().optional(), status: masterStatus.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   documentId: z.object({ documentId: objectId }),
   listDocuments: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional() }),
+  search: z.strictObject({ query: z.string().trim().min(1).max(1000), mode: z.enum(["KEYWORD", "SEMANTIC", "HYBRID"]).default("HYBRID"), department_id: objectId.optional(), category_id: objectId.optional(), file_type: fileType.optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) }),
   uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
   updateDocument: z.strictObject({ document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), title: z.string().trim().min(1).max(300).optional(), description: z.string().trim().max(2000).nullable().optional().transform(v => v === "" ? undefined : v), category_id: objectId.optional(), department_id: objectId.optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional(), version: z.string().trim().max(50).nullable().optional().transform(v => v === "" ? undefined : v) }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
+  updateStructuredDocument: z.strictObject({ expected_revision: z.number().int().min(0), structured_document: structuredDocument }),
 };
 
 export const createRelationSchema = z.strictObject({
-  target_document_id: objectId,
+  target_document_id: objectId.optional().nullable(),
+  target_url: z.string().trim().url().max(2000).refine((value) => {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  }, "target_url chỉ hỗ trợ HTTP hoặc HTTPS").optional().nullable(),
   relation_type: z.enum(["REFERENCES", "ATTACHMENT", "REPLACES", "RELATED"]),
   note: z.string().trim().max(1000).optional()
+}).refine((data) => Boolean(data.target_document_id) !== Boolean(data.target_url), {
+  message: "Phải cung cấp đúng một trong target_document_id hoặc target_url",
+  path: ["target_document_id"]
 });
 
 export const listRelationsQuerySchema = z.strictObject({

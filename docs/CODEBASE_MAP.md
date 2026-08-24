@@ -1,6 +1,6 @@
 # Codebase Map
 
-Cấu trúc thực tế sau phần triển khai F04:
+Cấu trúc thực tế sau phần triển khai F06:
 
 ```text
 package.json                       # Quality gate và script dev toàn monorepo
@@ -14,6 +14,7 @@ apps/
       config/env.ts                # Nguồn đọc và validate environment duy nhất
       common/
         errors/AppError.ts         # AppError và chuẩn hóa lỗi
+        text/normalizeReadableText.ts # Sửa ranh giới câu/list bị parser làm dính, bảo toàn structured numbers
         middleware/
           requestLogger.ts         # Request ID và structured access log
           errorHandler.ts          # ErrorResponse và safe error log
@@ -31,6 +32,7 @@ apps/
         DocumentService.ts         # Upload, quyền đọc, metadata, delete, retry, download
       domain/processing/
         TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu, có cấu trúc bbox
+        TableNormalizer.ts         # Canonical table, repair cột, merged row, continuation và row provenance
         SemanticConverter.ts       # Chuyển đổi element cấu trúc thành text semantic cho nhúng
         Chunker.ts                 # Chunk overlap, provenance, bảo toàn table structure
         ProcessingService.ts       # Pipeline, lưu cấu trúc, trích xuất References
@@ -39,12 +41,17 @@ apps/
       domain/relations/
         types.ts
         RelationService.ts
-        ReferenceExtractor.ts      # Trích xuất mã số tài liệu từ text để tự động tạo liên kết
+        ReferenceExtractor.ts      # Primitive nhận diện tham chiếu; không tự tạo relation chính thức
+      domain/search/               # SearchService, queryTerms, RRF và types F06
+        types.ts                   # Search input/result và repository contract
+        queryTerms.ts              # Nhận diện mã chữ-số và đếm literal occurrence
+        SearchService.ts           # Keyword/semantic/hybrid, RRF, nhiều match và excerpt
       interfaces/http/
         authMiddleware.ts          # Xác thực token và tải User hiện hành
         authRoutes.ts              # Endpoint auth/users và login rate limit
         masterDataRoutes.ts        # API phòng ban/danh mục F02
         documentRoutes.ts          # API vòng đời tài liệu F03 và multipart parser
+        searchRoutes.ts            # GET /search, xác thực và rate limit F06
         validation.ts              # Zod schema strict cho body/query/path
       infrastructure/
         mongodb/
@@ -54,6 +61,7 @@ apps/
           documentAccessFilters.ts # Adapter ACL filter dùng BSON ObjectId
           documentRepository.ts    # Mongo documents collection và index
           processingRepository.ts  # Lease, raw extraction, chunk/index và stale recovery
+          searchRepository.ts      # ACL-first IDs, text/literal search và Atlas Vector Search
         storage/
           StorageProvider.ts       # Contract private file storage
           LocalStorageProvider.ts  # Local private storage adapter
@@ -79,10 +87,15 @@ apps/
       unit/documentService.test.ts   # Nghiệp vụ lifecycle, ACL và cleanup F03
       unit/localStorageProvider.test.ts # Storage provider contract và traversal
       unit/processingPrimitives.test.ts # PDF/DOCX, chuẩn hóa, chunk/provenance
+      unit/tableNormalizer.test.ts # Repair/header/merged/continuation/Unicode/row chunk
       unit/processingService.test.ts # Pipeline, validation, idempotency và recovery
       unit/ollamaEmbeddingProvider.test.ts # Timeout/retry/batch Ollama
       unit/processingQueue.test.ts # Dedupe và queue depth
       integration/documentManagement.test.ts # API multipart/lifecycle/quyền F03
+      integration/structuredDocumentEditing.test.ts # Validation/quyền/revision khi sửa văn bản web
+      integration/tablePipeline.test.ts # Extracted table -> document_contents -> semantic -> chunk
+      unit/searchService.test.ts    # RRF, ranking, grouping, excerpt và embedding validation
+      integration/search.test.ts    # API contract, ACL-before-retrieval, filter/lỗi/rate limit
       helpers/inMemoryAuth.ts       # Adapter cô lập cho test F01
       helpers/inMemoryMasterData.ts # Adapter cô lập cho test F02
     tsconfig.build.json             # Chỉ emit source vào dist
@@ -95,12 +108,16 @@ apps/
     src/app/admin/categories/page.tsx  # Quản trị danh mục
     src/app/admin/documents/page.tsx   # UI Admin upload/trạng thái tài liệu F03
     src/app/admin/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 Admin)
+    src/app/admin/search/page.tsx      # Entry point Search trong Admin, dùng chung UI F06
     src/app/documents/page.tsx         # UI User list/download tài liệu trong quyền
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
+    src/app/search/page.tsx            # UI dùng chung keyword/semantic/hybrid, chọn layout theo route
+    src/components/HighlightedText.tsx # Tô nổi bật literal query an toàn trong excerpt F06
+    src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin
     src/app/styles.css              # Giao diện login/admin responsive
 packages/
   contracts/
-    src/index.ts                    # Health, error, auth, master data và ACL enums dùng chung
+    src/index.ts                    # Contracts dùng chung, gồm SearchResponse F06
 ```
 
 Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ được thêm trong feature tương ứng.
@@ -110,3 +127,9 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - Sau mỗi feature, ghi entry point, service chính và test tương ứng.
 - Không liệt kê module dự kiến như thể đã tồn tại.
 - `CURRENT_STATE.md` phải chỉ ra các đường dẫn liên quan đến feature đang làm.
+# Pipeline structure-first
+
+- `apps/api/src/domain/processing/StructureDetection.ts`: nhận diện heading/list dùng chung cho các parser.
+- `apps/api/src/domain/processing/TextExtractor.ts`: adapter PDF, DOCX, DOC, XLSX và provenance cấu trúc.
+- `apps/api/src/domain/processing/SemanticConverter.ts`: hierarchy và biểu diễn semantic cho paragraph/list/table/sheet.
+- `apps/api/src/domain/processing/Chunker.ts`: chunk theo section/paragraph/table-row và lưu provenance dẫn xuất.
