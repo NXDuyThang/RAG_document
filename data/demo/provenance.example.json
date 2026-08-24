@@ -1,0 +1,32 @@
+{
+  "dataset_id": "d001",
+  "source_page_url": "https://qlvb.vimaru.edu.vn/hethongiso/example",
+  "source_attachment_label": null,
+  "source_download_url": null,
+  "downloaded_at": null,
+  "original": {
+    "file_name": null,
+    "format": null,
+    "size_bytes": null,
+    "sha256": null
+  },
+  "ingest": {
+    "file_name": "qt-example.docx",
+    "format": "DOCX",
+    "size_bytes": null,
+    "sha256": null
+  },
+  "conversion": {
+    "required": null,
+    "tool": null,
+    "tool_version": null,
+    "converted_at": null
+  },
+  "validation": {
+    "checked_by": null,
+    "checked_at": null,
+    "page_count": null,
+    "result": "PENDING",
+    "notes": null
+  }
+}

@@ -1,9 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
+      "@/*": ["./src/*"],
       "@document-rag/contracts": ["../../packages/contracts/src/index.ts"]
     },
     "types": ["node", "jest"]

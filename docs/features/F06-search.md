@@ -45,13 +45,16 @@ Cách lấy ID trước phù hợp corpus Demo. Nếu mở rộng tới hàng tr
 - Chạy hai tập ứng viên độc lập sau cùng filter quyền.
 - Với mỗi chunk, tính `rrf_score = 1/(SEARCH_RRF_K + keyword_rank) + 1/(SEARCH_RRF_K + vector_rank)`; hạng bắt đầu từ 1, nhánh không có kết quả đóng góp 0.
 - Sắp giảm dần theo RRF, rồi tie-break theo tín hiệu tốt nhất và ID ổn định.
-- Search UI nhóm theo document và giữ excerpt của chunk cao nhất; retrieval nội bộ cho RAG có thể giữ nhiều chunk của cùng tài liệu nhưng loại chunk gần như trùng.
+- Search UI giữ nhiều chunk phù hợp của cùng tài liệu theo thứ hạng để người dùng xem được nhiều vị trí liên quan; retrieval nội bộ cho RAG có thể loại chunk gần như trùng.
 
 ## 6. Response và phân trang
 
-- Mỗi kết quả có document ID, code, title, version, excerpt, score và page/source location.
-- Excerpt được tạo phía server, giới hạn độ dài, escape khi render và không làm mất dấu tiếng Việt.
-- `meta.total` là tổng sau filter và quy tắc group-by-document.
+- Mỗi kết quả có `match_type`; match chunk có `chunk_id`, `chunk_index`, document ID/code/title/version, excerpt, score, page/source location, `heading_path`, số/tên mục, loại nội dung, element IDs, `table_id`/`source_row_ids` khi là table row và content revision. Match metadata phải để `chunk_id/chunk_index/table_id=null`, không giả metadata thành chunk.
+- Truy vấn chứa mã chữ-số có nhánh literal an toàn bên cạnh Mongo text search để `D22` có thể tìm chunk chứa mã dài hơn như `D22KTPM01`. Một SearchResult vẫn đại diện cho một chunk; `occurrence_count` cho biết số lần trong chunk và `meta.total_occurrences` đếm toàn bộ lần xuất hiện trong các chunk được phép, độc lập Candidate K.
+- Excerpt được tạo phía server, giới hạn độ dài, ưu tiên trọn câu/mệnh đề và không cắt đôi từ khi phải thu gọn; nội dung được escape khi render và không làm mất dấu tiếng Việt.
+- `meta.total` và `meta.total_matches` là tổng số đoạn/metadata match sau filter quyền và xếp hạng; `meta.total_documents` là số tài liệu duy nhất có match. Một tài liệu có thể đóng góp nhiều kết quả.
+- UI tại `/search` và `/admin/search` nhóm các match đang có trên trang theo tài liệu, ghi rõ “Đoạn tài liệu” hoặc “Thông tin tài liệu”, và chỉ liên kết mở toàn tài liệu. Kết quả từ trang Admin mở chi tiết tại `/admin/documents/{documentId}`; cả hai luồng dùng chung endpoint và kiểm tra quyền backend.
+- Ở chế độ keyword/hybrid, UI tô nổi bật các từ truy vấn khớp theo literal bằng React text node, không render HTML từ nội dung tài liệu.
 - Page/limit validate theo OpenAPI; sort xác định để không nhảy kết quả ngẫu nhiên.
 - Không trả embedding, storage key, ACL hoặc chunk đầy đủ.
 

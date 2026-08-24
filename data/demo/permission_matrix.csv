@@ -1,0 +1,18 @@
+test_id,username,role,department_code,status,resource_selector,expected_result,reason
+p001,admin,ADMIN,ADMIN,ACTIVE,ANY_DOCUMENT,ALLOW,Admin quản trị toàn bộ tài liệu
+p002,user_tchc,USER,TCHC,ACTIVE,ACCESS_PUBLIC,ALLOW,Tài liệu PUBLIC dành cho mọi người dùng đang hoạt động
+p003,user_tchc,USER,TCHC,ACTIVE,ACCESS_DEPARTMENT_AND_OWNER_TCHC,ALLOW,Cùng phòng ban sở hữu
+p004,user_tchc,USER,TCHC,ACTIVE,ACCESS_DEPARTMENT_AND_OWNER_PDT,DENY,Khác phòng ban sở hữu
+p005,user_tchc,USER,TCHC,ACTIVE,ACCESS_RESTRICTED_ALLOW_DEPARTMENT_TCHC,ALLOW,Phòng ban nằm trong danh sách cho phép
+p006,user_tchc,USER,TCHC,ACTIVE,ACCESS_RESTRICTED_ALLOW_DEPARTMENT_PDT,DENY,Phòng ban không nằm trong danh sách cho phép
+p007,user_pdt,USER,PDT,ACTIVE,ACCESS_DEPARTMENT_AND_OWNER_PDT,ALLOW,Cùng phòng ban sở hữu
+p008,user_pdt,USER,PDT,ACTIVE,ACCESS_DEPARTMENT_AND_OWNER_CTSV,DENY,Khác phòng ban sở hữu
+p009,user_ctsv,USER,CTSV,ACTIVE,ACCESS_DEPARTMENT_AND_OWNER_CTSV,ALLOW,Cùng phòng ban sở hữu
+p010,user_ctsv,USER,CTSV,ACTIVE,ACCESS_RESTRICTED_ALLOW_DEPARTMENT_TCHC,DENY,Không có quyền danh sách hạn chế
+p011,user_khcn,USER,KHCN,ACTIVE,ACCESS_DEPARTMENT_AND_OWNER_KHCN,ALLOW,Cùng phòng ban sở hữu
+p012,user_khcn,USER,KHCN,ACTIVE,ACCESS_RESTRICTED_ALLOW_USER_USER_KHCN,ALLOW,Người dùng được cấp đích danh
+p013,user_khcn,USER,KHCN,ACTIVE,ACCESS_RESTRICTED_ALLOW_USER_USER_TCHC,DENY,Người dùng không được cấp đích danh
+p014,locked_user,USER,TCHC,LOCKED,LOGIN,DENY,Tài khoản bị khóa không được cấp token
+p015,locked_user,USER,TCHC,LOCKED,EXISTING_TOKEN,DENY,token_version hoặc trạng thái tài khoản làm token cũ mất hiệu lực
+p016,user_pdt,USER,PDT,ACTIVE,DOCUMENT_NOT_FOUND_OR_FORBIDDEN,DENY,API trả 404 để không làm lộ sự tồn tại tài liệu
+

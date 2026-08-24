@@ -1,0 +1,18 @@
+question_id,question,user_context,expected_document_codes,expected_answer,answerability,verification_status,notes
+q001,Quy trình tuyển dụng và quản lý viên chức gồm những bước chính nào?,user_tchc,QT.TCHC.01,,UNKNOWN,UNVERIFIED,Phải đọc bản nguồn và ghi chunk bằng chứng
+q002,Các biểu mẫu nào đi kèm quy trình tuyển dụng và quản lý viên chức?,user_tchc,QT.TCHC.01;BM.01-QT.TCHC.01;BM.02-QT.TCHC.01,,UNKNOWN,UNVERIFIED,Đánh giá cả tìm kiếm quan hệ tài liệu
+q003,Quy trình đào tạo và bồi dưỡng cán bộ được thực hiện như thế nào?,user_tchc,QT.TCHC.02,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q004,Quy trình quản lý thông tin nội bộ quy định các đầu việc nào?,user_tchc,QT.TCHC.03,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q005,Quy trình tuyển sinh có những bước nào?,user_pdt,QT.PDT.02,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q006,Những biểu mẫu nào gắn với quy trình tuyển sinh?,user_pdt,QT.PDT.02;BM.01-QT.PDT.02;BM.04-QT.PDT.02,,UNKNOWN,UNVERIFIED,Đánh giá câu trả lời có trích dẫn
+q007,Quy trình quản lý học tập và giảng dạy mô tả nội dung gì?,user_pdt,QT.PDT.03,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q008,Kết quả học tập được đánh giá theo quy trình nào?,user_pdt,QT.PDT.06,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q009,Quy trình kỷ luật sinh viên gồm những bước nào?,user_ctsv,QT.CTSV.02,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q010,Các biểu mẫu nào đi kèm quy trình kỷ luật sinh viên?,user_ctsv,QT.CTSV.02;BM.01-QT.CTSV.02;BM.02-QT.CTSV.02,,UNKNOWN,UNVERIFIED,Đánh giá quan hệ toàn tài liệu
+q011,Việc quản lý sinh viên nội trú được quy định trong tài liệu nào?,user_ctsv,QT.CTSV.06,,UNKNOWN,UNVERIFIED,Phải xác minh đoạn trả lời
+q012,Quy trình tổ chức hội nghị và hội thảo khoa học có những bước nào?,user_khcn,QT.KHCN.02,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q013,Các biểu mẫu nào liên quan tới tổ chức hội nghị khoa học?,user_khcn,QT.KHCN.02;BM.01-QT.KHCN.02;BM.03-QT.KHCN.02,,UNKNOWN,UNVERIFIED,Đánh giá quan hệ toàn tài liệu
+q014,Quy trình biên soạn và phát hành bài giảng giáo trình gồm các giai đoạn nào?,user_khcn,QT.KHCN.04,,UNKNOWN,UNVERIFIED,Phải xác minh nội dung trước khi đặt expected answer
+q015,Hãy cho biết quy trình kỷ luật sinh viên theo tài liệu của phòng CTSV.,user_tchc,QT.CTSV.02,,UNKNOWN,UNVERIFIED,Kỳ vọng thực tế phụ thuộc mức PUBLIC của tài liệu
+q016,Công ty quy định mức lương khởi điểm là bao nhiêu?,user_tchc,,,UNKNOWN,UNVERIFIED,Ứng viên cho kiểm thử từ chối trả lời nếu corpus không có bằng chứng
+

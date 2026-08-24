@@ -83,7 +83,7 @@ Chỉ mục: unique `{ code: 1 }`.
   description?: string;
   original_file_name: string;
   storage_key: string;
-  file_type: "PDF" | "DOCX";
+  file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
   mime_type: string;
   file_size: number;
   checksum_sha256: string;
@@ -103,7 +103,11 @@ Chỉ mục: unique `{ code: 1 }`.
     code: string;               // mã an toàn, không chứa stack/secret
     message: string;
   };
+  processing_source?: "ORIGINAL" | "CONTENT";
+  content_revision?: number;
+  indexed_content_revision?: number;
   embedding_model?: string;
+  processing_fingerprint?: string; // SHA-256 của content hash + version/revision + model + cấu hình chunk
   chunk_count: number;
   created_by: ObjectId;
   created_at: Date;
@@ -144,11 +148,28 @@ Chỉ mục:
   page_to?: number;
   source_location?: string;     // ví dụ heading/section khi không có trang
   heading_path?: string[];
+  section_number?: string;
+  section_title?: string;
+  element_ids: string[];        // ID phần tử trong document_contents tạo ra chunk
+  table_id?: string;            // logical table chứa row
+  source_row_ids?: string[];    // stable row ID trong document_contents
+  content_type: "heading" | "paragraph" | "table" | "table_row" | "list" | "image" | "mixed";
+  source_type?: "document" | "spreadsheet";
+  sheet_name?: string;
+  range?: string;
+  row_from?: number;
+  row_to?: number;
+  column_from?: number;
+  column_to?: number;
   content: string;
   content_hash: string;
-  token_count?: number;
+  word_count: number;           // số từ thực tế dùng để giới hạn chunk
+  token_count: number;          // tên cũ giữ tương thích trong giai đoạn migration
+  document_version?: string;       // version metadata tại thời điểm chunk được lập chỉ mục
+  content_revision: number;
   embedding: number[];
   embedding_model: string;
+  processing_attempt: number;       // attempt đã tạo chunk; dùng loại kết quả worker cũ
   created_at: Date;
 }
 ```
@@ -160,17 +181,101 @@ Chỉ mục:
 - Text index trên `content` cho keyword retrieval; cấu hình ngôn ngữ phải được kiểm thử với tiếng Việt và có thể dùng `default_language: none` nếu stemmer mặc định làm sai mã/từ.
 - Atlas Vector Search index trên `embedding`; filter fields phải cho phép lọc `document_id` hoặc metadata quyền được chọn trong thiết kế F06.
 
-Không coi metadata quyền trong chunk là nguồn sự thật độc lập. Quyền hiện hành được xác định từ Document; nếu denormalize để tối ưu, F02/F06 phải có cơ chế đồng bộ và test chống quyền cũ.
+`document_chunks` là dữ liệu dẫn xuất để tìm kiếm và có thể xóa/tạo lại từ `document_contents`. Không sửa chunk trực tiếp. Không coi metadata quyền trong chunk là nguồn sự thật độc lập. Quyền hiện hành được xác định từ Document; nếu denormalize để tối ưu, F02/F06 phải có cơ chế đồng bộ và test chống quyền cũ.
 
 Khi dựng DTO search/citation, `page_number` trong OpenAPI lấy từ `page_from`; `source_location` dùng cho DOCX hoặc vị trí không có số trang. Không được tự tạo số trang nếu parser không cung cấp.
 
-## 7. document_relations
+## 7. document_extractions
+
+```ts
+{
+  _id: ObjectId;
+  document_id: ObjectId;
+  processing_attempt: number;
+  raw_text: string;                 // bản parser gốc để đối chiếu, không đưa vào log/API
+  raw_checksum_sha256: string;
+  created_at: Date;
+}
+```
+
+Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải còn đúng lease và attempt trước/sau khi ghi; bản raw không thay thế tệp gốc trong private storage.
+
+## 8. document_contents
+
+```ts
+{
+  _id: ObjectId;
+  document_id: ObjectId;
+  structured_document: {
+    documentId: string;
+    type: "structured_document";
+    parserVersion: string;
+    revision?: number;              // bản cũ không có revision được xem là 0
+    pages: Array<{
+      pageNumber: number;
+      width: number;
+      height: number;
+      elements: Array<{
+        id: string;
+        type: "heading" | "paragraph" | "table" | "list" | "image";
+        order: number;
+        text?: string;
+        rows?: string[][];       // raw/debug compatibility, không dùng trực tiếp cho semantic table
+        headers?: Array<{
+          column: number;
+          text: string;
+        }>;
+        normalized_rows?: Array<{
+          id: string;
+          type: "group_header" | "data";
+          page: number;
+          source_element_id: string;
+          source_row_index: number;
+          cells: Array<{
+            column: number;
+            text: string;
+            rowspan: number;
+            colspan: number;
+          }>;
+          raw_cells: string[];
+          normalization_status: "normalized" | "needs_review";
+          context?: { label: string; text: string; name?: string; code?: string };
+        }>;
+        source_element_ids?: string[];
+        page_from?: number;
+        page_to?: number;
+        normalization_status?: "normalized" | "needs_review";
+        bbox?: [number, number, number, number];
+        style?: {
+          bold?: boolean;
+          italic?: boolean;
+          underline?: boolean;
+          alignment?: "left" | "center" | "right" | "justify";
+          fontSize?: number;
+        };
+      }>;
+    }>;
+  };
+  content_hash: string;
+  content_revision: number;
+  source_checksum_sha256: string;
+  created_at: Date;
+  updated_at: Date;
+}
+```
+
+Unique index `{ document_id: 1 }`. Đây là source of truth cho nội dung có cấu trúc dùng để lập chỉ mục. Admin update dùng compare-and-set theo `structured_document.revision`; không ghi đè `document_extractions.raw_text` hoặc tệp gốc. Sau khi sửa, document chuyển `PENDING` với `processing_source=CONTENT`; worker tái tạo chunk/embedding từ `document_contents` rồi chỉ chuyển `READY` khi `indexed_content_revision=content_revision`.
+
+Với bảng, `rows` giữ ma trận raw để đối chiếu; `headers` và `normalized_rows` mới là canonical semantic source. Cell rỗng thật vẫn tồn tại với span `1x1`; vị trí bị merged cell phủ không sinh cell giả. Bảng continuation trên trang kế tiếp được gộp khi header/schema trùng, nhưng mỗi row vẫn giữ page, source element và source row index. Rule repair không đủ chắc chắn phải giữ raw cells và đặt `needs_review`.
+
+## 9. document_relations
 
 ```ts
 {
   _id: ObjectId;
   source_document_id: ObjectId;
-  target_document_id: ObjectId;
+  target_document_id?: ObjectId;
+  target_url?: string;
   relation_type: "REFERENCES" | "ATTACHMENT" | "REPLACES" | "RELATED";
   note?: string;
   created_by: ObjectId;
@@ -180,14 +285,15 @@ Khi dựng DTO search/citation, `page_number` trong OpenAPI lấy từ `page_fro
 
 Quy tắc:
 
-- Source khác target.
-- Hai document tồn tại và chưa bị xóa.
-- Unique trên source/target/type.
+- Có đúng một trong `target_document_id` hoặc `target_url`.
+- Source khác target; source và target nội bộ tồn tại, chưa bị xóa và `READY` khi tạo.
+- `target_url` tối đa 2.000 ký tự, chỉ dùng HTTP(S); hệ thống không tự tải nội dung URL.
+- Unique trên source/target/type; với URL ngoài, unique trên source/target_url/type.
 - Với `RELATED`, service chuẩn hóa cặp ID theo thứ tự cố định trước khi lưu để chống trùng ngược chiều; API hiển thị cả hai chiều.
 - Với `REPLACES`, `source` là tài liệu mới và `target` là tài liệu bị thay thế.
-- Xóa document phải xử lý relation có source hoặc target tương ứng.
+- Xóa document phải xử lý relation có source hoặc target nội bộ tương ứng; không xóa tài nguyên URL ngoài.
 
-## 8. chats
+## 9. chats
 
 Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhóm lịch sử, không bắt buộc LLM sử dụng toàn bộ hội thoại làm ngữ cảnh.
 
@@ -227,7 +333,7 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
 
 Chỉ mục: `{ user_id: 1, created_at: -1 }`, `{ session_id: 1, created_at: 1 }`.
 
-## 9. feedback
+## 10. feedback
 
 ```ts
 {
@@ -244,7 +350,7 @@ Chỉ mục: `{ user_id: 1, created_at: -1 }`, `{ session_id: 1, created_at: 1 }
 
 Chỉ mục: unique `{ chat_id: 1, user_id: 1 }` để một người chỉ có một đánh giá hiện hành cho một lượt trả lời.
 
-## 10. audit_logs
+## 11. audit_logs
 
 ```ts
 {
@@ -262,7 +368,7 @@ Chỉ mục: unique `{ chat_id: 1, user_id: 1 }` để một người chỉ có 
 
 Không đưa password, JWT, secret, toàn bộ nội dung tài liệu, embedding hoặc prompt đầy đủ vào `metadata`.
 
-## 11. Quy tắc xóa và xử lý lại
+## 12. Quy tắc xóa và xử lý lại
 
 - Xóa document: ghi `deleted_at`, `deleted_by`, `cleanup_pending=true` trước để ẩn tài liệu ngay, sau đó enqueue cleanup tệp/chunk/relation. Thành công đặt `cleanup_pending=false`; thất bại giữ cờ và mã lỗi an toàn để tiến trình khởi động/maintenance retry. HTTP 204 chỉ xác nhận logical delete, không tuyên bố tệp vật lý đã bị hủy ngay.
 - Retry chỉ từ `FAILED`: chuyển lại `PENDING`, enqueue một job; worker claim bằng lease, tăng `processing_attempts`, xóa chunk dở dang rồi xử lý lại. Request retry đồng thời phải tạo tối đa một attempt mới.

@@ -5,7 +5,7 @@
     "rootDir": "src",
     "noEmit": false,
     "paths": {
-      "@/*": ["src/*"],
+      "@/*": ["./src/*"],
       "@document-rag/contracts": ["../../packages/contracts/dist/index.d.ts"]
     }
   },

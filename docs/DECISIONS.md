@@ -64,3 +64,9 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted for Demo.
 - Quyết định: không có API thay tệp của document đã tạo. Retry chỉ áp dụng cho trạng thái `FAILED`; thay nội dung được tải thành document mới và có thể nối bằng `REPLACES`.
 - Lý do: giữ provenance rõ ràng và tránh thiết kế version/re-index phức tạp ngoài phạm vi demo.
+
+## ADR-012 — Hỗ trợ trực tiếp định dạng .doc và .xlsx
+
+- Trạng thái: Accepted.
+- Quyết định: Cập nhật hệ thống Upload (F03) và Parser (F04) để nhận diện và xử lý văn bản trực tiếp từ tệp `.doc` (Word 97-2003) và `.xlsx` (Excel), thay vì yêu cầu chuyển đổi ngoài hệ thống.
+- Lý do: Người dùng yêu cầu mở rộng F04 để giảm thiểu công sức làm sạch dữ liệu nguồn.

@@ -1,0 +1,3 @@
+import { InMemoryProcessingQueue } from "../../src/infrastructure/queue/InMemoryProcessingQueue";
+
+test("deduplicates active jobs and reports queue depth", async () => { const queue = new InMemoryProcessingQueue(); let release!: () => void; const blocked = new Promise<void>((resolve) => { release = resolve; }); const handled: string[] = []; queue.registerHandler(async (job) => { handled.push(job.documentId); await blocked; }); await Promise.all([queue.enqueue({ documentId: "doc" }), queue.enqueue({ documentId: "doc" })]); expect(queue.depth()).toBe(1); expect(handled).toEqual(["doc"]); release(); await new Promise((resolve) => setTimeout(resolve, 0)); expect(queue.depth()).toBe(0); });

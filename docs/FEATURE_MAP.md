@@ -8,10 +8,10 @@
 |---|---|---|---|---|
 | F00 | Nền tảng dự án | Không | SPEC_READY | `features/F00-foundation.md` |
 | F01 | Xác thực và quản lý người dùng | F00 | SPEC_READY | `features/F01-auth.md` |
-| F02 | Phòng ban, danh mục và quyền | F01 | SPEC_READY | `features/F02-access-control.md` |
-| F03 | Quản lý vòng đời tài liệu | F01, F02 | SPEC_READY | `features/F03-document-management.md` |
+| F02 | Phòng ban, danh mục và quyền | F01 | DONE | `features/F02-access-control.md` |
+| F03 | Quản lý vòng đời tài liệu | F01, F02 | DONE | `features/F03-document-management.md` |
 | F05 | Liên kết tài liệu cấp 1 | F03 | SPEC_READY | `features/F05-document-relations.md` |
-| F04 | Trích xuất, chia đoạn và lập chỉ mục | F03 | SPEC_READY | `features/F04-processing-indexing.md` |
+| F04 | Trích xuất, chia đoạn và lập chỉ mục | F03 | BLOCKED | `features/F04-processing-indexing.md` |
 | F06 | Tìm kiếm từ khóa/ngữ nghĩa/kết hợp | F04 | SPEC_READY | `features/F06-search.md` |
 | F07 | RAG, trích dẫn và Ollama | F06 | SPEC_READY | `features/F07-rag-ollama.md` |
 | F08 | Lịch sử, phản hồi và số liệu | F07 | SPEC_READY | `features/F08-history-feedback.md` |

@@ -300,6 +300,27 @@ paths:
           $ref: '#/components/responses/Conflict'
 
   /departments/{departmentId}:
+    get:
+      tags: [Departments]
+      operationId: getDepartment
+      summary: Chi tiết phòng ban
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+      responses:
+        '200':
+          description: Chi tiết phòng ban
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Department'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags: [Departments]
       operationId: updateDepartment
@@ -385,6 +406,27 @@ paths:
           $ref: '#/components/responses/Conflict'
 
   /categories/{categoryId}:
+    get:
+      tags: [Categories]
+      operationId: getCategory
+      summary: Chi tiết danh mục
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+      responses:
+        '200':
+          description: Chi tiết danh mục
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Category'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags: [Categories]
       operationId: updateCategory
@@ -657,6 +699,131 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /documents/{documentId}/process/reindex:
+    post:
+      tags: [Documents]
+      operationId: reindexDocumentContent
+      summary: Tái tạo chunk/embedding của tài liệu READY từ document_contents
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '202':
+          description: Đã chuyển PENDING và đưa vào hàng đợi từ source nội dung có cấu trúc
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [document_id, status, processing_source]
+                    properties:
+                      document_id: { type: string }
+                      status: { type: string, enum: [PENDING] }
+                      processing_source: { type: string, enum: [CONTENT] }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /documents/{documentId}/process/reextract:
+    post:
+      tags: [Documents]
+      operationId: reextractDocumentOriginal
+      summary: Trích xuất lại cấu trúc, chunk và embedding từ tệp gốc của tài liệu READY
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '202':
+          description: Đã chuyển PENDING và đưa vào hàng đợi từ tệp gốc
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      document_id: { type: string }
+                      status: { type: string, enum: [PENDING] }
+                      processing_source: { type: string, enum: [ORIGINAL] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /documents/{documentId}/text:
+    get:
+      tags: [Documents]
+      operationId: getDocumentText
+      summary: Lấy bản raw và cấu trúc trình xem sau khi kiểm tra quyền
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Nội dung dùng cho trình xem web
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [text]
+                    properties:
+                      text: { type: string }
+                      structured: { $ref: '#/components/schemas/StructuredDocument' }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /documents/{documentId}/structured-document:
+    patch:
+      tags: [Documents]
+      operationId: updateStructuredDocument
+      summary: Admin chỉnh sửa bản văn bản có cấu trúc của trình xem web
+      description: Không sửa tệp gốc hoặc raw extraction; tăng content revision, chuyển tài liệu PENDING và tái tạo chunk/embedding từ document_contents.
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateStructuredDocumentRequest' }
+      responses:
+        '200':
+          description: Đã lưu và tăng revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/StructuredDocument' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /documents/{documentId}/relations:
     get:
       tags: [Relations]
@@ -774,7 +941,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: Kết quả đã lọc quyền và READY
+          description: Các đoạn/metadata match đã lọc quyền và READY; một tài liệu có thể xuất hiện nhiều lần tại các vị trí khác nhau
           content:
             application/json:
               schema:
@@ -1048,6 +1215,22 @@ components:
         total: { type: integer }
         total_pages: { type: integer }
 
+    SearchPaginationMeta:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          required: [total_matches, total_documents, total_occurrences]
+          properties:
+            total_matches:
+              type: integer
+              description: Tổng số match chunk/metadata sau lọc quyền; bằng total để tương thích pagination chung.
+            total_documents:
+              type: integer
+              description: Số document duy nhất đóng góp ít nhất một match.
+            total_occurrences:
+              type: integer
+              description: Tổng số lần xuất hiện literal của mã chữ-số trong toàn bộ chunk được phép, không bị Candidate K giới hạn và không biến mỗi lần xuất hiện thành một SearchResult riêng.
+
     Role:
       type: string
       enum: [ADMIN, USER]
@@ -1059,7 +1242,7 @@ components:
       enum: [ACTIVE, INACTIVE]
     FileType:
       type: string
-      enum: [PDF, DOCX]
+      enum: [PDF, DOCX, DOC, XLS, XLSX]
     AccessLevel:
       type: string
       enum: [PUBLIC, DEPARTMENT, RESTRICTED]
@@ -1264,6 +1447,161 @@ components:
           maxItems: 100
           items: { type: string }
         version: { type: string, maxLength: 50, nullable: true }
+    StructuredElementStyle:
+      type: object
+      additionalProperties: false
+      properties:
+        bold: { type: boolean }
+        italic: { type: boolean }
+        underline: { type: boolean }
+        alignment: { type: string, enum: [left, center, right, justify] }
+        fontSize: { type: integer, minimum: 8, maximum: 72 }
+    StructuredTableCell:
+      type: object
+      additionalProperties: false
+      required: [text, row, column]
+      properties:
+        text: { type: string, maxLength: 20000 }
+        row: { type: integer, minimum: 1 }
+        column: { type: integer, minimum: 1 }
+        rowspan: { type: integer, minimum: 1 }
+        colspan: { type: integer, minimum: 1 }
+        is_header: { type: boolean }
+        address: { type: string, maxLength: 30 }
+        formula: { type: string, maxLength: 20000 }
+        value: { nullable: true }
+    NormalizedTableHeader:
+      type: object
+      additionalProperties: false
+      required: [column, text]
+      properties:
+        column: { type: integer, minimum: 0 }
+        text: { type: string, maxLength: 20000 }
+    NormalizedTableCell:
+      type: object
+      additionalProperties: false
+      required: [column, text, rowspan, colspan]
+      properties:
+        column: { type: integer, minimum: 0 }
+        text: { type: string, maxLength: 20000 }
+        rowspan: { type: integer, minimum: 1 }
+        colspan: { type: integer, minimum: 1 }
+    NormalizedTableContext:
+      type: object
+      additionalProperties: false
+      required: [label, text]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 100 }
+        text: { type: string, maxLength: 20000 }
+        name: { type: string, maxLength: 20000 }
+        code: { type: string, maxLength: 500 }
+    NormalizedTableRow:
+      type: object
+      additionalProperties: false
+      required: [id, type, page, source_element_id, source_row_index, cells, raw_cells, normalization_status]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 200 }
+        type: { type: string, enum: [group_header, data] }
+        page: { type: integer, minimum: 1 }
+        source_element_id: { type: string, minLength: 1, maxLength: 200 }
+        source_row_index: { type: integer, minimum: 0 }
+        cells:
+          type: array
+          items: { $ref: '#/components/schemas/NormalizedTableCell' }
+        raw_cells:
+          type: array
+          items: { type: string, maxLength: 20000 }
+        normalization_status: { type: string, enum: [normalized, needs_review] }
+        context: { $ref: '#/components/schemas/NormalizedTableContext' }
+    StructuredElement:
+      type: object
+      required: [id, type, order]
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1, maxLength: 200 }
+        type: { type: string, enum: [heading, paragraph, table, list, image] }
+        order: { type: integer, minimum: 0, maximum: 100000 }
+        text: { type: string, maxLength: 100000 }
+        bbox:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items: { type: string, maxLength: 20000 }
+        cells:
+          type: array
+          maxItems: 500
+          items:
+            type: array
+            maxItems: 50
+            items: { $ref: '#/components/schemas/StructuredTableCell' }
+        headers:
+          type: array
+          items: { $ref: '#/components/schemas/NormalizedTableHeader' }
+        normalized_rows:
+          type: array
+          items: { $ref: '#/components/schemas/NormalizedTableRow' }
+        source_element_ids:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 200 }
+        page_from: { type: integer, minimum: 1 }
+        page_to: { type: integer, minimum: 1 }
+        normalization_status: { type: string, enum: [normalized, needs_review] }
+        heading_level: { type: integer, minimum: 1, maximum: 10 }
+        heading_number: { type: string, maxLength: 100 }
+        heading_title: { type: string, maxLength: 500 }
+        list_level: { type: integer, minimum: 1, maximum: 20 }
+        list_marker: { type: string, maxLength: 20 }
+        caption: { type: string, maxLength: 1000 }
+        source_type: { type: string, enum: [document, spreadsheet] }
+        sheet_name: { type: string, maxLength: 200 }
+        range: { type: string, maxLength: 100 }
+        row_from: { type: integer, minimum: 1 }
+        row_to: { type: integer, minimum: 1 }
+        column_from: { type: integer, minimum: 1 }
+        column_to: { type: integer, minimum: 1 }
+        style: { $ref: '#/components/schemas/StructuredElementStyle' }
+    StructuredPage:
+      type: object
+      required: [pageNumber, width, height, elements]
+      additionalProperties: false
+      properties:
+        pageNumber: { type: integer, minimum: 1, maximum: 100000 }
+        width: { type: number, exclusiveMinimum: 0, maximum: 100000 }
+        height: { type: number, exclusiveMinimum: 0, maximum: 100000 }
+        elements:
+          type: array
+          maxItems: 5000
+          items: { $ref: '#/components/schemas/StructuredElement' }
+    StructuredDocument:
+      type: object
+      required: [documentId, type, parserVersion, pages]
+      additionalProperties: false
+      properties:
+        documentId: { type: string }
+        type: { type: string, enum: [structured_document] }
+        parserVersion: { type: string, minLength: 1, maxLength: 100 }
+        revision: { type: integer, minimum: 0 }
+        pages:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: '#/components/schemas/StructuredPage' }
+    UpdateStructuredDocumentRequest:
+      type: object
+      required: [expected_revision, structured_document]
+      additionalProperties: false
+      properties:
+        expected_revision: { type: integer, minimum: 0 }
+        structured_document: { $ref: '#/components/schemas/StructuredDocument' }
     DocumentListResponse:
       type: object
       required: [data, meta]
@@ -1275,34 +1613,92 @@ components:
 
     DocumentRelation:
       type: object
-      required: [id, source_document, target_document, relation_type, created_by, created_at]
+      required: [id, source_document, relation_type, created_by, created_at]
       properties:
         id: { type: string }
         source_document: { $ref: '#/components/schemas/Document' }
-        target_document: { $ref: '#/components/schemas/Document' }
+        target_document:
+          allOf: [{ $ref: '#/components/schemas/Document' }]
+          nullable: true
+        target_url: { type: string, format: uri, nullable: true, maxLength: 2000 }
         relation_type: { $ref: '#/components/schemas/RelationType' }
         note: { type: string, nullable: true }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
     CreateRelationRequest:
       type: object
-      required: [target_document_id, relation_type]
+      required: [relation_type]
       additionalProperties: false
+      oneOf:
+        - required: [target_document_id]
+        - required: [target_url]
       properties:
-        target_document_id: { type: string }
+        target_document_id: { type: string, nullable: true }
+        target_url: { type: string, format: uri, nullable: true, maxLength: 2000, pattern: '^https?://' }
         relation_type: { $ref: '#/components/schemas/RelationType' }
         note: { type: string, maxLength: 1000 }
 
     SearchResult:
       type: object
-      required: [document_id, title, excerpt, score]
+      required: [match_type, chunk_id, chunk_index, document_id, document_code, title, version, page_number, source_location, heading_path, section_number, section_title, element_ids, table_id, source_row_ids, content_type, source_type, sheet_name, range, row_from, row_to, column_from, column_to, token_count, word_count, document_version, content_revision, occurrence_count, excerpt, score]
       properties:
+        match_type:
+          type: string
+          enum: [CHUNK, METADATA]
+        chunk_id:
+          type: string
+          nullable: true
+          description: ID chunk thật sau lọc quyền; null khi match đến từ metadata document.
+        chunk_index:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Chỉ số chunk ổn định trong document; null khi match đến từ metadata.
         document_id: { type: string }
         document_code: { type: string, nullable: true }
         title: { type: string }
         version: { type: string, nullable: true }
         page_number: { type: integer, nullable: true }
         source_location: { type: string, nullable: true }
+        heading_path:
+          type: array
+          items: { type: string }
+        section_number: { type: string, nullable: true }
+        section_title: { type: string, nullable: true }
+        element_ids:
+          type: array
+          items: { type: string }
+        table_id: { type: string, nullable: true }
+        source_row_ids:
+          type: array
+          items: { type: string }
+        content_type:
+          type: string
+          nullable: true
+          enum: [heading, paragraph, table, table_row, list, image, mixed]
+        source_type: { type: string, nullable: true, enum: [document, spreadsheet] }
+        sheet_name: { type: string, nullable: true }
+        range: { type: string, nullable: true }
+        row_from: { type: integer, nullable: true, minimum: 1 }
+        row_to: { type: integer, nullable: true, minimum: 1 }
+        column_from: { type: integer, nullable: true, minimum: 1 }
+        column_to: { type: integer, nullable: true, minimum: 1 }
+        token_count:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Số đơn vị tách theo khoảng trắng mà chunker dùng; không phải token model chính xác.
+        word_count:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Số từ thực tế của chunk; trường chuẩn thay cho tên token_count cũ.
+        document_version: { type: string, nullable: true }
+        content_revision: { type: integer, nullable: true, minimum: 0 }
+        occurrence_count:
+          type: integer
+          minimum: 0
+          description: Số lần xuất hiện literal của truy vấn trong chunk; metadata match luôn bằng 0.
         excerpt: { type: string }
         score: { type: number, format: float }
     SearchResponse:
@@ -1310,9 +1706,10 @@ components:
       required: [data, meta]
       properties:
         data:
+          description: Danh sách match đã xếp hạng; cùng document_id có thể xuất hiện nhiều lần với excerpt/provenance khác nhau.
           type: array
           items: { $ref: '#/components/schemas/SearchResult' }
-        meta: { $ref: '#/components/schemas/PaginationMeta' }
+        meta: { $ref: '#/components/schemas/SearchPaginationMeta' }
 
     Citation:
       type: object

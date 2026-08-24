@@ -5,3 +5,5 @@ dist/
 *.tsbuildinfo
 coverage/
 var/
+fix pineline.txt
+fix pineline2.txt

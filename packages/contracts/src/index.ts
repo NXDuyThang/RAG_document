@@ -10,6 +10,106 @@ export interface ErrorResponse {
 
 export type Role = "ADMIN" | "USER";
 export type UserStatus = "ACTIVE" | "LOCKED";
+export type MasterStatus = "ACTIVE" | "INACTIVE";
+export type AccessLevel = "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
+export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
+export type FileType = "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
+
+export interface StructuredElementStyleDto {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  alignment?: "left" | "center" | "right" | "justify";
+  fontSize?: number;
+}
+
+export interface StructuredTableCellDto {
+  text: string;
+  row: number;
+  column: number;
+  rowspan?: number;
+  colspan?: number;
+  is_header?: boolean;
+  address?: string;
+  formula?: string;
+  value?: string | number | boolean | null;
+}
+
+export interface NormalizedTableHeaderDto {
+  column: number;
+  text: string;
+}
+
+export interface NormalizedTableCellDto {
+  column: number;
+  text: string;
+  rowspan: number;
+  colspan: number;
+}
+
+export interface NormalizedTableContextDto {
+  label: string;
+  text: string;
+  name?: string;
+  code?: string;
+}
+
+export interface NormalizedTableRowDto {
+  id: string;
+  type: "group_header" | "data";
+  page: number;
+  source_element_id: string;
+  source_row_index: number;
+  cells: NormalizedTableCellDto[];
+  raw_cells: string[];
+  normalization_status: "normalized" | "needs_review";
+  context?: NormalizedTableContextDto;
+}
+
+export interface StructuredElementDto {
+  id: string;
+  type: "heading" | "paragraph" | "table" | "list" | "image";
+  order: number;
+  text?: string;
+  bbox?: [number, number, number, number];
+  rows?: string[][];
+  cells?: StructuredTableCellDto[][];
+  headers?: NormalizedTableHeaderDto[];
+  normalized_rows?: NormalizedTableRowDto[];
+  source_element_ids?: string[];
+  page_from?: number;
+  page_to?: number;
+  normalization_status?: "normalized" | "needs_review";
+  heading_level?: number;
+  heading_number?: string;
+  heading_title?: string;
+  list_level?: number;
+  list_marker?: string;
+  caption?: string;
+  source_type?: "document" | "spreadsheet";
+  sheet_name?: string;
+  range?: string;
+  row_from?: number;
+  row_to?: number;
+  column_from?: number;
+  column_to?: number;
+  style?: StructuredElementStyleDto;
+}
+
+export interface StructuredPageDto {
+  pageNumber: number;
+  width: number;
+  height: number;
+  elements: StructuredElementDto[];
+}
+
+export interface StructuredDocumentDto {
+  documentId: string;
+  type: "structured_document";
+  parserVersion: string;
+  revision?: number;
+  pages: StructuredPageDto[];
+}
 
 export interface UserDto {
   id: string;
@@ -31,4 +131,104 @@ export interface LoginResponse {
     expires_in: number;
     user: UserDto;
   };
+}
+
+export interface DepartmentDto {
+  id: string;
+  name: string;
+  code: string;
+  parent_id: string | null;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CategoryDto {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentDto {
+  id: string;
+  document_code: string | null;
+  title: string;
+  description: string | null;
+  original_file_name: string;
+  file_type: FileType;
+  mime_type: string;
+  file_size: number;
+  checksum_sha256: string;
+  category_id: string;
+  department_id: string;
+  access_level: AccessLevel;
+  allowed_department_ids?: string[];
+  allowed_user_ids?: string[];
+  version: string | null;
+  status: DocumentStatus;
+  processing_attempts?: number;
+  processing_error?: { code: string; message: string } | null;
+  chunk_count: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type RelationType = "REFERENCES" | "ATTACHMENT" | "REPLACES" | "RELATED";
+
+export interface DocumentRelationDto {
+  id: string;
+  source_document_id: string;
+  target_document_id: string | null;
+  target_url: string | null;
+  relation_type: RelationType;
+  note: string | null;
+  created_by: string;
+  created_at: string;
+  target_document?: DocumentDto; // To be populated when reading
+}
+
+export type SearchMode = "KEYWORD" | "SEMANTIC" | "HYBRID";
+export type ChunkContentType = StructuredElementDto["type"] | "table_row" | "mixed";
+
+export interface SearchResultDto {
+  match_type: "CHUNK" | "METADATA";
+  chunk_id: string | null;
+  chunk_index: number | null;
+  document_id: string;
+  document_code: string | null;
+  title: string;
+  version: string | null;
+  page_number: number | null;
+  source_location: string | null;
+  heading_path: string[];
+  section_number: string | null;
+  section_title: string | null;
+  element_ids: string[];
+  table_id: string | null;
+  source_row_ids: string[];
+  content_type: ChunkContentType | null;
+  source_type: "document" | "spreadsheet" | null;
+  sheet_name: string | null;
+  range: string | null;
+  row_from: number | null;
+  row_to: number | null;
+  column_from: number | null;
+  column_to: number | null;
+  token_count: number | null;
+  word_count: number | null;
+  document_version: string | null;
+  content_revision: number | null;
+  occurrence_count: number;
+  excerpt: string;
+  score: number;
+}
+
+export interface SearchResponse {
+  data: SearchResultDto[];
+  meta: { page: number; limit: number; total: number; total_matches: number; total_documents: number; total_occurrences: number; total_pages: number };
 }

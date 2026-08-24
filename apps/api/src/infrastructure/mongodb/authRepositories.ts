@@ -40,7 +40,7 @@ export class MongoUserRepository implements UserRepository {
   async create(user: Omit<UserRecord, "id">): Promise<UserRecord> {
     const doc = { ...user, _id: new ObjectId(), department_id: user.department_id ? new ObjectId(user.department_id) : undefined, created_by: user.created_by ? new ObjectId(user.created_by) : undefined } as UserDocument;
     try { await this.users.insertOne(doc); return fromDocument(doc); }
-    catch (error) { if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError("Username or email already exists"); throw error; }
+    catch (error) { if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError("Tên đăng nhập hoặc email đã tồn tại"); throw error; }
   }
   async update(id: string, values: Partial<UserRecord>): Promise<UserRecord | null> {
     const _id = objectId(id); if (!_id) return null;
@@ -51,7 +51,7 @@ export class MongoUserRepository implements UserRepository {
     if ("email" in values && values.email === undefined) { delete update.email; unset.email = ""; }
     const operation = Object.keys(unset).length > 0 ? { $set: update, $unset: unset } : { $set: update };
     try { const d = await this.users.findOneAndUpdate({ _id }, operation, { returnDocument: "after" }); return d ? fromDocument(d) : null; }
-    catch (error) { if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError("Email already exists"); throw error; }
+    catch (error) { if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError("Email đã tồn tại"); throw error; }
   }
   countActiveAdmins(): Promise<number> { return this.users.countDocuments({ role: "ADMIN", status: "ACTIVE" }); }
 }

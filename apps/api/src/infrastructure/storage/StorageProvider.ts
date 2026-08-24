@@ -1,5 +1,6 @@
 export interface StoredFileInput {
-  content: Buffer;
+  content?: Buffer;
+  temporaryPath?: string;
   mimeType: string;
   originalName: string;
 }

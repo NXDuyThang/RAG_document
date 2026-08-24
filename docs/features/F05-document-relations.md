@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu
 
-Cho phép Admin tạo liên kết có chủ đích giữa hai tài liệu và cho người dùng mở tài liệu liên quan nếu họ có quyền. Đây là toàn bộ phạm vi “thư viện pháp luật” của Demo 1.
+Cho phép Admin tạo liên kết có chủ đích từ tài liệu nội bộ tới một tài liệu nội bộ khác hoặc một tài liệu công khai trên Internet, và cho người dùng mở đích liên quan nếu được phép.
 
 ## 2. Phụ thuộc
 
@@ -13,10 +13,11 @@ F03. Dùng collection `document_relations`, quyền F02 và API relation trong O
 - `GET|POST /documents/{documentId}/relations`.
 - `DELETE /document-relations/{relationId}`.
 - Bốn loại: `REFERENCES`, `ATTACHMENT`, `REPLACES`, `RELATED`.
+- Đích relation là đúng một trong `target_document_id` hoặc `target_url` HTTP(S); hệ thống không tải hay lập chỉ mục nội dung URL.
 - Admin tạo/xóa; mọi User đã xác thực có thể đọc quan hệ mà cả hai đầu đều nằm trong quyền.
 - Trang chi tiết hiển thị các nhóm “Tài liệu tham chiếu”, “Biểu mẫu/đính kèm”, “Thay thế” và “Liên quan”.
 
-Ngoài phạm vi: đánh dấu câu/đoạn/điều khoản, tự phát hiện trích dẫn, tự tạo liên kết chính thức, crawler văn bản pháp luật hoặc đồng bộ API pháp luật bên ngoài.
+Ngoài phạm vi: đánh dấu câu/đoạn/điều khoản, tự phát hiện trích dẫn, tự tạo liên kết chính thức, crawler nội dung URL hoặc đồng bộ API bên ngoài.
 
 ## 4. Ngữ nghĩa quan hệ
 
@@ -32,7 +33,9 @@ Không tự suy diễn quan hệ ngược cho ba loại có hướng. UI có th�
 ## 5. Validation
 
 - Source và target khác nhau, tồn tại, chưa soft-delete và đang `READY` tại thời điểm tạo relation.
+- Với đích ngoài: source phải tồn tại và `READY`; URL tối đa 2.000 ký tự, chỉ nhận `http`/`https`, và không được gửi đồng thời với `target_document_id`.
 - `source + target + type` unique; với `RELATED`, cặp chuẩn hóa unique.
+- Với đích ngoài, `source + target_url + type` unique; backend chuẩn hóa URL bằng bộ phân tích URL chuẩn trước khi lưu.
 - Note được trim, tối đa 1.000 ký tự và không render HTML thô.
 - `REPLACES` không được tạo chu trình; không cho một phiên bản cũ thay thế ngược bản mới trong cùng chuỗi.
 - Admin phải đọc được cả hai tài liệu trước khi liên kết; role Admin vẫn được phép theo F02.
@@ -44,8 +47,9 @@ Luồng list relation:
 
 1. Tải document được yêu cầu bằng filter quyền; không được phép thì trả 404.
 2. Truy vấn relation incoming/outgoing theo `direction`.
-3. Join/tải đầu document còn lại bằng chính `buildReadableDocumentFilter`.
-4. Chỉ dựng DTO sau khi cả source và target đều hợp lệ.
+3. Với target nội bộ, join/tải đầu document còn lại bằng chính `buildReadableDocumentFilter`.
+4. Với target URL, chỉ trả URL đã lưu và không suy diễn metadata tài liệu nội bộ.
+5. Chỉ dựng DTO target nội bộ sau khi cả source và target đều hợp lệ.
 
 Không trả relation count, target ID, tiêu đề hoặc loại quan hệ nếu target ngoài quyền. Khi mở target, API detail kiểm tra quyền lại; không tin dữ liệu UI.
 
@@ -56,6 +60,7 @@ Ghi `DOCUMENT_RELATION_CREATED` và `DOCUMENT_RELATION_DELETED` với relation I
 ## 8. Kiểm thử bắt buộc
 
 - Tạo/xóa bốn loại quan hệ hợp lệ.
+- Tạo/list/xóa relation URL HTTP(S), từ chối scheme khác, payload thiếu/có hai target và URL trùng.
 - Source bằng target, target không tồn tại, document đã xóa và duplicate nhận lỗi đúng.
 - `RELATED` A–B và B–A không tạo hai bản ghi.
 - Phát hiện chu trình `REPLACES`.
@@ -67,4 +72,4 @@ Ghi `DOCUMENT_RELATION_CREATED` và `DOCUMENT_RELATION_DELETED` với relation I
 
 - Không có trường page, paragraph, quote offset hoặc anchor trong model/API.
 - 15 relation đã xác minh từ `data/demo/document_relations.csv` seed idempotent được ở F09.
-- Mỗi relation trên UI có loại, tiêu đề, mã tài liệu và hành động mở; không có broken link sau soft-delete.
+- Mỗi relation trên UI có loại, nhãn đích và hành động mở; URL ngoài mở tab mới với `noopener noreferrer`, target nội bộ không có broken link sau soft-delete.
