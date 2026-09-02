@@ -18,12 +18,13 @@ test("normalizes an extracted table before document_contents and produces one in
     }],
   };
   let saved: StructuredDocument | undefined;
+  let savedRaw: StructuredDocument | undefined;
   let chunks: ChunkRecord[] = [];
   let failed: { code: string; message: string } | undefined;
   const repository: ProcessingRepository = {
     ensureIndexes: async () => undefined,
     claim: async (_id, leaseId) => ({ document: { ...document, processing_attempts: 1 }, lease_id: leaseId, attempt: 1 }),
-    saveExtraction: async (_claim, _raw, _checksum, structuredDocument) => { saved = structuredDocument; },
+    saveExtraction: async (_claim, _raw, _checksum, structuredDocument, _hash, rawStructuredDocument) => { saved = structuredDocument; savedRaw = rawStructuredDocument; },
     saveNormalizedContent: async (_claim, structuredDocument) => { saved = structuredDocument; },
     replaceChunks: async (_claim, records) => { chunks = records; },
     complete: async () => true,
@@ -46,6 +47,7 @@ test("normalizes an extracted table before document_contents and produces one in
   await service.process(document.id);
 
   expect(failed).toBeUndefined();
+  expect(savedRaw?.pages[0]?.elements[0]).toMatchObject({ id: "p1-camelot-0" });
   expect(saved?.pages[0]?.elements[0]).toMatchObject({ id: "table-1", normalization_status: "normalized", page_from: 1, page_to: 1 });
   expect(saved?.pages[0]?.elements[0]?.normalized_rows?.[0]).toMatchObject({ type: "group_header", cells: [{ colspan: 4 }] });
   expect(chunks).toHaveLength(2);

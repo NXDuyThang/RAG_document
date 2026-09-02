@@ -3,7 +3,7 @@ import { normalizeReadableText } from "../../common/text/normalizeReadableText";
 import type { EmbeddingProvider } from "../../infrastructure/ollama/EmbeddingProvider";
 import type { UserRecord } from "../auth/types";
 import type { SearchCandidate, SearchInput, SearchRepository, SearchResult } from "./types";
-import { countLiteralOccurrences, identifierTerms } from "./queryTerms";
+import { countLiteralOccurrences, identifierTerms, isExactKeywordQuery, literalQueryTerms } from "./queryTerms";
 
 interface RankedCandidate extends SearchCandidate { score: number; bestSignal: number }
 
@@ -24,15 +24,16 @@ export class SearchService {
       return { results: [], total: 0, totalDocuments: 0, totalOccurrences: 0 };
     }
 
-    const keyword = input.mode === "SEMANTIC"
+    const exact = isExactKeywordQuery(input.query);
+    const keyword = input.mode === "SEMANTIC" && !exact
       ? []
       : await this.repository.keywordCandidates(input.query, documentIds, this.config.keywordCandidates);
-    const vector = input.mode === "KEYWORD"
+    const vector = input.mode === "KEYWORD" || exact
       ? []
       : await this.semanticCandidates(input.query, documentIds);
-    const ranked = input.mode === "HYBRID"
+    const ranked = input.mode === "HYBRID" && !exact
       ? this.fuse(keyword, vector)
-      : this.rankSingle(input.mode === "KEYWORD" ? keyword : vector);
+      : this.rankSingle(exact || input.mode === "KEYWORD" ? keyword : vector);
 
     const documentById = new Map(documents.map((document) => [document.id, document]));
     const matches: SearchResult[] = [];
@@ -134,7 +135,7 @@ export function createExcerpt(content: string, query: string, maxLength = 320): 
     return code >= 32 && code !== 127;
   }).join("")).replace(/\s+/gu, " ").trim();
   if (clean.length <= maxLength) return clean;
-  const terms = query.normalize("NFC").toLocaleLowerCase("vi").split(/\s+/u).filter((term) => term.length > 1);
+  const terms = literalQueryTerms(query).map((term) => term.toLocaleLowerCase("vi"));
   const lowered = clean.toLocaleLowerCase("vi");
   const leadingListMarker = /^(?:\d+|[IVX]+)[.)]\s*/u.exec(clean)?.[0].length ?? 0;
   const matchAt = terms.map((term) => lowered.indexOf(term)).filter((index) => index >= 0).sort((a, b) => a - b)[0] ?? leadingListMarker;

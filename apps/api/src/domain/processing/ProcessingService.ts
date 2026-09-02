@@ -5,10 +5,12 @@ import { chunkBlocks } from "./Chunker";
 import type { ProcessingRepository, TextExtractor } from "./types";
 import { ProcessingMetrics } from "./ProcessingMetrics";
 import { SemanticConverter } from "./SemanticConverter";
+import { StructureNormalizer } from "./StructureNormalizer";
 import { TableNormalizer } from "./TableNormalizer";
 
 export class ProcessingService {
   private semanticConverter = new SemanticConverter();
+  private structureNormalizer = new StructureNormalizer();
   private tableNormalizer = new TableNormalizer();
   constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageProvider, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
   async process(documentId: string): Promise<void> {
@@ -21,17 +23,22 @@ export class ProcessingService {
       if (claim.document.processing_source === "CONTENT") {
         structuredDocument = await this.repository.getStructuredDocument(documentId);
         if (!structuredDocument) throw new ProcessingError("STRUCTURED_CONTENT_MISSING", "Canonical structured content was not found");
-        structuredDocument = this.tableNormalizer.normalize(structuredDocument);
+        // Rebuild derived headers/rows from retained raw rows so reindexing can
+        // apply newer normalizer fixes to content created by an older version.
+        structuredDocument = this.tableNormalizer.normalize(structuredDocument, { force: true });
         await this.repository.saveNormalizedContent(claim, structuredDocument, this.contentHash(structuredDocument));
       } else {
         const content = await this.storage.read(claim.document.storage_key);
         const checksum = crypto.createHash("sha256").update(content).digest("hex");
         if (checksum !== claim.document.checksum_sha256) throw new ProcessingError("CHECKSUM_MISMATCH", "Stored file checksum does not match");
         const extracted = await this.extractor.extract(claim.document, content);
-        structuredDocument = this.tableNormalizer.normalize(extracted.structured_document, { force: true });
+        const logicalDocument = claim.document.file_type === "PDF"
+          ? this.structureNormalizer.normalize(extracted.structured_document)
+          : extracted.structured_document;
+        structuredDocument = this.tableNormalizer.normalize(logicalDocument, { force: true });
         const rawChecksum = crypto.createHash("sha256").update(extracted.raw_text).digest("hex");
         const canonicalHash = this.contentHash(structuredDocument);
-        await this.repository.saveExtraction(claim, extracted.raw_text, rawChecksum, structuredDocument, canonicalHash);
+        await this.repository.saveExtraction(claim, extracted.raw_text, rawChecksum, structuredDocument, canonicalHash, extracted.structured_document);
       }
 
       const contentRevision = structuredDocument.revision ?? 0;

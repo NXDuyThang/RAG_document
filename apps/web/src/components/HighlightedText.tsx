@@ -14,17 +14,24 @@ export default function HighlightedText({ text, query, enabled }: HighlightedTex
     : part)}</>;
 }
 
-function uniqueTerms(query: string): string[] {
-  const seen = new Set<string>();
-  const terms: string[] = [];
-  for (const term of query.normalize("NFC").split(/\s+/u).map((value) => value.trim()).filter(Boolean)) {
-    const normalized = term.toLocaleLowerCase("vi");
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    terms.push(term);
+export function searchHighlightTerms(query: string): string[] {
+  const normalized = query.normalize("NFC").replace(/\s+/gu, " ").trim();
+  const exact = normalized.length >= 2 && normalized.startsWith('"') && normalized.endsWith('"');
+  if (exact) {
+    const phrase = normalized.slice(1, -1).trim();
+    return phrase ? [phrase] : [];
   }
-  return terms;
+  const seen = new Set<string>();
+  return normalized.replace(/"/gu, " ").split(/\s+/u).map((term) => term.trim()).filter((term) => {
+    if (!term) return false;
+    const key = term.toLocaleLowerCase("vi");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
+
+const uniqueTerms = searchHighlightTerms;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");

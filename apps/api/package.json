@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand tests/unit",
     "test:integration": "jest --runInBand tests/integration",
-    "seed:demo-users": "npm run build && node dist/scripts/seedDemoUsers.js"
+    "seed:demo-users": "npm run build && node dist/scripts/seedDemoUsers.js",
+    "inspect:pipeline": "npm run build && node dist/scripts/inspectProcessingPipeline.js"
   },
   "dependencies": {
     "@document-rag/contracts": "*",

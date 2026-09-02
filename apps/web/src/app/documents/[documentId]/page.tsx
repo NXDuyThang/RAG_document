@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
+import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
+import { StructuredDocumentTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml } from "../../../components/StructuredDocumentPresentation";
+import StructuredDocumentSheetView from "../../../components/StructuredDocumentSheetView";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -18,9 +21,11 @@ function safeExternalUrl(value: string | null) {
 }
 
 const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeHtmlText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export default function DocumentDetailPage({ params }: { params: { documentId: string } }) {
+export default function DocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string } }) {
   const { documentId } = params;
+  const embedded = searchParams?.embedded === "viewer";
   const [doc, setDoc] = useState<Document | null>(null);
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
@@ -29,6 +34,7 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
   const [viewMode, setViewMode] = useState<"PDF" | "TEXT">("PDF");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
+  const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc));
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
 
 
@@ -84,6 +90,7 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [documentId]);
   useEffect(() => { return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); } }, [previewUrl]);
+  useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
 
   async function download(id: string, name: string) {
     setBusy(true);
@@ -96,7 +103,8 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
 
   function renderStructuredContent() {
     if (!structuredDoc || !structuredDoc.pages) {
-      return <div style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px" }}>{rawText || "Không có văn bản thô cho tài liệu này."}</div>;
+      const text = rawText || "Không có văn bản thô cho tài liệu này.";
+      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px" }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), searchNavigation.activeItem?.highlight ?? "") }} />;
     }
 
     function injectLinks(inputText: string) {
@@ -120,17 +128,18 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
       return result;
     }
 
-    const escapeHtml = (unsafe: string) => unsafe.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const escapeHtml = escapeHtmlText;
 
     const containerStyle: React.CSSProperties = { 
       whiteSpace: "normal", 
       padding: "3rem", 
       background: "#fff", 
       borderRadius: "8px", 
-      maxHeight: "85vh", 
+      maxHeight: embedded ? "100vh" : "85vh",
+      height: embedded ? "100vh" : undefined,
       overflowY: "auto",
       overflowX: "auto",
-      border: "1px solid #e2e8f0",
+      border: embedded ? "none" : "1px solid #e2e8f0",
       fontFamily: "'Times New Roman', Times, serif",
       fontSize: "14px",
       lineHeight: "1.6",
@@ -138,9 +147,10 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
       boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
     };
 
+    const renderPages = (pages: any[]) => {
     const allElements: any[] = [];
-    structuredDoc.pages.forEach((page: any) => {
-        allElements.push(...page.elements);
+    pages.forEach((page: any) => {
+      allElements.push(...page.elements.map((element: any) => ({ ...element, __pageNumber: page.pageNumber, __sourceElementIds: [element.id] })));
     });
 
     const mergedElements: any[] = [];
@@ -150,6 +160,11 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
        let clonedEl = { ...el, rows: el.rows ? [...el.rows] : undefined };
 
        if (clonedEl.type === "table" && clonedEl.rows && clonedEl.rows.length > 0) {
+           if (searchNavigation.activeItem) {
+               mergedElements.push(clonedEl);
+               lastTableIndex = mergedElements.length - 1;
+               continue;
+           }
            if (lastTableIndex !== -1) {
                const prevTable = mergedElements[lastTableIndex];
                const prevCols = prevTable.rows[0].length;
@@ -182,6 +197,7 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
                        } else {
                            prevTable.rows.push(...clonedEl.rows);
                        }
+                       prevTable.__sourceElementIds.push(...clonedEl.__sourceElementIds);
                        continue;
                    }
                }
@@ -196,97 +212,37 @@ export default function DocumentDetailPage({ params }: { params: { documentId: s
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
-           renderedElements.push(
-             <div key={el.id} style={{ marginBottom: "1rem" }}>
-               <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                 <tbody>
-                   {el.rows.map((row: string[], rIdx: number) => (
-                     <tr key={rIdx}>
-                       {row.map((cell: string, cIdx: number) => (
-                         <td key={cIdx} style={{ border: "1px solid #94a3b8", padding: "8px", verticalAlign: "top", whiteSpace: "pre-wrap" }} dangerouslySetInnerHTML={{ __html: injectLinks(escapeHtml(cell)) }} />
-                       ))}
-                     </tr>
-                   ))}
-                 </tbody>
-               </table>
-             </div>
-           );
+           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), searchNavigation.activeItem?.highlight ?? "")} />);
         } else {
-           let text = el.text || "";
-           let lines = text.split('\n');
-           let paragraphs: string[] = [];
-           let currentPara: string[] = [];
-
-           for (let line of lines) {
-             let trimmed = line.trim();
-             if (!trimmed) {
-                 if (currentPara.length > 0) { paragraphs.push(currentPara.join(' ')); currentPara = []; }
-                 continue;
-             }
-             if (/^\d+$/.test(trimmed)) {
-                 // Ignore isolated numbers (likely page numbers or PDF artifact)
-                 continue;
-             }
-             
-             let isNewPara = false;
-             let isBulletOrNumber = trimmed.match(/^([-+*]\s*|->\s*|=>\s*|\d+[-.)]\s*|[IVX]+[-.)]\s*|[a-zA-Z][.)]\s*)/);
-             let isAllUppercase = trimmed === trimmed.toUpperCase() && trimmed.length > 3 && !trimmed.match(/^[0-9\W]+$/);
-             let prevTrimmed = currentPara.length > 0 ? (currentPara[currentPara.length - 1] || "").trim() : "";
-             let previousLineEndedWithPunctuation = prevTrimmed.match(/[.:;!?]["”]?$/);
-             let previousLineEndedWithComma = prevTrimmed.match(/,$/);
-             let startsWithCapital = trimmed.match(/^[A-ZĐÁÀẢÃẠÂẤẦẨẪẬĂẮẰẲẴẶÊẾỀỂỄỆÔỐỒỔỖỘƠỚỜỞỠỢƯỨỪỬỮỰÍÌỈĨỊÚÙỦŨỤÝỲỶỸỴ"“(]/);
-             let previousLineWasShort = prevTrimmed.length < 70; 
-             let previousIsHeading = currentPara.length === 1 && prevTrimmed.length < 100 && prevTrimmed.match(/^([-+*]\s*|->\s*|=>\s*|\d+[-.)]\s*|[IVX]+[-.)]\s*|[a-zA-Z][.)]\s*)/) && previousLineEndedWithPunctuation;
-             let prevIsAllUppercase = prevTrimmed === prevTrimmed.toUpperCase() && prevTrimmed.length > 3 && !prevTrimmed.match(/^[0-9\W]+$/);
-
-             if (currentPara.length === 0) {
-                 isNewPara = true;
-             } else if (isBulletOrNumber || isAllUppercase) {
-                 isNewPara = true;
-             } else if (previousIsHeading || prevIsAllUppercase) {
-                 isNewPara = true;
-             } else if (startsWithCapital && previousLineWasShort && !previousLineEndedWithComma) {
-                 isNewPara = true;
-             }
-
-             if (isNewPara && currentPara.length > 0) {
-                 paragraphs.push(currentPara.join(' '));
-                 currentPara = [];
-             }
-             currentPara.push(trimmed);
-           }
-           if (currentPara.length > 0) {
-               paragraphs.push(currentPara.join(' '));
-           }
-
-           paragraphs.forEach((pText, pIdx) => {
-             let escaped = escapeHtml(pText);
-             escaped = escaped.replace(/“([^”]+)”/g, '<i>“$1”</i>').replace(/"([^"]+)"/g, '<i>"$1"</i>');
-             const key = `${el.id}-${pIdx}`;
-             const savedStyle: React.CSSProperties = {
-               ...(el.style?.fontSize ? { fontSize: `${el.style.fontSize}px` } : {}),
-               ...(el.style?.bold !== undefined ? { fontWeight: el.style.bold ? "bold" : "normal" } : {}),
-               ...(el.style?.italic !== undefined ? { fontStyle: el.style.italic ? "italic" : "normal" } : {}),
-               ...(el.style?.underline !== undefined ? { textDecoration: el.style.underline ? "underline" : "none" } : {}),
-               ...(el.style?.alignment ? { textAlign: el.style.alignment } : {}),
-             };
-             
-             if (el.type === "heading" || pText.match(/^([IVX]+[-.)]|\d+[-.)])\s*/)) {
-                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
-             } else if (pText.match(/^[a-z][.)]\s*/)) {
-                 renderedElements.push(<div key={key} style={{ fontWeight: "bold", fontStyle: "italic", marginTop: "0.5rem", marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
-             } else if (pText === pText.toUpperCase() && pText.length > 3 && !pText.match(/^[0-9\W]+$/)) {
-                 renderedElements.push(<div key={key} style={{ textAlign: "center", fontWeight: "bold", marginTop: "1rem", marginBottom: "0.5rem", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
-             } else if (pText.match(/^([-+*]|->|=>)\s*/)) {
-                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", paddingLeft: "1.5rem", textIndent: "-1rem", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
-             } else {
-                 renderedElements.push(<div key={key} style={{ marginBottom: "0.5rem", textAlign: "justify", ...savedStyle }} dangerouslySetInnerHTML={{ __html: injectLinks(escaped) }} />);
-             }
-           });
+           const text = String(el.text || "").trim();
+           if (!text) return;
+           const escaped = structuredTextHtml(el, (runText) => highlightSearchPhrase(injectLinks(escapeHtml(runText)), searchNavigation.activeItem?.highlight ?? ""));
+           const sourceProps = { "data-source-page": el.__pageNumber, "data-source-element-ids": el.__sourceElementIds.join(" ") };
+           const savedStyle: React.CSSProperties = {
+             ...sourceElementStyle(el.style),
+             whiteSpace: "pre-wrap",
+           };
+           renderedElements.push(<div key={el.id} {...sourceProps} style={{ ...structuredBlockStyle(el.type, text), ...savedStyle }} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
-    return <div style={{ ...containerStyle, fontFamily: "'Times New Roman', Times, serif" }}>{renderedElements}</div>;
+    return renderedElements;
+    };
+
+    return <StructuredDocumentSheetView
+      pages={structuredDoc.pages}
+      activeElementIds={searchNavigation.activeItem?.elementIds}
+      containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, fontFamily: "'Times New Roman', Times, serif" }}
+      renderPages={renderPages}
+    />;
+  }
+
+  if (embedded) {
+    return <main style={{ minHeight: "100vh", margin: 0, background: "#fff", color: "#1e293b" }}>
+      {error ? <p role="alert" style={{ margin: 0, padding: "20px", color: "#b91c1c" }}>{error}</p>
+        : doc?.status === "READY" ? renderStructuredContent()
+        : <p style={{ margin: 0, padding: "20px", color: "#64748b" }}>{doc ? "Tài liệu chưa sẵn sàng để xem." : "Đang tải nội dung tài liệu…"}</p>}
+    </main>;
   }
 
   return (

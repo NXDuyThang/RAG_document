@@ -89,7 +89,8 @@ function validPayload(expectedRevision = 0) {
           type: "paragraph",
           order: 0,
           text: "Nội dung đã sửa",
-          style: { bold: true, alignment: "justify", fontSize: 16 },
+          style: { bold: true, alignment: "justify", fontSize: 16, lineSpacing: 1.5, spaceBefore: 6, spaceAfter: 8, indentLeft: 12, firstLineIndent: 18 },
+          runs: [{ text: "Nội dung ", bold: true }, { text: "đã sửa", italic: true }],
         }],
       }],
     },
@@ -102,7 +103,7 @@ describe("Structured document editing", () => {
     const response = await request(app).patch(`/api/v1/documents/${documentId}/structured-document`).set("authorization", `Bearer ${adminToken}`).send(validPayload());
     expect(response.status).toBe(200);
     expect(response.body.data.revision).toBe(1);
-    expect(processingRepository.document?.pages[0]?.elements[0]).toMatchObject({ text: "Nội dung đã sửa", style: { bold: true } });
+    expect(processingRepository.document?.pages[0]?.elements[0]).toMatchObject({ text: "Nội dung đã sửa", style: { bold: true, lineSpacing: 1.5, firstLineIndent: 18 }, runs: [{ text: "Nội dung ", bold: true }, { text: "đã sửa", italic: true }] });
     expect(processingQueue.enqueue).toHaveBeenCalledWith({ documentId });
   });
 
@@ -125,6 +126,14 @@ describe("Structured document editing", () => {
     const { app, adminToken } = fixture();
     const payload = validPayload();
     payload.structured_document.pages[0]!.elements[0]!.style.fontSize = 200;
+    const response = await request(app).patch(`/api/v1/documents/${documentId}/structured-document`).set("authorization", `Bearer ${adminToken}`).send(payload);
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects text runs that do not reconstruct the element text", async () => {
+    const { app, adminToken } = fixture();
+    const payload = validPayload() as Record<string, any>;
+    payload.structured_document.pages[0]!.elements[0]!.runs = [{ text: "Khác nội dung" }];
     const response = await request(app).patch(`/api/v1/documents/${documentId}/structured-document`).set("authorization", `Bearer ${adminToken}`).send(payload);
     expect(response.status).toBe(400);
   });

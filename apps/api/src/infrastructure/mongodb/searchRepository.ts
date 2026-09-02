@@ -2,7 +2,7 @@ import { Collection, Db, ObjectId, type Document, type Filter } from "mongodb";
 import type { UserRecord } from "../../domain/auth/types";
 import { DocumentAccessService } from "../../domain/access/DocumentAccessService";
 import type { SearchCandidate, SearchDocument, SearchInput, SearchRepository } from "../../domain/search/types";
-import { countLiteralOccurrences, identifierTerms } from "../../domain/search/queryTerms";
+import { countLiteralOccurrences, identifierTerms, keywordTextQuery } from "../../domain/search/queryTerms";
 import type { ChunkContentType } from "../../domain/processing/types";
 import { buildMongoReadableDocumentFilter, type MongoAccessDocument } from "./documentAccessFilters";
 
@@ -73,7 +73,7 @@ export class MongoSearchRepository implements SearchRepository {
 
   async keywordCandidates(query: string, documentIds: string[], limit: number): Promise<SearchCandidate[]> {
     const ids = documentIds.map((id) => new ObjectId(id));
-    const safeQuery = normalizeKeywordQuery(query);
+    const safeQuery = keywordTextQuery(query);
     if (!safeQuery) return [];
     const identifierPattern = identifierTerms(query).map(escapeRegex).join("|");
     const projection = { document_id: 1, chunk_index: 1, content: 1, page_from: 1, source_location: 1, heading_path: 1, section_number: 1, section_title: 1, element_ids: 1, table_id: 1, source_row_ids: 1, content_type: 1, source_type: 1, sheet_name: 1, range: 1, row_from: 1, row_to: 1, column_from: 1, column_to: 1, token_count: 1, word_count: 1, document_version: 1, content_revision: 1 } as const;
@@ -124,13 +124,6 @@ export class MongoSearchRepository implements SearchRepository {
   private chunkCandidate(chunk: SearchChunkDb, rawScore: number, occurrenceCount?: number): SearchCandidate {
     return { key: chunk._id.toHexString(), match_type: "CHUNK", chunk_index: chunk.chunk_index, document_id: chunk.document_id.toHexString(), content: chunk.content, page_number: chunk.page_from, source_location: chunk.source_location, heading_path: chunk.heading_path, section_number: chunk.section_number, section_title: chunk.section_title, element_ids: chunk.element_ids, table_id: chunk.table_id, source_row_ids: chunk.source_row_ids, content_type: chunk.content_type, source_type: chunk.source_type, sheet_name: chunk.sheet_name, range: chunk.range, row_from: chunk.row_from, row_to: chunk.row_to, column_from: chunk.column_from, column_to: chunk.column_to, token_count: chunk.token_count, word_count: chunk.word_count, document_version: chunk.document_version, content_revision: chunk.content_revision, occurrence_count: occurrenceCount, raw_score: rawScore };
   }
-}
-
-function normalizeKeywordQuery(query: string): string {
-  return [...query.normalize("NFC")].map((character) => {
-    const code = character.charCodeAt(0);
-    return code < 32 || code === 127 || character === '"' || character === "\\" ? " " : character;
-  }).join("").replace(/\s+/gu, " ").trim();
 }
 
 function escapeRegex(value: string): string {

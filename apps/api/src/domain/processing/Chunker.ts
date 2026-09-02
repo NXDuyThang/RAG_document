@@ -129,8 +129,8 @@ function groupSections(blocks: readonly NormalizedBlock[]): NormalizedBlock[][] 
       continue;
     }
     if (block.content_type === "heading") {
-      flush();
-      current = [block];
+      if (current.length && current.every((item) => item.content_type === "heading")) current.push(block);
+      else { flush(); current = [block]; }
       currentIsList = false;
       continue;
     }
@@ -164,12 +164,12 @@ export function chunkBlocks(blocks: ExtractedBlock[], maxTokens: number, overlap
       continue;
     }
 
-    const sectionHeading = section[0]?.content_type === "heading" ? section[0] : undefined;
-    const headingWords = sectionHeading ? wordCount(sectionHeading.content) : 0;
+    const sectionHeadings = section.filter((item, index) => index === 0 || section.slice(0, index).every((candidate) => candidate.content_type === "heading")).filter((item) => item.content_type === "heading");
+    const headingWords = sectionHeadings.reduce((sum, heading) => sum + wordCount(heading.content), 0);
     let pending: NormalizedBlock[] = [];
     let pendingWords = 0;
     const expanded = section.flatMap((item, index) => {
-      const limit = index > 0 && sectionHeading ? Math.max(1, maxWords - headingWords) : maxWords;
+      const limit = index >= sectionHeadings.length && sectionHeadings.length ? Math.max(1, maxWords - headingWords) : maxWords;
       return fixedWindows(item, limit, Math.min(overlapWords, Math.max(0, limit - 1)));
     });
     for (const block of expanded) {
@@ -178,8 +178,8 @@ export function chunkBlocks(blocks: ExtractedBlock[], maxTokens: number, overlap
         emit(pending);
         pending = overlapTail(pending, overlapWords);
         pendingWords = pending.reduce((sum, item) => sum + wordCount(item.content), 0);
-        if (!pending.length && sectionHeading && block !== sectionHeading && headingWords + size <= maxWords) {
-          pending = [sectionHeading];
+        if (!pending.length && sectionHeadings.length && !sectionHeadings.includes(block) && headingWords + size <= maxWords) {
+          pending = [...sectionHeadings];
           pendingWords = headingWords;
         }
       }

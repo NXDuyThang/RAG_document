@@ -32,6 +32,9 @@ apps/
         DocumentService.ts         # Upload, quyền đọc, metadata, delete, retry, download
       domain/processing/
         TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu, có cấu trúc bbox
+        SourceFormatting.ts        # Đọc OOXML paragraph spacing/indent và inline runs của DOCX
+        PdfLayout.ts               # Physical line, region/cột, alignment và reading order PDF
+        StructureNormalizer.ts     # Ghép physical PDF lines thành paragraph/list logical, giữ source IDs
         TableNormalizer.ts         # Canonical table, repair cột, merged row, continuation và row provenance
         SemanticConverter.ts       # Chuyển đổi element cấu trúc thành text semantic cho nhúng
         Chunker.ts                 # Chunk overlap, provenance, bảo toàn table structure
@@ -72,6 +75,7 @@ apps/
       scripts/
         demoUsersConfig.ts        # Validate password seed từ environment
         seedDemoUsers.ts          # Nạp idempotent admin và nhân viên TCHC
+        inspectProcessingPipeline.ts # Dev CLI xem raw -> physical -> logical -> semantic -> chunk
     tests/
       unit/relationService.test.ts # Logic vòng lặp quan hệ F05
       integration/relations.test.ts # API/Quyền quan hệ F05
@@ -87,6 +91,8 @@ apps/
       unit/documentService.test.ts   # Nghiệp vụ lifecycle, ACL và cleanup F03
       unit/localStorageProvider.test.ts # Storage provider contract và traversal
       unit/processingPrimitives.test.ts # PDF/DOCX, chuẩn hóa, chunk/provenance
+      unit/structureNormalizer.test.ts # Wrapped paragraph/list, boundary, heading, page và provenance xuyên tầng
+      unit/pdfLayout.test.ts       # Hai cột/cùng baseline, region boundary, reading order và alignment
       unit/tableNormalizer.test.ts # Repair/header/merged/continuation/Unicode/row chunk
       unit/processingService.test.ts # Pipeline, validation, idempotency và recovery
       unit/ollamaEmbeddingProvider.test.ts # Timeout/retry/batch Ollama
@@ -113,7 +119,9 @@ apps/
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
     src/app/search/page.tsx            # UI dùng chung keyword/semantic/hybrid, chọn layout theo route
     src/components/HighlightedText.tsx # Tô nổi bật literal query an toàn trong excerpt F06
+    src/components/SearchDocumentNavigation.tsx # Context Search tạm, highlight và cuộn tới provenance trong viewer
     src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin
+    src/components/StructuredDocumentPresentation.tsx # Typography block; phân loại layout/key-value/data table và font guard dùng chung cho viewer User/Admin
     src/app/styles.css              # Giao diện login/admin responsive
 packages/
   contracts/
@@ -132,4 +140,6 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - `apps/api/src/domain/processing/StructureDetection.ts`: nhận diện heading/list dùng chung cho các parser.
 - `apps/api/src/domain/processing/TextExtractor.ts`: adapter PDF, DOCX, DOC, XLSX và provenance cấu trúc.
 - `apps/api/src/domain/processing/SemanticConverter.ts`: hierarchy và biểu diễn semantic cho paragraph/list/table/sheet.
+- `apps/web/src/components/StructuredDocumentSheetView.tsx` và `structuredDocumentSheets.ts`: tab sheet dùng chung cho viewer văn bản có liên kết, chọn đúng sheet theo thao tác người dùng hoặc provenance của kết quả tìm kiếm.
+- `apps/web/src/components/structuredTablePresentation.ts`: dựng hàng/cell canonical cho viewer, phục hồi merge coverage và loại trailing empty columns của spreadsheet cũ.
 - `apps/api/src/domain/processing/Chunker.ts`: chunk theo section/paragraph/table-row và lưu provenance dẫn xuất.
