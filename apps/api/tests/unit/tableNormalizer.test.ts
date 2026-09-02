@@ -33,6 +33,11 @@ test("joins a Unicode combining sequence split across the student-id and name ce
   expect(dataValues(table)["Họ tên"]).toBe(dataValues(table)["Họ tên"].normalize("NFC"));
 });
 
+test("removes parser whitespace before a combining mark inside a table cell", () => {
+  const table = normalizedTable(documentWithTables([{ page: 1, id: "source", rows: [headers, ["55", "2224801030404 Nguyê", "̃n Văn Cươ\ǹng", "D22KTPM01"]] }]));
+  expect(dataValues(table)).toMatchObject({ "Mã SV": "2224801030404", "Họ tên": "Nguyễn Văn Cường" });
+});
+
 test("turns a labeled sparse row into one merged group-header cell", () => {
   const row = ["Lớp: ĐH Kỹ thuật Phần mềm (D22KTPM01)", ...Array(14).fill("")];
   const table = normalizedTable(documentWithTables([{ page: 1, id: "p1-camelot-0", rows: [[...headers, ...Array(11).fill("")], row] }]));

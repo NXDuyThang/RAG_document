@@ -1,5 +1,5 @@
 import { SearchService, createExcerpt } from "../../src/domain/search/SearchService";
-import { countLiteralOccurrences, identifierTerms } from "../../src/domain/search/queryTerms";
+import { countLiteralOccurrences, identifierTerms, keywordTextQuery, literalQueryTerms } from "../../src/domain/search/queryTerms";
 import type { SearchCandidate, SearchDocument, SearchInput, SearchRepository } from "../../src/domain/search/types";
 import type { UserRecord } from "../../src/domain/auth/types";
 
@@ -94,6 +94,24 @@ test("counts repeated document codes without turning each occurrence into a resu
   expect(countLiteralOccurrences(content, "D22KTPM01")).toBe(2);
   expect(countLiteralOccurrences(content, "D22")).toBe(3);
   expect(countLiteralOccurrences(content, "D22 D22KTPM01")).toBe(3);
+});
+
+test("quoted keywords are exact while unquoted keywords remain relative", () => {
+  expect(keywordTextQuery('"Sông Đà"')).toBe('"Sông Đà"');
+  expect(keywordTextQuery("Sông Đà")).toBe("Sông Đà");
+  expect(literalQueryTerms('"Sông Đà"')).toEqual(["Sông Đà"]);
+  expect(literalQueryTerms("Sông Đà")).toEqual(["Sông", "Đà"]);
+  expect(countLiteralOccurrences("Sông Hồng và một con sông khác.", '"Sông Đà"')).toBe(0);
+  expect(countLiteralOccurrences("Sông Hồng và một con sông khác.", "Sông Đà")).toBe(2);
+  expect(countLiteralOccurrences("Nhà máy thủy điện Sông Đà.", '"Sông Đà"')).toBe(1);
+});
+
+test.each(["SEMANTIC", "HYBRID"] as const)("quoted query forces exact literal retrieval even in %s mode", async (mode) => {
+  const { service, repository, embeddings } = fixture();
+  await service.search({ ...input, query: '"Sông Đà"', mode }, user);
+  expect(repository.keywordCandidates).toHaveBeenCalledWith('"Sông Đà"', documents.map((item) => item.id), 30);
+  expect(repository.vectorCandidates).not.toHaveBeenCalled();
+  expect(embeddings.embedBatch).not.toHaveBeenCalled();
 });
 
 test("reports the authorized global occurrence count even when candidate K returns fewer chunks", async () => {

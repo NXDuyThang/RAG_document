@@ -193,12 +193,18 @@ Khi dựng DTO search/citation, `page_number` trong OpenAPI lấy từ `page_fro
   document_id: ObjectId;
   processing_attempt: number;
   raw_text: string;                 // bản parser gốc để đối chiếu, không đưa vào log/API
+  raw_structured_document?: {       // physical elements/bbox/font trước StructureNormalizer
+    documentId: string;
+    type: "structured_document";
+    parserVersion: string;
+    pages: StructuredPage[];
+  };
   raw_checksum_sha256: string;
   created_at: Date;
 }
 ```
 
-Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải còn đúng lease và attempt trước/sau khi ghi; bản raw không thay thế tệp gốc trong private storage.
+Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải còn đúng lease và attempt trước/sau khi ghi; bản raw không thay thế tệp gốc trong private storage. `raw_structured_document` là dữ liệu audit/debug của extractor, không dùng cho display/search. PDF canonical trong `document_contents` được dựng bằng `StructureNormalizer` từ physical elements; DOC/DOCX/XLS/XLSX đã phát logical block theo cấu trúc nguồn nên không chạy rule nối dòng PDF.
 
 ## 8. document_contents
 
@@ -220,6 +226,12 @@ Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải c
         type: "heading" | "paragraph" | "table" | "list" | "image";
         order: number;
         text?: string;
+        runs?: Array<{             // inline emphasis; nối text của mọi run phải bằng text của element
+          text: string;
+          bold?: boolean;
+          italic?: boolean;
+          underline?: boolean;
+        }>;
         rows?: string[][];       // raw/debug compatibility, không dùng trực tiếp cho semantic table
         headers?: Array<{
           column: number;
@@ -246,12 +258,23 @@ Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải c
         page_to?: number;
         normalization_status?: "normalized" | "needs_review";
         bbox?: [number, number, number, number];
+        source_bboxes?: [number, number, number, number][]; // bbox từng physical line sau khi ghép logical block
+        line_id?: string;             // ID physical line khi element chưa ghép
+        source_line_ids?: string[];   // physical lines tạo thành canonical element
+        region_id?: string;           // vùng layout/reading flow trên trang
+        column_index?: number;        // 0 = spanning, 1..n = cột trái sang phải
         style?: {
           bold?: boolean;
           italic?: boolean;
           underline?: boolean;
           alignment?: "left" | "center" | "right" | "justify";
           fontSize?: number;
+          lineSpacing?: number;     // hệ số line-height, ví dụ 1.5
+          spaceBefore?: number;     // point
+          spaceAfter?: number;      // point
+          indentLeft?: number;      // point
+          indentRight?: number;     // point
+          firstLineIndent?: number; // point; âm là hanging indent
         };
       }>;
     }>;
@@ -266,7 +289,7 @@ Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải c
 
 Unique index `{ document_id: 1 }`. Đây là source of truth cho nội dung có cấu trúc dùng để lập chỉ mục. Admin update dùng compare-and-set theo `structured_document.revision`; không ghi đè `document_extractions.raw_text` hoặc tệp gốc. Sau khi sửa, document chuyển `PENDING` với `processing_source=CONTENT`; worker tái tạo chunk/embedding từ `document_contents` rồi chỉ chuyển `READY` khi `indexed_content_revision=content_revision`.
 
-Với bảng, `rows` giữ ma trận raw để đối chiếu; `headers` và `normalized_rows` mới là canonical semantic source. Cell rỗng thật vẫn tồn tại với span `1x1`; vị trí bị merged cell phủ không sinh cell giả. Bảng continuation trên trang kế tiếp được gộp khi header/schema trùng, nhưng mỗi row vẫn giữ page, source element và source row index. Rule repair không đủ chắc chắn phải giữ raw cells và đặt `needs_review`.
+Với PDF, reading order phải được dựng từ physical line, region/column và alignment trước canonicalization; cấm sort toàn bộ element theo `y/x` rồi nối text. `bbox` canonical là union phục vụ hiển thị, còn `source_bboxes` và `source_line_ids` giữ hình học từng dòng để audit/định vị. Với bảng, `rows` giữ ma trận raw để đối chiếu; `headers` và `normalized_rows` mới là canonical semantic/display source và viewer không được ưu tiên `rows` khi canonical rows tồn tại. Cell rỗng thật vẫn tồn tại với span `1x1`; vị trí bị merged cell phủ không sinh cell giả. Bảng continuation trên trang kế tiếp được gộp khi header/schema trùng, nhưng mỗi row vẫn giữ page, source element và source row index. Rule repair không đủ chắc chắn phải giữ raw cells và đặt `needs_review`.
 
 ## 9. document_relations
 

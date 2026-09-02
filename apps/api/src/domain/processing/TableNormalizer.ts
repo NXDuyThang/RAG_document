@@ -36,7 +36,11 @@ interface LogicalTable {
   parts: PhysicalTable[];
 }
 
-const textValue = (value: string) => value.normalize("NFC").trim();
+const textValue = (value: string) => value
+  .normalize("NFD")
+  .replace(/\s+(?=\p{M})/gu, "")
+  .normalize("NFC")
+  .trim();
 export const normalizeTableHeader = (value: string) => textValue(value).replace(/\s+/gu, " ");
 const meaningful = (value: string) => /[\p{L}\p{N}]/u.test(value);
 const headerKey = (value: string) => normalizeTableHeader(value).normalize("NFD").replace(/[\u0300-\u036f]/gu, "").replace(/đ/giu, "d").replace(/[^a-z0-9]/giu, "").toLowerCase();
@@ -108,7 +112,7 @@ function normalizedCells(element: StructuredElement, rowIndex: number, values: r
   for (let column = 0; column < columnCount; column += 1) {
     if (covered.has(`${rowIndex}:${column}`)) continue;
     const rich = origins.get(`${rowIndex}:${column}`);
-    cells.push({ column, text: values[column] ?? "", rowspan: rich?.rowspan ?? 1, colspan: rich?.colspan ?? 1 });
+    cells.push({ column, text: values[column] ?? "", rowspan: rich?.rowspan ?? 1, colspan: rich?.colspan ?? 1, ...(rich?.style ? { style: rich.style } : {}) });
   }
   return cells;
 }

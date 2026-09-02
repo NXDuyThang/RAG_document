@@ -13,15 +13,22 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 1. Claim job theo `document_id + processing_attempts`; chỉ nhận document `PENDING`, đặt `PROCESSING` và lease.
 2. Đọc tệp từ private storage, xác minh checksum.
 3. Trích xuất cấu trúc trước khi lấy semantic text: PDF theo dòng/layout/font; DOCX/DOC theo thứ tự block; XLS/XLSX theo sheet/range/row/cell, không qua CSV trung gian.
-4. Chạy `TableNormalizer` sau extraction: NFC/header, merged coverage, row classification, repair có điều kiện, logical continuation và row provenance.
-5. Lưu/ghi dấu bản trích xuất thô để đối chiếu và lưu structured content đã normalize làm canonical source.
-6. Làm sạch tối thiểu theo mục 4.
-7. Chuyển semantic sau normalization; bảng record phát một semantic block cho mỗi data row.
-8. Chia đoạn có overlap cho văn bản; `table_row` là atomic chunk và không overlap sang row khác.
-9. Gọi Ollama embedding theo batch có timeout và retry hữu hạn.
-10. Ghi chunk; unique index và attempt guard ngăn worker cũ ghi đè job mới.
-11. Kiểm tra đủ chunk và đúng số chiều.
-12. Đặt tài liệu `READY`; khi lỗi xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
+   - XLS/XLSX xác định effective used range từ ô có giá trị hoặc formula và merged range có master cell chứa nội dung; không giữ hàng/cột chỉ kéo dài `!ref` do formatting, không nhân bản master text vào các ô bị merge phủ.
+   - PDF phải tách text item thành physical line segment, nhận diện region/cột và alignment, sau đó mới dựng reading order. Không được gom mọi item cùng Y thành một dòng xuyên nhiều vùng và không được reconstruct bằng sort toàn trang theo `y/x` rồi nối text.
+   - Physical element giữ `bbox`, `line_id`, `region_id`, `column_index`, `style.alignment`; logical element đã ghép giữ thêm `source_bboxes` và `source_line_ids`.
+   - DOCX phải giữ paragraph và explicit line break bên trong từng table cell; không được dùng whitespace normalization làm `\n` trong ô biến thành dấu cách.
+4. Với PDF, chạy `StructureNormalizer` trên physical line/layout để dựng logical heading/paragraph/list và giữ `source_element_ids`; DOC/DOCX/XLS/XLSX giữ logical block từ cấu trúc nguồn.
+   - Canonical style giữ block alignment/font size/bold/italic/underline cùng line spacing, paragraph spacing và indentation khi parser nguồn cung cấp đáng tin cậy. Inline `runs` giữ đậm/nghiêng/gạch chân từng cụm từ và phải ghép lại đúng bằng `element.text`.
+   - DOCX đọc paragraph/run properties từ OOXML; PDF chỉ suy ra font emphasis, alignment, indentation và vertical gap từ font/layout; DOC cũ dùng fallback vì extractor không cung cấp formatting đáng tin; XLS/XLSX giữ style cell khi adapter trả style.
+5. Chạy `TableNormalizer`: NFC/header, merged coverage, row classification, repair có điều kiện, logical continuation và row provenance.
+6. Lưu raw text + physical structured extraction để đối chiếu và lưu logical structured content đã normalize làm canonical source.
+7. Làm sạch tối thiểu theo mục 4.
+8. Chuyển semantic sau normalization; bảng record phát một semantic block cho mỗi data row.
+9. Chia đoạn có overlap cho văn bản; `table_row` là atomic chunk và không overlap sang row khác.
+10. Gọi Ollama embedding theo batch có timeout và retry hữu hạn.
+11. Ghi chunk; unique index và attempt guard ngăn worker cũ ghi đè job mới.
+12. Kiểm tra đủ chunk và đúng số chiều.
+13. Đặt tài liệu `READY`; khi lỗi xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
 
 ## 4. Làm sạch được phép
 
@@ -29,6 +36,7 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 - Chuẩn hóa CRLF/LF và khoảng trắng do parser tạo.
 - Loại dòng trống liên tiếp quá mức.
 - Ghép dòng khi có tín hiệu rõ ràng rằng parser ngắt giữa câu; không ghép qua tiêu đề, bullet, ô bảng hoặc số điều/mục.
+- Wrapped list dùng hanging-indent được ghép khi block kế tiếp cùng font/style, sát theo reading order, trở về body margin trong ngưỡng tương đối theo font và block trước chưa hoàn chỉnh. Continuation viết hoa chỉ được ghép khi dòng list trước đã lấp cùng text column; trường hợp lệch cột hoặc không đủ confidence giữ nguyên.
 - Header/footer chỉ bị loại khỏi bản cleaned khi cùng mẫu lặp trên đủ nhiều trang; bản raw vẫn giữ được để kiểm chứng.
 - Loại ký tự điều khiển không in được, trừ tab/newline có ý nghĩa.
 
@@ -38,6 +46,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 
 - Cấu hình mặc định: 700 từ, overlap 100 từ; đọc từ `CHUNK_SIZE_WORDS` và `CHUNK_OVERLAP_WORDS`. Hai tên `*_TOKENS` cũ chỉ được đọc làm fallback migration.
 - Gom các paragraph ngắn trong cùng section đến giới hạn; heading bắt đầu section mới và được giữ cùng nội dung theo sau để chunk đọc độc lập.
+- Chuỗi parent/child heading liên tiếp chưa có body ở giữa được giữ cùng nội dung đầu tiên, không phát orphan heading chunk chỉ vài từ; khi section dài, heading prefix được lặp lại theo budget.
 - Khi phải chia giữa các paragraph, ưu tiên overlap bằng paragraph hoàn chỉnh nằm trong giới hạn; block đơn lẻ quá dài mới dùng cửa sổ từ cố định.
 - Bảng đứng độc lập với nội dung xung quanh; bảng quá giới hạn được chia theo hàng và lặp nhãn bảng thay vì cắt ngang hàng khi có thể.
 - Bảng record canonical giữ header, `group_header`/`data`, cell column/text/rowspan/colspan và raw cells. Cell rỗng thật được giữ; vùng bị merged cell phủ không sinh empty cell giả.

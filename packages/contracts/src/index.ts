@@ -21,6 +21,19 @@ export interface StructuredElementStyleDto {
   underline?: boolean;
   alignment?: "left" | "center" | "right" | "justify";
   fontSize?: number;
+  lineSpacing?: number;
+  spaceBefore?: number;
+  spaceAfter?: number;
+  indentLeft?: number;
+  indentRight?: number;
+  firstLineIndent?: number;
+}
+
+export interface StructuredTextRunDto {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
 }
 
 export interface StructuredTableCellDto {
@@ -33,6 +46,7 @@ export interface StructuredTableCellDto {
   address?: string;
   formula?: string;
   value?: string | number | boolean | null;
+  style?: StructuredElementStyleDto;
 }
 
 export interface NormalizedTableHeaderDto {
@@ -45,6 +59,7 @@ export interface NormalizedTableCellDto {
   text: string;
   rowspan: number;
   colspan: number;
+  style?: StructuredElementStyleDto;
 }
 
 export interface NormalizedTableContextDto {
@@ -71,7 +86,13 @@ export interface StructuredElementDto {
   type: "heading" | "paragraph" | "table" | "list" | "image";
   order: number;
   text?: string;
+  runs?: StructuredTextRunDto[];
   bbox?: [number, number, number, number];
+  source_bboxes?: [number, number, number, number][];
+  line_id?: string;
+  source_line_ids?: string[];
+  region_id?: string;
+  column_index?: number;
   rows?: string[][];
   cells?: StructuredTableCellDto[][];
   headers?: NormalizedTableHeaderDto[];

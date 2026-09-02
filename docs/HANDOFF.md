@@ -4,7 +4,12 @@
 
 - Admin có thể gọi `POST /api/v1/documents/{documentId}/process/reindex` cho tài liệu `READY` đã có `document_contents` để bổ sung schema chunk mới hoặc tạo lại embedding mà không tải lại tệp.
 - Endpoint chuyển document sang `PENDING`; search/RAG chỉ thấy lại tài liệu sau khi worker hoàn tất và đặt `indexed_content_revision` bằng `content_revision`.
+- Nhánh re-index `CONTENT` luôn force-normalize bảng từ `rows` raw đã giữ lại trước khi tạo chunk/embedding. Đây là chủ đích migration để rule sửa cột, Unicode hoặc repeated header mới cập nhật được `headers/normalized_rows` cũ; viewer phải đọc canonical `headers/normalized_rows`, không trình bày trực tiếp `rows` raw/debug khi canonical rows tồn tại.
 - `token_count` hiện là số từ tách theo khoảng trắng đúng với chunker, không phải số token chính xác của model Ollama.
+- Với dữ liệu PDF được tạo trước parser `4.1.1-layout-physical`, phải dùng `POST /api/v1/documents/{documentId}/process/reextract`; các bản cũ có thể chứa page width/height `null`, alignment sai hoặc tách baseline dạng key-value thành nhiều cột. `reindex` từ `document_contents` không thể khôi phục physical line/region/column đã bị flatten. Re-extract ghi physical structured output vào `document_extractions`, logical canonical output vào `document_contents`, rồi tạo lại toàn bộ `document_chunks` và embedding của đúng document đó.
+- DOCX cũ chỉ nhận `runs`, paragraph spacing và indentation sau khi Admin gọi `process/reextract`; reindex từ canonical cũ không thể khôi phục formatting đã bị parser trước bỏ qua. PDF cũ cũng cần re-extract để bổ sung style hình học mới. DOC legacy tiếp tục dùng presentation fallback.
+- Với DOCX tạo trước parser `2.1.0-structured-lines`, re-extract từ tệp gốc để khôi phục paragraph/explicit break từng bị whitespace normalization làm mất trong table cell; re-index từ canonical đã flatten không thể suy ra lại các dòng này.
+- Trước khi reprocess dữ liệu thật, chạy `npm run inspect:pipeline -- <path-to-file> [maxWords] [overlapWords]` để xem JSON của từng tầng mà không ghi database hoặc gọi Ollama. Output chứa nội dung tài liệu nên chỉ dùng trong môi trường developer được kiểm soát, không đưa vào production log.
 
 ## 1. Điểm bắt đầu cho người/AI mới
 
@@ -86,6 +91,7 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 - Nếu đổi model hoặc dimensions, cập nhật `numDimensions` đồng thời và đợi Atlas báo index `READY` trước khi kiểm thử semantic search. Không dùng index thường `createIndex()` thay cho Atlas Vector Search index.
 - Metrics trong process gồm queue depth, số job thành công/thất bại, thời gian xử lý trung bình và embedding latency trung bình; structured log chỉ ghi ID, attempt, model, batch size, latency/chunk count/error code, không ghi nội dung.
 - Manifest `data/demo/documents.csv` hiện không chứa tệp đã xác minh và không có bản ghi PDF, nên acceptance “một PDF và một DOCX từ manifest đạt READY” phải chờ dữ liệu F09 hoặc người vận hành cung cấp tệp/provenance đã xác minh.
+- Quy trình reprocess an toàn: chọn một PDF `READY`; lưu/đối chiếu checksum và ID; gọi `POST /documents/{id}/process/reextract` bằng Admin đúng một lần; chờ `READY`; kiểm tra `document_extractions.raw_structured_document` có `bbox/line_id/region_id/column_index/alignment`, canonical có `source_bboxes/source_line_ids`, cùng `document_chunks.element_ids` và embedding model/dimensions; chỉ sau khi người vận hành duyệt kết quả mới lặp lại cho document khác. Không chạy batch tự động trong Demo 1.
 
 ### Vận hành F06
 
@@ -126,4 +132,4 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 Ghi vào phần Blocker của `docs/CURRENT_STATE.md`, nêu file và yêu cầu mâu thuẫn, sau đó dừng phần bị ảnh hưởng. Không âm thầm chọn một phương án.
 # Re-extract dữ liệu pipeline cũ
 
-Sau khi triển khai parser version 2, tài liệu cũ có `structured_document.parserVersion` 1.x không tự thay đổi. Admin gọi `POST /api/v1/documents/{documentId}/process/reextract`; worker đọc lại tệp gốc, ghi đè `document_contents` có cấu trúc và tái tạo toàn bộ chunk/embedding. Re-index từ `CONTENT` không sửa được cấu trúc đã flatten. Biến cấu hình mới là `CHUNK_SIZE_WORDS` và `CHUNK_OVERLAP_WORDS`; tên `*_TOKENS` cũ vẫn được đọc làm fallback migration.
+Sau khi triển khai parser `4.1.1-layout-physical`, tài liệu PDF cũ không tự thay đổi. Admin gọi `POST /api/v1/documents/{documentId}/process/reextract`; worker đọc lại tệp gốc, nhận diện line/region/column/alignment, ghi đè `document_contents` có cấu trúc và tái tạo toàn bộ chunk/embedding. Re-index từ `CONTENT` không sửa được cấu trúc đã flatten. Biến cấu hình là `CHUNK_SIZE_WORDS` và `CHUNK_OVERLAP_WORDS`; tên `*_TOKENS` cũ vẫn được đọc làm fallback migration.

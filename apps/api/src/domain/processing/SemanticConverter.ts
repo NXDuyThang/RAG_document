@@ -44,14 +44,14 @@ export class SemanticConverter {
       if (element.type === "heading") {
         const parsed = headingMatch(rawText, element.heading_level);
         let level = parsed?.level ?? 1;
-        if (element.heading_level === undefined && /^\d+(?:\.\d+)*[.)]?\s+/u.test(rawText) && headings[0]?.text.match(/^[IVXLCDM]+[.)]\s+/iu)) level += 1;
+        if (element.heading_level === undefined && /^\d+(?:\.\d+)*(?:[.)]|[-–—])?\s+/u.test(rawText) && headings[0]?.text.match(/^[IVXLCDM]+[.)]\s+/iu)) level += 1;
         headings = [...headings.filter((item) => item.level < level), { level, text: rawText }];
       } else if (element.type === "table") semanticText = this.tableText(element);
       const readableText = element.type === "heading" ? semanticText.normalize("NFC").trim() : normalizeReadableText(semanticText).trim();
       if (!readableText) continue;
       const headingPath = headings.map((item) => item.text);
       semanticChunks.push({
-        text: readableText, element_ids: [element.id], content_type: element.type, page: page.pageNumber,
+        text: readableText, element_ids: [...new Set([element.id, ...(element.source_element_ids ?? [])])], content_type: element.type, page: page.pageNumber,
         ...(headingPath.length ? { heading_path: headingPath, ...sectionMetadata(headingPath.at(-1)!) } : {}),
         source_location: element.source_type === "spreadsheet" ? `sheet:${element.sheet_name}${element.range ? `!${element.range}` : ""}` : `page:${page.pageNumber}`,
         ...(element.source_type ? { source_type: element.source_type } : {}), ...(element.sheet_name ? { sheet_name: element.sheet_name } : {}),

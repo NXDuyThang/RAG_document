@@ -16,7 +16,7 @@ export function headingMatch(value: string, explicitLevel?: number): HeadingMatc
   }
   const roman = /^([IVXLCDM]+)[.)]\s+(.+)$/iu.exec(text);
   if (roman) return { level: explicitLevel ?? 1, number: roman[1], title: roman[2]?.trim() };
-  const numeric = /^(\d+(?:\.\d+)*)(?:[.)])?\s+(.+)$/u.exec(text);
+  const numeric = /^(\d+(?:\.\d+)*)(?:[.)]|[-–—])?\s+(.+)$/u.exec(text);
   if (numeric) return { level: explicitLevel ?? numeric[1]!.split(".").length, number: numeric[1], title: numeric[2]?.trim() };
   const letter = /^([a-zA-ZđĐ])[.)]\s+(.+)$/u.exec(text);
   if (letter) return { level: explicitLevel ?? 3, number: letter[1], title: letter[2]?.trim() };
@@ -31,7 +31,8 @@ export function likelyHeading(value: string, signals: { explicitLevel?: number; 
   if (!match) return undefined;
   if (signals.explicitLevel) return match;
   const styleSignal = Boolean(signals.bold || signals.centered || (signals.fontSize && signals.medianFontSize && signals.fontSize >= signals.medianFontSize * 1.12));
-  const strongPattern = /^(?:PHẦN|CHƯƠNG|MỤC|ĐIỀU)\s+/iu.test(value) || /^[IVXLCDM]+[.)]\s+/iu.test(value) || value.trim() === value.trim().toUpperCase();
-  if (/^(?:\d+|[a-zA-ZđĐ])[.)]\s+/u.test(value) && !styleSignal && !strongPattern) return undefined;
+  const numberedTitle = /^(?:\d+(?:\.\d+)*|[a-zA-ZđĐ])(?:[.)]|[-–—])\s+.+:\s*$/u.test(value);
+  const strongPattern = /^(?:PHẦN|CHƯƠNG|MỤC|ĐIỀU)\s+/iu.test(value) || /^[IVXLCDM]+[.)]\s+/iu.test(value) || numberedTitle || value.trim() === value.trim().toUpperCase();
+  if (/^(?:\d+(?:\.\d+)*|[a-zA-ZđĐ])(?:[.)]|[-–—])\s+/u.test(value) && !styleSignal && !strongPattern) return undefined;
   return match;
 }

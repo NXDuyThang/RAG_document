@@ -13,7 +13,7 @@ export interface ProcessingClaim { document: DocumentRecord; lease_id: string; a
 export interface ProcessingRepository {
   ensureIndexes(): Promise<void>;
   claim(documentId: string, leaseId: string, leaseExpiresAt: Date): Promise<ProcessingClaim | null>;
-  saveExtraction(claim: ProcessingClaim, rawText: string, rawChecksum: string, structuredDocument: StructuredDocument, contentHash: string): Promise<void>;
+  saveExtraction(claim: ProcessingClaim, rawText: string, rawChecksum: string, structuredDocument: StructuredDocument, contentHash: string, rawStructuredDocument?: StructuredDocument): Promise<void>;
   saveNormalizedContent(claim: ProcessingClaim, structuredDocument: StructuredDocument, contentHash: string): Promise<void>;
   replaceChunks(claim: ProcessingClaim, chunks: ChunkRecord[]): Promise<void>;
   complete(claim: ProcessingClaim, chunkCount: number, embeddingModel: string, processingFingerprint: string, contentRevision: number): Promise<boolean>;

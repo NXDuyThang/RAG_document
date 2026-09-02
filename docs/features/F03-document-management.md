@@ -81,6 +81,7 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - `expected_revision` bắt buộc khi lưu. Repository tăng revision nguyên tử và trả `409` nếu một phiên khác đã lưu trước.
 - Validate nghiêm số trang, số phần tử, độ dài nội dung, kích thước bảng và thuộc tính định dạng tại API.
 - Bản raw extraction và tệp gốc không bị ghi đè. Chỉnh sửa thay `structured_document`, tăng content revision, chuyển tài liệu sang `PENDING` và enqueue tái tạo chunk/embedding từ `document_contents`; trong thời gian đó tài liệu không tham gia search/RAG.
+- Viewer User/Admin dùng cùng quy tắc trình bày: mỗi canonical block và line break được render nguyên trạng, không tự ghép lại bằng heuristic; source font-size PDF bất thường không được làm nội dung mất khả năng đọc. Tiêu đề, căn cứ, khoản/điểm, bullet và thân bài có hierarchy rõ ràng; block có alignment giữa/phải không mang text-indent của body. Bảng được phân loại theo cấu trúc: key-value không viền với label in đậm, data table có sticky header rõ, layout header/footer giữ bố cục trình bày. Khi có `headers/normalized_rows`, viewer dùng canonical cells cùng rowspan/colspan/group/page provenance, không dùng `rows` raw; repeated header và repair cột vì vậy không tái xuất hiện trên UI. Bảng header văn bản hành chính hai cột được căn giữa/in đậm và responsive xếp dọc. Link relation và Search highlight không được làm mất định dạng này.
 
 ## 9. Tiêu chí hoàn thành
 

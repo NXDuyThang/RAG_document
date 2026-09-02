@@ -1,41 +1,78 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
-import type { FileType, SearchMode, SearchResponse, SearchResultDto } from "@document-rag/contracts";
+import type { FileType, SearchMode, SearchResponse, SearchResultDto, StructuredDocumentDto, StructuredElementDto } from "@document-rag/contracts";
 import AdminLayout from "../../components/AdminLayout";
-import HighlightedText from "../../components/HighlightedText";
+import HighlightedText, { searchHighlightTerms } from "../../components/HighlightedText";
+import { storeSearchNavigation, type SearchNavigationItem } from "../../components/SearchDocumentNavigation";
 import UserLayout from "../../components/UserLayout";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 const pageSize = 10;
+const searchFetchLimit = 100;
 
-function formatSourceLocation(sourceLocation: string | null, pageNumber: number | null) {
-  const location = sourceLocation?.trim();
-  if (!location) return null;
-
-  const pageLocation = location.match(/^page:(\d+)$/i);
-  if (pageLocation) return pageNumber ? null : `Trang ${pageLocation[1]}`;
-
-  const paragraphLocation = location.match(/^paragraph:(\d+)$/i);
-  if (paragraphLocation) return `Đoạn ${paragraphLocation[1]}`;
-
-  const sheetLocation = location.match(/^sheet:(.+)$/i);
-  if (sheetLocation) return `Trang tính ${sheetLocation[1]}`;
-
-  return location;
+interface DisplayUnit {
+  document: SearchResultDto;
+  match: SearchResultDto | null;
+  totalMatches: number;
 }
 
 function resultKey(result: SearchResultDto) {
   return result.chunk_id ?? `metadata:${result.document_id}`;
 }
 
-function formatProvenance(result: SearchResultDto) {
-  const sourceLocation = formatSourceLocation(result.source_location, result.page_number);
-  const section = result.section_number ? `Mục ${result.section_number}` : result.heading_path.at(-1) ?? null;
-  const spreadsheet = result.sheet_name ? `Trang tính ${result.sheet_name}${result.range ? ` · ${result.range}` : ""}${result.row_from ? ` · dòng ${result.row_from}${result.row_to && result.row_to !== result.row_from ? `–${result.row_to}` : ""}` : ""}` : null;
-  return [result.page_number ? `Trang ${result.page_number}` : null, section, spreadsheet ?? sourceLocation].filter(Boolean).join(" · ");
+function compareMatchesBySource(left: SearchResultDto, right: SearchResultDto) {
+  const leftPage = left.page_number ?? Number.MAX_SAFE_INTEGER;
+  const rightPage = right.page_number ?? Number.MAX_SAFE_INTEGER;
+  if (leftPage !== rightPage) return leftPage - rightPage;
+  const leftRow = left.row_from ?? Number.MAX_SAFE_INTEGER;
+  const rightRow = right.row_from ?? Number.MAX_SAFE_INTEGER;
+  if (leftRow !== rightRow) return leftRow - rightRow;
+  const leftChunk = left.chunk_index ?? Number.MAX_SAFE_INTEGER;
+  const rightChunk = right.chunk_index ?? Number.MAX_SAFE_INTEGER;
+  if (leftChunk !== rightChunk) return leftChunk - rightChunk;
+  return (left.source_location ?? "").localeCompare(right.source_location ?? "", "vi", { numeric: true });
+}
+
+function elementText(element: StructuredElementDto) {
+  if (element.text?.trim()) return element.text.trim();
+  if (element.rows?.length) return element.rows.map((row) => row.join(" · ")).join("\n").trim();
+  if (element.cells?.length) return element.cells.map((row) => row.map((cell) => cell.text).join(" · ")).join("\n").trim();
+  return "";
+}
+
+function findExpandedContext(structured: StructuredDocumentDto | undefined, rawText: string, match: SearchResultDto, query: string) {
+  const terms = searchHighlightTerms(query).map((term) => term.toLocaleLowerCase("vi"));
+  const sourceIds = new Set(match.element_ids);
+  const sourceElements = structured?.pages.flatMap((page) => page.elements).map((element) => ({
+    ids: [element.id, ...(element.source_element_ids ?? [])],
+    text: elementText(element),
+  })).filter((element) => element.text) ?? [];
+  const sourceIndexes = sourceElements.map((element, index) => element.ids.some((id) => sourceIds.has(id)) ? index : -1).filter((index) => index >= 0);
+  const fallbackIndex = sourceElements.findIndex((element) => terms.some((term) => element.text.normalize("NFC").toLocaleLowerCase("vi").includes(term)));
+  const matchedIndexes = sourceIndexes.length ? sourceIndexes : fallbackIndex >= 0 ? [fallbackIndex] : [];
+  if (matchedIndexes.length) {
+    const start = Math.max(0, Math.min(...matchedIndexes) - 1);
+    const end = Math.min(sourceElements.length, Math.max(...matchedIndexes) + 2);
+    return sourceElements.slice(start, end).map((element) => element.text).join("\n\n");
+  }
+  const rawParagraphs = rawText.split(/\n\s*\n/gu).map((paragraph) => paragraph.replace(/\s+/gu, " ").trim()).filter(Boolean);
+  const rawIndex = rawParagraphs.findIndex((text) => terms.some((term) => text.normalize("NFC").toLocaleLowerCase("vi").includes(term)));
+  if (rawIndex >= 0) return rawParagraphs.slice(Math.max(0, rawIndex - 1), rawIndex + 2).join("\n\n");
+  return rawParagraphs[0] ?? match.excerpt;
+}
+
+function formatSectionName(result: SearchResultDto) {
+  const title = result.section_title?.trim() || result.heading_path.at(-1)?.trim();
+  if (!title) return null;
+  if (!result.section_number || title.startsWith(result.section_number)) return title;
+  return `${result.section_number} ${title}`;
+}
+
+function formatResultPage(result: SearchResultDto) {
+  return result.page_number ? `Trang ${result.page_number}` : null;
 }
 
 export default function SearchPage() {
@@ -47,13 +84,18 @@ export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<SearchMode>("HYBRID");
   const [fileType, setFileType] = useState<FileType | "">("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [results, setResults] = useState<SearchResultDto[]>([]);
   const [meta, setMeta] = useState<SearchResponse["meta"] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState<{ query: string; mode: SearchMode } | null>(null);
-  const [previewMatch, setPreviewMatch] = useState<SearchResultDto | null>(null);
-  const [detailMatchKey, setDetailMatchKey] = useState<string | null>(null);
+  const [expandedDocuments, setExpandedDocuments] = useState<Set<string>>(new Set());
+  const [expandedMatches, setExpandedMatches] = useState<Set<string>>(new Set());
+  const [fullParagraphs, setFullParagraphs] = useState<Record<string, string>>({});
+  const [loadingMatch, setLoadingMatch] = useState<string | null>(null);
+  const [documentPanel, setDocumentPanel] = useState<{ title: string; src: string } | null>(null);
+  const [displayPage, setDisplayPage] = useState(1);
   const groupedResults = useMemo(() => {
     const groups = new Map<string, { document: SearchResultDto; matches: SearchResultDto[] }>();
     for (const result of results) {
@@ -61,16 +103,87 @@ export default function SearchPage() {
       if (existing) existing.matches.push(result);
       else groups.set(result.document_id, { document: result, matches: [result] });
     }
-    return [...groups.values()];
+    return [...groups.values()].map((group) => ({ ...group, matches: [...group.matches].sort(compareMatchesBySource) }));
   }, [results]);
+  const displayUnits = useMemo<DisplayUnit[]>(() => {
+    const units: DisplayUnit[] = [];
+    for (const group of groupedResults) {
+      if (expandedDocuments.has(group.document.document_id)) {
+        units.push(...group.matches.map((match) => ({ document: group.document, match, totalMatches: group.matches.length })));
+      } else {
+        units.push({ document: group.document, match: null, totalMatches: group.matches.length });
+      }
+    }
+    return units;
+  }, [expandedDocuments, groupedResults]);
+  const totalDisplayPages = Math.max(1, Math.ceil(displayUnits.length / pageSize));
+  const pagedGroups = useMemo(() => {
+    const pageUnits = displayUnits.slice((displayPage - 1) * pageSize, displayPage * pageSize);
+    const groups = new Map<string, { document: SearchResultDto; matches: SearchResultDto[]; totalMatches: number }>();
+    for (const unit of pageUnits) {
+      const existing = groups.get(unit.document.document_id);
+      if (existing) {
+        if (unit.match) existing.matches.push(unit.match);
+      } else {
+        groups.set(unit.document.document_id, { document: unit.document, matches: unit.match ? [unit.match] : [], totalMatches: unit.totalMatches });
+      }
+    }
+    return [...groups.values()];
+  }, [displayPage, displayUnits]);
+  useEffect(() => {
+    setDisplayPage((page) => Math.min(page, totalDisplayPages));
+  }, [totalDisplayPages]);
+  function openInDocument(match: SearchResultDto, baseHref: string) {
+    if (!submittedSearch) return;
+    const items: SearchNavigationItem[] = [{
+      documentId: match.document_id,
+      pageNumber: match.page_number,
+      elementIds: match.element_ids,
+      highlight: submittedSearch.query
+    }];
+    const contextId = storeSearchNavigation(items);
+    setDocumentPanel({ title: match.title, src: `${baseHref}?${new URLSearchParams({ embedded: "viewer", searchContext: contextId, match: "0" })}` });
+  }
 
-  async function runSearch(page: number) {
+  function toggleDocument(documentId: string) {
+    setExpandedDocuments((current) => {
+      const next = new Set(current);
+      if (next.has(documentId)) next.delete(documentId); else next.add(documentId);
+      return next;
+    });
+  }
+
+  async function toggleFullParagraph(match: SearchResultDto) {
+    const key = resultKey(match);
+    if (expandedMatches.has(key)) {
+      setExpandedMatches((current) => { const next = new Set(current); next.delete(key); return next; });
+      return;
+    }
+    if (!fullParagraphs[key]) {
+      setLoadingMatch(key);
+      try {
+        const token = sessionStorage.getItem("access_token") ?? "";
+        const response = await fetch(`${apiBase}/documents/${match.document_id}/text`, { headers: { authorization: `Bearer ${token}` } });
+        if (!response.ok) throw new Error();
+        const body = await response.json() as { data: { text?: string; structured?: StructuredDocumentDto } };
+        setFullParagraphs((current) => ({ ...current, [key]: findExpandedContext(body.data.structured, body.data.text ?? "", match, submittedSearch?.query ?? "") }));
+      } catch {
+        setError("Không thể tải đầy đủ đoạn nội dung này.");
+        return;
+      } finally {
+        setLoadingMatch(null);
+      }
+    }
+    setExpandedMatches((current) => new Set(current).add(key));
+  }
+
+  async function runSearch() {
     const normalized = query.trim();
     if (!normalized) return;
     setBusy(true);
     setError("");
     try {
-      const params = new URLSearchParams({ query: normalized, mode, page: String(page), limit: String(pageSize) });
+      const params = new URLSearchParams({ query: normalized, mode, page: "1", limit: String(searchFetchLimit) });
       if (fileType) params.set("file_type", fileType);
       const token = sessionStorage.getItem("access_token") ?? "";
       const response = await fetch(`${apiBase}/search?${params}`, { headers: { authorization: `Bearer ${token}` } });
@@ -82,6 +195,11 @@ export default function SearchPage() {
       setResults(body.data);
       setMeta(body.meta);
       setSubmittedSearch({ query: normalized, mode });
+      setExpandedDocuments(new Set(body.data.map((result) => result.document_id)));
+      setDisplayPage(1);
+      setExpandedMatches(new Set());
+      setFullParagraphs({});
+      setDocumentPanel(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Không thể thực hiện tìm kiếm.");
       setResults([]);
@@ -91,98 +209,92 @@ export default function SearchPage() {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void runSearch(1);
+    void runSearch();
   }
 
   return (
-    <Layout title="Tìm kiếm nội dung tài liệu" count={meta?.total} activePath={activePath}>
-      <form onSubmit={submit} style={{ display: "grid", gridTemplateColumns: "minmax(280px, 1fr) 170px 140px auto", gap: "12px", alignItems: "end", marginBottom: "28px", padding: "20px", border: "1px solid #334155", borderRadius: "12px", background: "#1e293b" }}>
+    <Layout title="Tìm kiếm nội dung tài liệu" activePath={activePath}>
+      <form onSubmit={submit} style={{ display: "grid", gridTemplateColumns: "minmax(280px, 1fr) auto auto", gap: "12px", alignItems: "end", marginBottom: "28px", padding: "20px", border: "1px solid #334155", borderRadius: "12px", background: "#1e293b" }}>
         <label style={{ margin: 0, color: "#cbd5e1" }}>Nội dung cần tìm
           <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={1000} required placeholder="Nhập từ khóa hoặc câu hỏi…" style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }} />
         </label>
-        <label style={{ margin: 0, color: "#cbd5e1" }}>Chế độ
-          <select value={mode} onChange={(event) => setMode(event.target.value as SearchMode)} style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }}>
-            <option value="HYBRID">Kết hợp</option><option value="KEYWORD">Từ khóa</option><option value="SEMANTIC">Ngữ nghĩa</option>
-          </select>
-        </label>
-        <label style={{ margin: 0, color: "#cbd5e1" }}>Loại tệp
-          <select value={fileType} onChange={(event) => setFileType(event.target.value as FileType | "")} style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }}>
-            <option value="">Tất cả</option><option value="PDF">PDF</option><option value="DOCX">DOCX</option><option value="DOC">DOC</option><option value="XLS">XLS</option><option value="XLSX">XLSX</option>
-          </select>
-        </label>
+        <button type="button" className="btn-secondary" aria-expanded={advancedOpen} aria-controls="advanced-search-options" onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? "Ẩn bớt" : "Thêm"}</button>
         <button className="btn-action" disabled={busy || !query.trim()}>{busy ? "Đang tìm…" : "Tìm kiếm"}</button>
+        {advancedOpen && <div id="advanced-search-options" style={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 220px))", gap: "12px", paddingTop: "12px", borderTop: "1px solid #334155" }}>
+          <label style={{ margin: 0, color: "#cbd5e1" }}>Chế độ
+            <select value={mode} onChange={(event) => setMode(event.target.value as SearchMode)} style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }}>
+              <option value="HYBRID">Kết hợp</option><option value="KEYWORD">Từ khóa</option><option value="SEMANTIC">Ngữ nghĩa</option>
+            </select>
+          </label>
+          <label style={{ margin: 0, color: "#cbd5e1" }}>Loại tệp
+            <select value={fileType} onChange={(event) => setFileType(event.target.value as FileType | "")} style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }}>
+              <option value="">Tất cả</option><option value="PDF">PDF</option><option value="DOCX">DOCX</option><option value="DOC">DOC</option><option value="XLS">XLS</option><option value="XLSX">XLSX</option>
+            </select>
+          </label>
+        </div>}
       </form>
 
       {error && <p role="alert" style={{ padding: "12px", color: "#f87171", background: "rgba(239,68,68,.1)", border: "1px solid #991b1b", borderRadius: "8px" }}>{error}</p>}
       {!busy && meta?.total === 0 && <p style={{ color: "#94a3b8" }}>Không tìm thấy nội dung phù hợp trong các tài liệu bạn được phép truy cập.</p>}
-      {meta && meta.total_matches > 0 && <p style={{ color: "#cbd5e1", margin: "0 0 16px" }}>
-        Tìm thấy <strong style={{ color: "white" }}>{meta.total_matches}</strong> kết quả phù hợp trong <strong style={{ color: "white" }}>{meta.total_documents}</strong> tài liệu.
-        {meta.total_occurrences > 0 && <> Có <strong style={{ color: "white" }}>{meta.total_occurrences}</strong> lần xuất hiện literal trong toàn bộ các đoạn bạn được phép truy cập.</>}
-      </p>}
-      <div style={{ display: "grid", gap: "14px" }}>
-        {groupedResults.map(({ document, matches }) => {
-          const chunkCount = matches.filter((match) => match.match_type === "CHUNK").length;
-          const metadataCount = matches.length - chunkCount;
-          return <article key={document.document_id} style={{ padding: "24px 4px 8px", borderTop: "1px solid #64748b" }}>
-            <a href={documentHref(document.document_id)} style={{ color: "#f8fafc", fontWeight: 700, fontSize: "1.08rem", textDecoration: "none" }}>{document.title}</a>
-            {document.document_code && <div style={{ color: "#cbd5e1", fontSize: ".88rem", marginTop: "4px" }}>{document.document_code}</div>}
-            {(document.version || chunkCount > 1 || metadataCount > 0) && <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", color: "#94a3b8", fontSize: ".78rem", marginTop: "7px" }}>
-              {document.version && <span>Phiên bản {document.version}</span>}
-              {chunkCount > 1 && <span>{chunkCount} đoạn nội dung</span>}
-              {metadataCount > 0 && <span>{metadataCount} kết quả từ thông tin tài liệu</span>}
-            </div>}
-            <div style={{ display: "grid", gap: "18px", marginTop: "20px" }}>
+      {meta && meta.total_documents > 0 && <p aria-live="polite" style={{ color: "#cbd5e1", margin: "0 0 16px" }}>Tìm thấy <strong style={{ color: "white" }}>{meta.total_documents}</strong> tài liệu phù hợp.</p>}
+      <div className={documentPanel ? "search-workspace search-workspace--split" : "search-workspace"}>
+      <div style={{ display: "grid", gap: "14px", minWidth: 0 }}>
+        {pagedGroups.map(({ document, matches, totalMatches }) => (
+          <article key={document.document_id} style={{ padding: "18px", border: "1px solid #475569", borderRadius: "12px", background: "#1e293b" }}>
+            <button type="button" aria-expanded={expandedDocuments.has(document.document_id)} onClick={() => toggleDocument(document.document_id)} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "start", gap: "16px", padding: 0, border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>
+              <span>
+                <span style={{ display: "block", color: "#94a3b8", fontSize: ".78rem", marginBottom: "5px" }}>Tên tài liệu</span>
+                <span style={{ display: "block", color: "#f8fafc", fontWeight: 700, fontSize: "1.08rem" }}>{document.title}</span>
+                <span style={{ display: "block", color: "#94a3b8", fontSize: ".8rem", marginTop: "6px" }}>{totalMatches} vị trí khớp</span>
+              </span>
+              <span aria-hidden="true" style={{ color: "#cbd5e1", fontSize: "1.2rem" }}>{expandedDocuments.has(document.document_id) ? "−" : "+"}</span>
+            </button>
+            {expandedDocuments.has(document.document_id) && <div style={{ display: "grid", gap: "18px", marginTop: "20px" }}>
               {matches.map((match) => {
-                const matchKey = resultKey(match);
-                const provenance = formatProvenance(match);
-                const detailsVisible = detailMatchKey === matchKey;
-                return <section key={matchKey}>
-                  <div style={{ color: "#cbd5e1", fontSize: ".82rem", marginBottom: "10px" }}>
-                    {provenance || (match.match_type === "METADATA" ? "Thông tin tài liệu" : "Đoạn tài liệu")}
-                  </div>
-                  <p style={{ color: "#e2e8f0", fontSize: ".98rem", lineHeight: 1.7, margin: 0, maxWidth: "74ch" }}>
-                    &quot;<HighlightedText text={match.excerpt} query={submittedSearch?.query ?? ""} enabled={submittedSearch?.mode !== "SEMANTIC"} />&quot;
-                  </p>
-                  {match.occurrence_count > 0 && <div style={{ color: "#94a3b8", fontSize: ".78rem", marginTop: "8px" }}>{match.occurrence_count} lần xuất hiện trong đoạn</div>}
+                const key = resultKey(match);
+                const sectionName = formatSectionName(match);
+                const page = formatResultPage(match);
+                const baseHref = documentHref(match.document_id);
+                const expanded = expandedMatches.has(key);
+                const paragraph = expanded ? fullParagraphs[key] : match.excerpt;
+                return <section key={key} style={{ paddingTop: "18px", borderTop: "1px solid #334155" }}>
+                  {sectionName && <div style={{ marginBottom: "10px" }}>
+                    <div style={{ color: "#94a3b8", fontSize: ".78rem", marginBottom: "3px" }}>Tên mục</div>
+                    <div style={{ color: "#cbd5e1", fontSize: ".9rem" }}>{sectionName}</div>
+                  </div>}
+                  {page && <div style={{ marginBottom: "10px" }}>
+                    <div style={{ color: "#94a3b8", fontSize: ".78rem", marginBottom: "3px" }}>Trang</div>
+                    <div style={{ color: "#cbd5e1", fontSize: ".9rem" }}>{page}</div>
+                  </div>}
+                  <div style={{ color: "#94a3b8", fontSize: ".78rem", marginBottom: "5px" }}>Đoạn nội dung khớp</div>
+                  {match.match_type === "CHUNK" ? <button type="button" disabled={loadingMatch === key} aria-expanded={expanded} onClick={() => void toggleFullParagraph(match)} style={{ display: "block", width: "100%", maxWidth: "74ch", padding: "12px 14px", border: "1px solid #475569", borderRadius: "8px", background: "#0f172a", color: "#e2e8f0", font: "inherit", textAlign: "left", cursor: loadingMatch === key ? "wait" : "pointer" }}>
+                    <span style={{ display: "block", whiteSpace: "pre-wrap", fontSize: ".98rem", lineHeight: 1.7 }}>&quot;<HighlightedText text={paragraph ?? match.excerpt} query={submittedSearch?.query ?? ""} enabled={submittedSearch?.mode !== "SEMANTIC"} />&quot;</span>
+                    <span style={{ display: "block", marginTop: "8px", color: "#93c5fd", fontSize: ".78rem", fontWeight: 600 }}>{loadingMatch === key ? "Đang tải chi tiết đoạn…" : expanded ? "Nhấn để thu gọn chi tiết" : "Nhấn để xem chi tiết đoạn"}</span>
+                  </button> : <p style={{ color: "#e2e8f0", fontSize: ".98rem", lineHeight: 1.7, margin: 0, maxWidth: "74ch" }}>&quot;<HighlightedText text={match.excerpt} query={submittedSearch?.query ?? ""} enabled={submittedSearch?.mode !== "SEMANTIC"} />&quot;</p>}
                   <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "14px" }}>
-                    <button type="button" className="btn-secondary" onClick={() => setPreviewMatch(match)}>Xem đoạn</button>
-                    <a href={documentHref(match.document_id)} className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Mở trong tài liệu</a>
-                    <button type="button" className="btn-secondary" aria-expanded={detailsVisible} onClick={() => setDetailMatchKey(detailsVisible ? null : matchKey)}>Chi tiết đoạn</button>
+                    <a href={baseHref} className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} onClick={(event) => {
+                      event.preventDefault();
+                      openInDocument(match, baseHref);
+                    }}>Mở trong tài liệu</a>
                   </div>
-                  {detailsVisible && <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "6px 14px", margin: "14px 0 0", padding: "12px 14px", borderLeft: "2px solid #475569", color: "#cbd5e1", fontSize: ".82rem" }}>
-                    <dt style={{ color: "#94a3b8" }}>Loại kết quả</dt><dd style={{ margin: 0 }}>{match.match_type === "CHUNK" ? "Đoạn nội dung" : "Thông tin tài liệu"}</dd>
-                    <dt style={{ color: "#94a3b8" }}>Vị trí</dt><dd style={{ margin: 0 }}>{provenance || "Không có thông tin vị trí"}</dd>
-                    {match.section_title && <><dt style={{ color: "#94a3b8" }}>Tên mục</dt><dd style={{ margin: 0 }}>{match.section_title}</dd></>}
-                    {match.content_type && <><dt style={{ color: "#94a3b8" }}>Loại nội dung</dt><dd style={{ margin: 0 }}>{match.content_type}</dd></>}
-                    {match.chunk_index !== null && <><dt style={{ color: "#94a3b8" }}>Thứ tự đoạn</dt><dd style={{ margin: 0 }}>{match.chunk_index + 1}</dd></>}
-                    {(match.word_count ?? match.token_count) !== null && <><dt style={{ color: "#94a3b8" }}>Số từ</dt><dd style={{ margin: 0 }}>{match.word_count ?? match.token_count}</dd></>}
-                    {match.content_revision !== null && <><dt style={{ color: "#94a3b8" }}>Phiên bản nội dung</dt><dd style={{ margin: 0 }}>{match.content_revision}</dd></>}
-                    {match.element_ids.length > 0 && <><dt style={{ color: "#94a3b8" }}>Phần tử nguồn</dt><dd style={{ margin: 0 }}>{match.element_ids.length}</dd></>}
-                  </dl>}
                 </section>;
               })}
-            </div>
-          </article>;
-        })}
+            </div>}
+          </article>
+        ))}
       </div>
-      {meta && meta.total_pages > 1 && <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "12px", marginTop: "24px" }}>
-        <button className="btn-secondary" disabled={busy || meta.page <= 1} onClick={() => void runSearch(meta.page - 1)}>Trang trước</button>
-        <span style={{ color: "#cbd5e1" }}>Trang {meta.page}/{meta.total_pages}</span>
-        <button className="btn-secondary" disabled={busy || meta.page >= meta.total_pages} onClick={() => void runSearch(meta.page + 1)}>Trang sau</button>
-      </div>}
-      {previewMatch && <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewMatch(null); }} style={{ position: "fixed", inset: 0, zIndex: 20, display: "grid", placeItems: "center", padding: "24px", background: "rgba(2, 6, 23, .76)" }}>
-        <section role="dialog" aria-modal="true" aria-labelledby="search-preview-title" style={{ width: "min(680px, 100%)", padding: "24px", border: "1px solid #475569", borderRadius: "12px", background: "#1e293b", boxShadow: "0 24px 70px rgba(0,0,0,.45)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "20px", alignItems: "start" }}>
-            <div>
-              <h3 id="search-preview-title" style={{ color: "#f8fafc", fontSize: "1.08rem", margin: 0 }}>{previewMatch.title}</h3>
-              {previewMatch.document_code && <div style={{ color: "#cbd5e1", fontSize: ".88rem", marginTop: "4px" }}>{previewMatch.document_code}</div>}
-            </div>
-            <button type="button" className="btn-secondary" aria-label="Đóng bản xem đoạn" onClick={() => setPreviewMatch(null)}>Đóng</button>
-          </div>
-          <div style={{ color: "#cbd5e1", fontSize: ".82rem", margin: "22px 0 10px" }}>{formatProvenance(previewMatch) || "Đoạn tài liệu"}</div>
-          <p style={{ color: "#e2e8f0", lineHeight: 1.75, margin: 0 }}>&quot;<HighlightedText text={previewMatch.excerpt} query={submittedSearch?.query ?? ""} enabled={submittedSearch?.mode !== "SEMANTIC"} />&quot;</p>
-          <a href={documentHref(previewMatch.document_id)} className="btn-action" style={{ display: "inline-flex", marginTop: "22px", alignItems: "center", textDecoration: "none" }}>Mở trong tài liệu</a>
-        </section>
+      {documentPanel && <section aria-label="Tài liệu đang mở" style={{ position: "sticky", top: "16px", minWidth: 0, width: "100%", border: "1px solid #475569", borderRadius: "12px", overflow: "hidden", background: "#0f172a" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", padding: "12px 14px", borderBottom: "1px solid #334155" }}>
+          <strong style={{ color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{documentPanel.title}</strong>
+          <button type="button" className="btn-secondary" onClick={() => setDocumentPanel(null)}>Đóng</button>
+        </div>
+        <iframe key={documentPanel.src} src={documentPanel.src} title={`Nội dung ${documentPanel.title}`} style={{ display: "block", width: "100%", height: "75vh", border: 0, background: "#0f172a" }} />
+      </section>}
+      </div>
+      {results.length > 0 && <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "12px", marginTop: "24px" }}>
+        <button className="btn-secondary" disabled={busy || displayPage <= 1} onClick={() => setDisplayPage((page) => Math.max(1, page - 1))}>Trang trước</button>
+        <span style={{ color: "#cbd5e1" }}>Trang {displayPage}/{totalDisplayPages}</span>
+        <button className="btn-secondary" disabled={busy || displayPage >= totalDisplayPages} onClick={() => setDisplayPage((page) => Math.min(totalDisplayPages, page + 1))}>Trang sau</button>
       </div>}
     </Layout>
   );

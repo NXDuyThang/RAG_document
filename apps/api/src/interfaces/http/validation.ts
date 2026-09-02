@@ -20,17 +20,26 @@ const structuredElementStyle = z.strictObject({
   underline: z.boolean().optional(),
   alignment: z.enum(["left", "center", "right", "justify"]).optional(),
   fontSize: z.number().int().min(8).max(72).optional(),
+  lineSpacing: z.number().finite().min(0.5).max(5).optional(),
+  spaceBefore: z.number().finite().min(0).max(144).optional(),
+  spaceAfter: z.number().finite().min(0).max(144).optional(),
+  indentLeft: z.number().finite().min(-144).max(720).optional(),
+  indentRight: z.number().finite().min(-144).max(720).optional(),
+  firstLineIndent: z.number().finite().min(-144).max(144).optional(),
 });
+const structuredTextRun = z.strictObject({ text: z.string().min(1).max(100_000), bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional() });
 const structuredTableCell = z.strictObject({
   text: z.string().max(20_000), row: z.number().int().min(1).max(100_000), column: z.number().int().min(1).max(50_000),
   rowspan: z.number().int().min(1).max(10_000).optional(), colspan: z.number().int().min(1).max(10_000).optional(),
   is_header: z.boolean().optional(), address: z.string().max(30).optional(), formula: z.string().max(20_000).optional(),
   value: z.union([z.string().max(20_000), z.number().finite(), z.boolean(), z.null()]).optional(),
+  style: structuredElementStyle.optional(),
 });
 const normalizedTableHeader = z.strictObject({ column: z.number().int().min(0).max(49_999), text: z.string().max(20_000) });
 const normalizedTableCell = z.strictObject({
   column: z.number().int().min(0).max(49_999), text: z.string().max(20_000),
   rowspan: z.number().int().min(1).max(10_000), colspan: z.number().int().min(1).max(10_000),
+  style: structuredElementStyle.optional(),
 });
 const normalizedTableContext = z.strictObject({
   label: z.string().min(1).max(100), text: z.string().max(20_000), name: z.string().max(20_000).optional(), code: z.string().max(500).optional(),
@@ -46,7 +55,11 @@ const structuredElement = z.strictObject({
   type: z.enum(["heading", "paragraph", "table", "list", "image"]),
   order: z.number().int().min(0).max(100_000),
   text: z.string().max(100_000).optional(),
+  runs: z.array(structuredTextRun).max(10_000).optional(),
   bbox: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]).optional(),
+  source_bboxes: z.array(z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])).max(10_000).optional(),
+  line_id: z.string().trim().min(1).max(200).optional(), source_line_ids: z.array(z.string().trim().min(1).max(200)).max(10_000).optional(),
+  region_id: z.string().trim().min(1).max(200).optional(), column_index: z.number().int().min(0).max(100).optional(),
   rows: z.array(z.array(z.string().max(20_000)).min(1).max(50)).min(1).max(500).optional(),
   cells: z.array(z.array(structuredTableCell).max(50)).max(500).optional(),
   headers: z.array(normalizedTableHeader).max(50_000).optional(), normalized_rows: z.array(normalizedTableRow).max(500_000).optional(),
@@ -62,6 +75,7 @@ const structuredElement = z.strictObject({
 }).superRefine((value, context) => {
   if (value.type === "table" && !value.rows) context.addIssue({ code: z.ZodIssueCode.custom, path: ["rows"], message: "Table rows are required" });
   if (value.type !== "table" && value.type !== "image" && value.text === undefined) context.addIssue({ code: z.ZodIssueCode.custom, path: ["text"], message: "Element text is required" });
+  if (value.runs && value.runs.map((run) => run.text).join("") !== value.text) context.addIssue({ code: z.ZodIssueCode.custom, path: ["runs"], message: "Text runs must concatenate to element text" });
 });
 const structuredDocument = z.strictObject({
   documentId: objectId,

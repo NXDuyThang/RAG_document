@@ -1,12 +1,33 @@
 # Current State
 
-- Cập nhật: 2026-08-25.
+- Cập nhật: 2026-09-02.
 - Giai đoạn: Implementation.
 - Branch: `feature/F05-relations`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F06 — tìm kiếm từ khóa, ngữ nghĩa và kết hợp.
+- Feature hiện tại: F04/F06 — structure reconstruction, semantic chunking và Search UX.
 
 ## Đã hoàn thành
+
+### F04/F06 — Structure-first PDF pipeline và Search workspace — 2026-09-02
+
+- PDF layout reconstruction tách các segment cùng baseline theo khoảng trống, nhận diện column/region và spanning boundary trước khi gán reading order; các baseline có từ ba vùng lặp lại được giữ thành table row thay vì bị đọc theo cột. Parser `4.1.1-layout-physical` dùng đúng legacy `getViewport(scale)` của pdf.js để page width/height luôn hữu hạn và nhận diện alignment theo cả page center lẫn column lane. Canonical giữ union `bbox` cùng `source_bboxes`, `source_line_ids`, `region_id`, `column_index` và alignment để không mất hình học nguồn.
+- DOCX parser `2.1.0-structured-lines` bảo toàn paragraph/explicit break trong table cell. Document `6a97984da2a8246ce9ccb17b` đã re-extract từ tệp gốc, trở lại `READY` ở attempt 2 và header hai cột giữ đúng các dòng thay vì flatten ngang.
+- Viewer văn bản có liên kết User/Admin dùng chung presentation component: giữ nguyên mỗi canonical block và line break thay vì tự nối paragraph bằng heuristic; bỏ qua source font-size PDF bất thường dưới 7pt/trên 36pt; phân loại bảng theo hình dạng thành layout header/footer, key-value hoặc data. Khi bảng có `headers/normalized_rows`, viewer dựng từ canonical cells thay vì `rows` raw/debug, hỗ trợ group row/rowspan/colspan, sticky header và page provenance; nhờ vậy repair cột và repeated-header removal được phản ánh đúng trên UI. Bảng key-value không viền, label in đậm; data table có header và zebra rows; header hành chính 38/62 vẫn responsive. Style bold/italic/underline/alignment có trong canonical được bảo toàn và block căn giữa/phải không còn thừa first-line indent.
+- Với XLS/XLSX nhiều sheet, viewer văn bản có liên kết của User/Admin hiển thị tab theo `sheet_name`, chỉ render và merge bảng trong sheet đang chọn; khi mở kết quả tìm kiếm, viewer tự chọn sheet chứa `element_id` nguồn nên không dồn hoặc ghép nhầm dữ liệu giữa các sheet.
+- XLS/XLSX parser `2.0.1-used-range` bỏ các hàng/cột chỉ kéo dài `!ref` do định dạng nhưng không có giá trị hoặc formula, vẫn mở rộng tới biên merged cell có nội dung và không nhân bản master text sang các ô bị merge phủ. Viewer đồng thời cắt trailing empty columns và dựng lại colspan từ rich cells để dữ liệu canonical cũ như document `6a97ad25ad2c949847c51806` không còn 17 cột J–Z rỗng.
+- Canonical source formatting hỗ trợ `runs` cho inline bold/italic/underline và block style gồm line spacing, space before/after, left/right/first-line indent. DOCX parser `2.2.0-source-formatting` đọc trực tiếp OOXML paragraph/run properties; PDF giữ emphasis/alignment cùng khoảng cách và indent suy ra từ layout; XLS/XLSX truyền cell style khi SheetJS cung cấp. Viewer User/Admin áp dụng cùng guard giới hạn, còn DOC cũ giữ fallback an toàn.
+- Document PDF `6a8c5a7d4375e9d783360280` (`dkmh.pdf`) đã được đối chiếu bằng render bản gốc và re-extract từ private storage; hiện `READY` ở attempt 5 với parser `4.1.1-layout-physical+structure-2`, page geometry `594.95996 × 841.91998`, title/subtitle căn giữa, bảng thông tin `3 × 4` và bảng môn học `11 × 7` tách biệt.
+- Document PDF `6a97a991300808d6827396fb` (`D22KTPM01.pdf`) đã được render/đối chiếu đủ hai trang và re-index; hiện `READY` ở attempt 3. Viewer projection có đúng 1 header, 1 group row, 55 data rows, không repeated header; row 11/55 lần lượt là `Trần Thanh Phương` và `Nguyễn Văn Cường`, row 55 giữ provenance page 2. Normalizer loại whitespace trước Unicode combining mark và nhánh re-index force-normalize từ raw rows để các rule migration mới áp dụng được cho canonical cũ.
+- PDF extractor phát physical line riêng cùng bbox/font thay vì coi parser block là logical paragraph. `StructureNormalizer` chạy ngay sau extraction, chỉ nối continuation khi source order/type, trạng thái kết câu, chữ mở đầu và layout tương thích; không nối qua heading/list marker/table/page hoặc list item đã kết thúc.
+- Physical IDs được giữ trong canonical `source_element_ids`; SemanticConverter và chunk tiếp tục mang các ID này để Search viewer định vị nguồn mà không dựa vào `chunk_index`.
+- `document_extractions` lưu thêm `raw_structured_document` để audit physical output; `document_contents` giữ logical canonical output; `document_chunks` và embedding vẫn là dữ liệu dẫn xuất.
+- Chunker hiện tại đã đúng structure-first: heading/table tạo boundary, paragraph ngắn chỉ gom trong semantic group, whole-block overlap được ưu tiên, fixed word windows chỉ dùng cho block quá giới hạn và mỗi normalized table row là atomic chunk. `CHUNK_SIZE_WORDS=700` là max word budget, không phải target/minimum/model tokens.
+- Có CLI developer `npm run inspect:pipeline -- <file> [maxWords] [overlapWords]` xuất raw/physical/logical/semantic/chunk mà không ghi DB hoặc gọi embedding.
+- Search UI giữ kết quả trái/viewer phải, collapse/expand theo document, excerpt mở rộng theo canonical source và mở viewer theo `document_id + element_ids`; query/nội dung highlight chỉ ở session storage.
+- Validation gần nhất trước bổ sung hanging-indent: 106 unit tests và 67 integration tests PASS; kết quả gate cuối được ghi ở bàn giao.
+- Bổ sung hanging-indent normalization theo tỷ lệ font cho wrapped list, continuation viết hoa có full-column evidence, numeric-hyphen subheading và grouping parent/child heading để tránh orphan chunk.
+- Reprocess kiểm chứng document `6a965ad3cd58c02389d90cda`: `READY`, processing attempt 2, chunk count giảm 41 xuống 20; chunk đầu 175 từ giữ trọn title/author/section `I. TÁC GIẢ` và ba list item cùng provenance.
+- Validation cuối: lint, typecheck, 134 unit tests, 68 integration tests và production build toàn workspace PASS.
 
 ### F04 — Chuẩn hóa bảng hậu extraction
 
@@ -30,10 +51,12 @@
 - Semantic/hybrid validate số lượng, dimensions và finite embedding; tập quyền rỗng không gọi Ollama; lỗi dependency trả 503 và keyword không bị phụ thuộc Ollama.
 - Response không trả embedding/chunk đầy đủ/ACL/storage key; excerpt được làm sạch, giới hạn độ dài, ưu tiên trọn câu/mệnh đề, không cắt đôi từ và React render escaped.
 - Chuẩn hóa readable text sửa các ranh giới parser làm dính trong excerpt hiện có và semantic text mới, đồng thời bảo toàn version/số thập phân/ngày/URL.
-- UI dùng chung tại `/search` và `/admin/search` cho phép chọn mode, lọc loại tệp, phân trang và nhóm các match hiện có theo tài liệu; route Admin có mục điều hướng riêng và mở kết quả tại `/admin/documents/{documentId}`. Kết quả trình bày tên, mã tài liệu, provenance dạng `Trang … · Mục …` khi dữ liệu nguồn có vị trí và đoạn trích trong ngoặc kép. Mỗi kết quả có thao tác xem nhanh đoạn, bung chi tiết provenance và mở toàn tài liệu để backend kiểm tra quyền lại; không tạo deep-link tới câu/mục/đoạn.
+- Dấu ngoặc kép phân biệt ý định ở mọi mode: `"Sông Đà"` tìm tuyệt đối theo nguyên cụm và không trộn vector candidate, còn `Sông Đà` giữ cách tìm tương đối của mode đã chọn; HYBRID hợp nhất keyword/semantic theo RRF cho truy vấn không bao ngoặc.
+- UI dùng chung tại `/search` và `/admin/search` mặc định chỉ hiện ô từ khóa cùng nút `Thêm`/`Tìm kiếm`; `Thêm` bung vùng nâng cao chứa mode và loại tệp, còn thao tác ẩn không reset filter. Kết quả hiển thị tổng số tài liệu và nhóm match theo tài liệu có collapse/expand. Phân trang được tính lại từ phần đang hiển thị: tài liệu mở tính theo số match, tài liệu đóng chỉ tính một dòng tiêu đề, nên tổng số trang giảm khi thu gọn và trang hiện tại được clamp tự động. Nhóm tài liệu giữ thứ tự liên quan còn match trong từng tài liệu sắp theo trang tăng dần (không có trang nằm cuối), rồi theo dòng/chunk/vị trí nguồn. Route Admin dùng viewer `/admin/documents/{documentId}`. Mỗi kết quả chỉ trình bày tên tài liệu, tên mục và `Trang N` khi có; khối excerpt có thể nhấn để tải chi tiết gồm element nguồn đầy đủ và một element lân cận mỗi phía qua API đã kiểm tra quyền. UI không hiển thị source location, sheet/range, mã, phiên bản, loại kết quả, số lần xuất hiện, provenance kỹ thuật hay điểm liên quan.
+- Khi mở từ Search, tài liệu xuất hiện trong panel phải nên form và kết quả Search không mất; bố cục desktop chia danh sách/viewer theo tỷ lệ 45/55 và màn hình hẹp xếp dọc. Panel embedded chỉ render bản văn bản có liên kết, không mang theo layout/metadata/thao tác/relation UI của trang chi tiết; viewer tìm element nguồn theo `element_ids` (fallback theo trang), rồi cuộn tới cụm khớp được tô nổi bật. Context mở kết quả và cụm highlight chỉ lưu tạm trong `sessionStorage`, không tạo relation/anchor chính thức và không đưa truy vấn lên URL.
 - Search response trả định danh/chỉ số chunk an toàn sau lọc quyền và `total_matches`/`total_documents`; không giả metadata match thành chunk và vẫn không trả chunk đầy đủ hoặc embedding.
 - Unit/integration test bao phủ ranking/RRF, nhiều chunk cùng document, provenance, invalid query, unauthenticated, ACL giữa phòng ban, trạng thái/deleted, filter, Ollama lỗi/embedding sai và rate limit.
-- Validation toàn repository sau chuẩn hóa bảng: lint/typecheck/build PASS; 96 unit test và 66 integration test PASS.
+- Validation toàn repository sau khi hoàn thiện P0 Search: lint/typecheck/build PASS; 99 unit test và 67 integration test PASS.
 
 ### Sửa thao tác trạng thái phòng ban — 2026-08-25
 

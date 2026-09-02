@@ -180,7 +180,7 @@ export default function StructuredDocumentEditor({ value, disabled, onChange }: 
                     aria-label={`Nội dung ${element.type}`}
                     disabled={disabled}
                     value={element.text ?? ""}
-                    onChange={(event) => updateElement(pageIndex, elementIndex, { text: event.target.value })}
+                    onChange={(event) => updateElement(pageIndex, elementIndex, { text: event.target.value, runs: undefined })}
                     style={{
                       width: "100%",
                       minHeight: element.type === "heading" ? "54px" : "86px",

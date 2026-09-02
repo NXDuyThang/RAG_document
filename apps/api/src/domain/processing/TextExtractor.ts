@@ -10,9 +10,40 @@ import * as path from "path";
 import type { DocumentRecord } from "../documents/types";
 import type { ExtractedBlock, ExtractedDocument, TextExtractor } from "./types";
 import { likelyHeading, listMarker } from "./StructureDetection";
+import { reconstructPdfLayout } from "./PdfLayout";
+import { extractDocxParagraphFormatting } from "./SourceFormatting";
+
+function spreadsheetCellStyle(cell: any): import("@document-rag/contracts").StructuredElementStyleDto | undefined {
+  const source = cell?.s;
+  if (!source || typeof source !== "object") return undefined;
+  const horizontal = source.alignment?.horizontal;
+  const alignment = horizontal === "center" || horizontal === "right" || horizontal === "left" || horizontal === "justify" ? horizontal : undefined;
+  const fontSize = Number(source.font?.sz);
+  const style = {
+    ...(typeof source.font?.bold === "boolean" ? { bold: source.font.bold } : {}),
+    ...(typeof source.font?.italic === "boolean" ? { italic: source.font.italic } : {}),
+    ...(source.font?.underline !== undefined ? { underline: Boolean(source.font.underline) } : {}),
+    ...(alignment ? { alignment } : {}),
+    ...(Number.isFinite(fontSize) && fontSize >= 8 && fontSize <= 72 ? { fontSize: Math.round(fontSize) } : {}),
+  };
+  return Object.keys(style).length ? style : undefined;
+}
 
 export function normalizeExtractedText(value: string): string { const printable = [...value.normalize("NFC")].filter((character) => { const code = character.charCodeAt(0); return code === 9 || code === 10 || code === 13 || code >= 32 && code !== 127; }).join(""); return printable.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t]+/g, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim(); }
 function meaningful(content: string) { return /[\p{L}\p{N}]/u.test(content); }
+function structuredTextFromHtml(value: string): string {
+  const withLineBreaks = value
+    .replace(/<br\s*\/?>/giu, "\n")
+    .replace(/<\/(?:p|div|li)>/giu, "\n")
+    .replace(/<[^>]+>/gu, " ")
+    .replace(/&nbsp;|&#160;/giu, " ")
+    .replace(/&amp;/giu, "&")
+    .replace(/&lt;/giu, "<")
+    .replace(/&gt;/giu, ">")
+    .replace(/&quot;/giu, '"')
+    .replace(/&#39;|&apos;/giu, "'");
+  return normalizeExtractedText(withLineBreaks).split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
+}
 export class PdfTextExtractor implements TextExtractor {
   async extract(documentId: DocumentRecord, content: Buffer): Promise<ExtractedDocument> {
     const pages: string[] = [];
@@ -49,7 +80,10 @@ export class PdfTextExtractor implements TextExtractor {
     await pdfParse(content, {
       pagerender: async (pageData: any) => {
         const page = await pageData.getTextContent();
-        const viewport = pageData.getViewport({ scale: 1.0 });
+        // pdf-parse currently bundles the legacy pdf.js API whose getViewport
+        // accepts a numeric scale. Passing the newer options object produces
+        // NaN dimensions (serialized as null) and breaks alignment detection.
+        const viewport = pageData.getViewport(1.0);
         const items = page.items || [];
         
         // Convert pdfjs items to simplified structure
@@ -82,60 +116,47 @@ export class PdfTextExtractor implements TextExtractor {
            return true;
         });
 
-        // Heuristic: Group items by Y coordinate (lines)
-        const lines: { y: number; items: typeof validTextItems }[] = [];
-        const Y_TOLERANCE = 2; // Tolerance for grouping items on the same line
-
-        for (const item of validTextItems) {
-          if (!item.str.trim()) continue;
-          let foundLine = lines.find((l) => Math.abs(l.y - item.y) <= Y_TOLERANCE);
-          if (!foundLine) {
-            foundLine = { y: item.y, items: [] };
-            lines.push(foundLine);
-          }
-          foundLine.items.push(item);
-        }
-
-        // Sort lines from top to bottom (highest Y is usually top in some PDFs or bottom, we sort descending to be safe if origin is bottom-left)
-        lines.sort((a: any, b: any) => b.y - a.y);
-        for (const line of lines) {
-          line.items.sort((a: any, b: any) => a.x - b.x);
-        }
-
         const elements: import("./types").StructuredElement[] = [];
         let order = 1;
         const fontSizes = validTextItems.map((item: any) => Number(item.height) || 0).filter(Boolean).sort((a: number, b: number) => a - b);
         const medianFontSize = fontSizes[Math.floor(fontSizes.length / 2)] || 10;
-        const normalizedLines = lines.map((line) => {
-          let text = "";
-          let lastRight: number | undefined;
-          let currentCell = "";
-          const cells: string[] = [];
-          for (const item of line.items) {
-            if (!item.str) continue;
-            const gap = lastRight === undefined ? 0 : item.x - lastRight;
-            if (gap > Math.max(item.height * 2, 18)) { if (currentCell.trim()) cells.push(currentCell.trim()); currentCell = ""; text += " \t "; }
-            else if (gap > Math.max(item.height * 0.1, 1.5)) { text += " "; currentCell += " "; }
-            text += item.str;
-            currentCell += item.str;
-            lastRight = item.x + item.width;
-          }
-          if (currentCell.trim()) cells.push(currentCell.trim());
-          const minX = Math.min(...line.items.map((item: any) => item.x));
-          const maxX = Math.max(...line.items.map((item: any) => item.x + item.width));
-          const minY = Math.min(...line.items.map((item: any) => item.y));
-          const maxY = Math.max(...line.items.map((item: any) => item.y + item.height));
-          const fontSize = Math.max(...line.items.map((item: any) => Number(item.height) || 0));
-          const bold = line.items.some((item: any) => /bold|black|heavy|semibold/iu.test(item.fontName));
-          return { text: normalizeExtractedText(text), cells, minX, maxX, minY, maxY, fontSize, bold };
-        }).filter((line) => meaningful(line.text));
+        const normalizedLines = reconstructPdfLayout(validTextItems, viewport.width, pageNumber).map((line) => ({
+          ...line,
+          text: normalizeExtractedText(line.text),
+          minX: line.bbox[0], minY: line.bbox[1], maxX: line.bbox[2], maxY: line.bbox[3],
+        })).filter((line) => meaningful(line.text));
+        const pdfStyle = (line: typeof normalizedLines[number], index: number) => {
+          const previous = normalizedLines.slice(0, index).reverse().find((candidate) => candidate.regionId === line.regionId && candidate.columnIndex === line.columnIndex);
+          const gap = previous ? previous.bbox[1] - line.bbox[3] : 0;
+          const regionLeft = Math.min(...normalizedLines.filter((candidate) => candidate.regionId === line.regionId).map((candidate) => candidate.bbox[0]));
+          const indentLeft = Math.max(0, line.bbox[0] - regionLeft);
+          return {
+            bold: line.bold, italic: line.italic, fontSize: Math.round(line.fontSize), alignment: line.alignment,
+            ...(gap > 0 && gap <= 72 ? { spaceBefore: Math.round(gap * 10) / 10 } : {}),
+            ...(indentLeft >= 1 && indentLeft <= 288 ? { indentLeft: Math.round(indentLeft * 10) / 10 } : {}),
+          };
+        };
         let paragraph: typeof normalizedLines = [];
         let tableLines: typeof normalizedLines = [];
         const emitParagraph = () => {
           if (!paragraph.length) return;
-          const text = paragraph.map((line) => line.text).join(" ").replace(/\s+/gu, " ").trim();
-          const bbox: [number, number, number, number] = [Math.min(...paragraph.map(line => line.minX)), Math.min(...paragraph.map(line => line.minY)), Math.max(...paragraph.map(line => line.maxX)), Math.max(...paragraph.map(line => line.maxY))];
-          elements.push({ id: `p${pageNumber}-e${order}`, type: "paragraph", order: order++, text, bbox, source_type: "document" });
+          for (const line of paragraph) {
+            const lineIndex = normalizedLines.indexOf(line);
+            elements.push({
+              id: `p${pageNumber}-e${order}`,
+              type: "paragraph",
+              order: order++,
+              text: line.text,
+              bbox: [line.minX, line.minY, line.maxX, line.maxY],
+              line_id: line.lineId,
+              source_line_ids: [line.lineId],
+              source_bboxes: [[line.minX, line.minY, line.maxX, line.maxY]],
+              region_id: line.regionId,
+              column_index: line.columnIndex,
+              source_type: "document",
+              style: pdfStyle(line, lineIndex), runs: line.runs,
+            });
+          }
           paragraph = [];
         };
         const emitTable = () => {
@@ -152,10 +173,16 @@ export class PdfTextExtractor implements TextExtractor {
           const marker = listMarker(line.text);
           if (heading || marker) {
             emitParagraph();
+            const inferredHeadingLevel = heading && /^(?:\d+(?:\.\d+)*|[a-zA-ZđĐ])(?:[.)]|[-–—])\s+/u.test(line.text)
+              ? undefined
+              : heading?.level;
             elements.push({
               id: `p${pageNumber}-e${order}`, type: heading ? "heading" : "list", order: order++, text: line.text,
               bbox: [line.minX, line.minY, line.maxX, line.maxY], source_type: "document",
-              ...(heading ? { heading_level: heading.level, heading_number: heading.number, heading_title: heading.title, style: { bold: line.bold, fontSize: Math.round(line.fontSize) } } : { list_level: 1, list_marker: marker })
+              line_id: line.lineId, source_line_ids: [line.lineId], source_bboxes: [[line.minX, line.minY, line.maxX, line.maxY]],
+              region_id: line.regionId, column_index: line.columnIndex,
+              style: pdfStyle(line, index), runs: line.runs,
+              ...(heading ? { ...(inferredHeadingLevel ? { heading_level: inferredHeadingLevel } : {}), heading_number: heading.number, heading_title: heading.title } : { list_level: 1, list_marker: marker })
             });
             return;
           }
@@ -169,20 +196,19 @@ export class PdfTextExtractor implements TextExtractor {
 
         for (const t of tablesOnPage) {
            const [tx0, ty0, tx1, ty1] = t.bbox;
-           elements.push({
+           const tableElement: import("./types").StructuredElement = {
               id: `p${pageNumber}-camelot-${t.index}`,
               type: "table",
               order: 0,
               text: "",
               bbox: [tx0, ty0, tx1, ty1],
               rows: t.data
-           });
+           };
+           const insertionIndex = elements.findIndex((element) => element.bbox !== undefined && element.bbox[3] < ty1);
+           elements.splice(insertionIndex < 0 ? elements.length : insertionIndex, 0, tableElement);
         }
-        
-        // Sort elements from top to bottom based on maxY
-        elements.sort((a: any, b: any) => b.bbox[3] - a.bbox[3]);
-        
-        // Re-assign order
+
+        // Reading order was established from regions/columns before canonicalization.
         elements.forEach((e: any, idx: number) => e.order = idx + 1);
 
         structuredPages.push({
@@ -209,7 +235,7 @@ export class PdfTextExtractor implements TextExtractor {
     const structured_document: import("./types").StructuredDocument = {
       documentId: documentId.id,
       type: "structured_document",
-      parserVersion: "2.0.0",
+      parserVersion: "4.1.1-layout-physical",
       pages: structuredPages,
     };
 
@@ -218,6 +244,8 @@ export class PdfTextExtractor implements TextExtractor {
 }
 export class DocxTextExtractor implements TextExtractor { 
   async extract(document: DocumentRecord, content: Buffer): Promise<ExtractedDocument> { 
+    const sourceParagraphs = await extractDocxParagraphFormatting(content);
+    let sourceParagraphIndex = 0;
     const result = await mammoth.convertToHtml({ buffer: content });
     let html = result.value;
     
@@ -285,7 +313,7 @@ export class DocxTextExtractor implements TextExtractor {
                });
                processedHtml = processedHtml.replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, "$1\n");
                
-               const cellText = processedHtml.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+               const cellText = structuredTextFromHtml(processedHtml);
                
                cells[colIndex] = cellText;
                richCells.push({ text: cellText, row: rows.length + 1, column: colIndex + 1, rowspan: rowSpan, colspan: colSpan, is_header: tdMatch[1]?.toLowerCase() === "th" || rows.length === 0 });
@@ -326,11 +354,18 @@ export class DocxTextExtractor implements TextExtractor {
             });
          }
       } else {
-         const text = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+         const text = structuredTextFromHtml(inner);
          if (!text) continue;
          const explicitLevel = tag.startsWith("h") ? Number(tag.slice(1)) : undefined;
          const heading = likelyHeading(text, { explicitLevel });
          const marker = tag === "block_li" ? (listMarker(text) || "-") : undefined;
+         const comparableText = text.replace(/^[-+*]\s+/u, "").replace(/\s+/gu, " ").trim();
+         const sourceIndex = sourceParagraphs.findIndex((candidate, index) => index >= sourceParagraphIndex && candidate.text.replace(/\s+/gu, " ").trim() === comparableText);
+         const source = sourceIndex >= 0 ? sourceParagraphs[sourceIndex] : undefined;
+         if (sourceIndex >= 0) sourceParagraphIndex = sourceIndex + 1;
+         const candidateRuns = source?.runs ? [...(marker ? [{ text: `${marker} ` }] : []), ...source.runs] : undefined;
+         const runs = candidateRuns?.map((run) => ({ ...run }));
+         if (runs && runs.map((run) => run.text).join("") !== text) runs.length = 0;
          
          elements.push({
             id: `p1-e${order++}`,
@@ -339,6 +374,7 @@ export class DocxTextExtractor implements TextExtractor {
             text,
             bbox: [0, 0, 800, 1000],
             source_type: "document",
+            ...(source?.style ? { style: source.style } : {}), ...(runs?.length ? { runs } : {}),
             ...(heading ? { heading_level: heading.level, heading_number: heading.number, heading_title: heading.title } : {}),
             ...(marker ? { list_level: 1, list_marker: marker } : {})
          });
@@ -348,7 +384,7 @@ export class DocxTextExtractor implements TextExtractor {
     const structured_document: import("./types").StructuredDocument = {
       documentId: document.id,
       type: "structured_document",
-      parserVersion: "2.0.0",
+      parserVersion: "2.2.0-source-formatting",
       pages: [{
         pageNumber: 1,
         width: 800,
@@ -468,7 +504,7 @@ export class DocTextExtractor implements TextExtractor {
 
 export class XlsxTextExtractor implements TextExtractor { 
   async extract(document: DocumentRecord, content: Buffer): Promise<ExtractedDocument> { 
-    const workbook = XLSX.read(content, { type: "buffer", cellFormula: true, cellText: true, cellDates: true }); 
+    const workbook = XLSX.read(content, { type: "buffer", cellFormula: true, cellText: true, cellDates: true, cellStyles: true });
     const pages: string[] = []; 
     const structuredPages: import("./types").StructuredPage[] = [];
     
@@ -478,37 +514,49 @@ export class XlsxTextExtractor implements TextExtractor {
       if (!worksheet || !reference) continue;
       const decoded = XLSX.utils.decode_range(reference);
       const merges = worksheet["!merges"] || [];
+      let effectiveRange: XLSX.Range | undefined;
+      for (let row = decoded.s.r; row <= decoded.e.r; row += 1) for (let column = decoded.s.c; column <= decoded.e.c; column += 1) {
+        const cell = worksheet[XLSX.utils.encode_cell({ r: row, c: column })];
+        const hasContent = Boolean(cell?.f) || String(cell?.w ?? cell?.v ?? "").trim().length > 0;
+        if (!hasContent) continue;
+        const merge = merges.find((candidate) => candidate.s.r === row && candidate.s.c === column);
+        const end = merge?.e ?? { r: row, c: column };
+        effectiveRange = effectiveRange
+          ? { s: { r: Math.min(effectiveRange.s.r, row), c: Math.min(effectiveRange.s.c, column) }, e: { r: Math.max(effectiveRange.e.r, end.r), c: Math.max(effectiveRange.e.c, end.c) } }
+          : { s: { r: row, c: column }, e: { ...end } };
+      }
+      if (!effectiveRange) continue;
       const rows: string[][] = [];
       const richRows: NonNullable<import("./types").StructuredElement["cells"]> = [];
-      for (let row = decoded.s.r; row <= decoded.e.r; row += 1) {
+      for (let row = effectiveRange.s.r; row <= effectiveRange.e.r; row += 1) {
         const values: string[] = [];
         const richCells: NonNullable<import("./types").StructuredElement["cells"]>[number] = [];
-        for (let column = decoded.s.c; column <= decoded.e.c; column += 1) {
+        for (let column = effectiveRange.s.c; column <= effectiveRange.e.c; column += 1) {
           const address = XLSX.utils.encode_cell({ r: row, c: column });
           const cell = worksheet[address];
           const merge = merges.find((candidate) => row >= candidate.s.r && row <= candidate.e.r && column >= candidate.s.c && column <= candidate.e.c);
-          const masterAddress = merge ? XLSX.utils.encode_cell(merge.s) : address;
-          const master = worksheet[masterAddress];
-          const display = String(cell?.w ?? cell?.v ?? (merge && master ? master.w ?? master.v ?? "" : ""));
+          const isMergeMaster = !merge || (row === merge.s.r && column === merge.s.c);
+          const display = isMergeMaster ? String(cell?.w ?? cell?.v ?? "") : "";
           values.push(display);
           richCells.push({
             text: display, row: row + 1, column: column + 1, address,
             ...(cell?.f ? { formula: cell.f } : {}), ...(cell ? { value: cell.v as string | number | boolean | null } : {}),
+            ...(spreadsheetCellStyle(cell) ? { style: spreadsheetCellStyle(cell) } : {}),
             ...(merge && row === merge.s.r && column === merge.s.c ? { rowspan: merge.e.r - merge.s.r + 1, colspan: merge.e.c - merge.s.c + 1 } : {}),
-            ...(row === decoded.s.r ? { is_header: true } : {})
+            ...(row === effectiveRange.s.r ? { is_header: true } : {})
           });
         }
         if (values.some(meaningful)) { rows.push(values); richRows.push(richCells); }
       }
       if (!rows.length) continue;
-      const normalizedRange = XLSX.utils.encode_range(decoded);
+      const normalizedRange = XLSX.utils.encode_range(effectiveRange);
       pages.push(`Sheet: ${sheetName}\n${rows.map(row => row.join("\t")).join("\n")}`);
       structuredPages.push({
-        pageNumber: sheetIndex + 1, width: decoded.e.c - decoded.s.c + 1, height: decoded.e.r - decoded.s.r + 1,
+        pageNumber: sheetIndex + 1, width: effectiveRange.e.c - effectiveRange.s.c + 1, height: effectiveRange.e.r - effectiveRange.s.r + 1,
         elements: [{
           id: `sheet-${sheetIndex + 1}-range-${normalizedRange}`, type: "table", order: 1, text: "", rows, cells: richRows,
           source_type: "spreadsheet", sheet_name: sheetName, range: normalizedRange,
-          row_from: decoded.s.r + 1, row_to: decoded.e.r + 1, column_from: decoded.s.c + 1, column_to: decoded.e.c + 1
+          row_from: effectiveRange.s.r + 1, row_to: effectiveRange.e.r + 1, column_from: effectiveRange.s.c + 1, column_to: effectiveRange.e.c + 1
         }]
       });
     } 
@@ -525,7 +573,7 @@ export class XlsxTextExtractor implements TextExtractor {
     const structured_document: import("./types").StructuredDocument = {
       documentId: document.id,
       type: "structured_document",
-      parserVersion: "2.0.0",
+      parserVersion: "2.0.1-used-range",
       pages: structuredPages
     };
 
