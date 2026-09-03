@@ -5,6 +5,8 @@ import { ValidationError } from "../../common/errors/AppError";
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid ObjectId");
 const username = z.string().trim().toLowerCase().min(3).max(64).regex(/^[a-z0-9._-]+$/);
 const password = z.string().min(8).max(128);
+const loginIdentifier = z.string().trim().toLowerCase().min(3).max(254).regex(/^\S+$/);
+const loginPassword = z.string().min(1).max(128);
 const email = z.string().trim().email();
 const role = z.enum(["ADMIN", "USER"]);
 const masterStatus = z.enum(["ACTIVE", "INACTIVE"]);
@@ -94,7 +96,7 @@ const structuredDocument = z.strictObject({
 
 export const schemas = {
   emptyQuery: z.strictObject({}),
-  login: z.strictObject({ username, password }),
+  login: z.strictObject({ username: loginIdentifier, password: loginPassword }),
   createUser: z.strictObject({ username, password, display_name: z.string().trim().min(1).max(200), email: email.optional(), role, department_id: objectId.optional() }),
   updateUser: z.strictObject({ display_name: z.string().trim().min(1).max(200).optional(), email: email.nullable().optional(), role: role.optional(), department_id: objectId.nullable().optional(), password: password.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   status: z.strictObject({ status: z.enum(["ACTIVE", "LOCKED"]) }),

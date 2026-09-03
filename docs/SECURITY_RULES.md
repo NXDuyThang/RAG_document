@@ -6,7 +6,8 @@
 - JWT có thời hạn và chứa tối thiểu `sub`, `role`, `token_version`, `iat`, `exp`; thêm `department_id` khi tài khoản có phòng ban.
 - Mỗi request bảo vệ phải kiểm tra chữ ký, hết hạn, trạng thái User và `token_version` hiện hành.
 - Khóa tài khoản hoặc thu hồi phiên phải tăng `token_version` để token cũ bị từ chối.
-- Mật khẩu băm bằng bcrypt với số vòng lấy từ cấu hình; không tự viết thuật toán.
+- Driver xác thực `local` băm mật khẩu bằng bcrypt với số vòng lấy từ cấu hình; không tự viết thuật toán. Driver `nks` bắt buộc xác thực mọi identifier Admin trong allowlist qua NKS; record đồng bộ mới chỉ có hash ngẫu nhiên không dùng làm credential. Tài khoản `ACTIVE` khác so sánh bcrypt trước và chỉ gửi credential tới NKS khi không khớp. Không gọi NKS cho tài khoản không tồn tại/bị khóa, không log request/response nhạy cảm, không chuyển access token NKS ra frontend và luôn phát JWT nội bộ.
+- Profile NKS chỉ đưa tên hiển thị và avatar URL HTTP(S) vào login response/session; không chuyển token hoặc field upstream khác cho frontend.
 - Không có đăng ký tài khoản công khai.
 
 Claim trong JWT chỉ hỗ trợ nhận diện và kiểm tra nhanh; quyền luôn dùng User hiện hành từ backend. Khi role, department, password hoặc status thay đổi, phải tăng `token_version` để claim cũ mất hiệu lực.

@@ -1,4 +1,4 @@
-import { validateEnv } from "../../src/config/env";
+import { parseNksAdminIdentifiers, validateEnv } from "../../src/config/env";
 
 function validEnvironment(): NodeJS.ProcessEnv {
   return {
@@ -54,6 +54,7 @@ describe("environment configuration", () => {
     expect(validated.RAG_MIN_VECTOR_SCORE).toBe(0.55);
     expect(validated.STORAGE_DRIVER).toBe("local");
     expect(validated.OCR_ENABLED).toBe(true);
+    expect(validated.ADMIN_AUTH_DRIVER).toBe("local");
   });
 
   it("rejects a missing required variable without exposing its value", () => {
@@ -133,5 +134,33 @@ describe("environment configuration", () => {
       GOOGLE_DRIVE_FOLDER_ID: "https://drive.google.com/drive/folders/folder-id",
     });
     expect(() => validateEnv(source)).toThrow("Invalid environment variables: GOOGLE_DRIVE_FOLDER_ID");
+  });
+
+  it("accepts the NKS admin authentication driver and its endpoint configuration", () => {
+    const source = validEnvironment();
+    Object.assign(source, {
+      ADMIN_AUTH_DRIVER: "nks",
+      NKS_ACCOUNT_LOGIN_URL: "https://account.nks.vn/api/nks/user/login",
+      NKS_ACCOUNT_API_TIMEOUT_MS: "10000",
+      NKS_ADMIN_IDENTIFIER: "admin@example.com",
+      NKS_ADMIN_IDENTIFIERS: " second@example.com, ADMIN@example.com ",
+      NKS_LOCAL_ADMIN_USERNAME: "admin",
+    });
+    const validated = validateEnv(source);
+    expect(validated.ADMIN_AUTH_DRIVER).toBe("nks");
+    expect(validated.NKS_ACCOUNT_API_TIMEOUT_MS).toBe(10000);
+    expect(parseNksAdminIdentifiers(validated.NKS_ADMIN_IDENTIFIER, validated.NKS_ADMIN_IDENTIFIERS)).toEqual(["admin@example.com", "second@example.com"]);
+  });
+
+  it("rejects malformed additional NKS Admin identifiers", () => {
+    const source = validEnvironment();
+    Object.assign(source, { ADMIN_AUTH_DRIVER: "nks", NKS_ADMIN_IDENTIFIER: "admin@example.com", NKS_ADMIN_IDENTIFIERS: "invalid identifier", NKS_LOCAL_ADMIN_USERNAME: "admin" });
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: NKS_ADMIN_IDENTIFIERS");
+  });
+
+  it("requires an allowed NKS Admin identity when the NKS driver is enabled", () => {
+    const source = validEnvironment();
+    source.ADMIN_AUTH_DRIVER = "nks";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: NKS_ADMIN_IDENTIFIER");
   });
 });

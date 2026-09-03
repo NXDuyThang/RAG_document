@@ -2,6 +2,7 @@
 
 import React from "react";
 import HeaderSearch from "./HeaderSearch";
+import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 
 interface UserLayoutProps {
   title: string;
@@ -29,6 +30,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
         isRedirecting = true;
         alert("Hết phiên làm việc. Vui lòng đăng nhập lại!");
         sessionStorage.removeItem("access_token");
+        clearAccountProfile();
         window.location.href = "/";
       }
       return response;
@@ -200,7 +202,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
                 {item.label}
               </a>
             ))}
-            <a style={{ marginTop: "auto" }} href="#" onClick={(e) => { e.preventDefault(); sessionStorage.removeItem("access_token"); window.location.href = "/"; }}>
+            <a style={{ marginTop: "auto" }} href="#" onClick={(e) => { e.preventDefault(); sessionStorage.removeItem("access_token"); clearAccountProfile(); window.location.href = "/"; }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
               Đăng xuất
             </a>
@@ -211,10 +213,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
           <header>
             <div className="header-search">{headerContent ?? <HeaderSearch targetPath="/search" />}</div>
             <div className="header-account" style={{ display: "flex", gap: "16px", alignItems: "center" }}>
-               <div style={{ color: "white", display: "flex", alignItems: "center", gap: "8px", fontWeight: "500" }}>
-                 <div style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#475569", display: "flex", justifyContent: "center", alignItems: "center", fontSize: "14px" }}>U</div>
-                 Người dùng
-               </div>
+               <AccountIdentity fallbackName="Người dùng" fallbackInitial="U" />
             </div>
           </header>
 

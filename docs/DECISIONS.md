@@ -70,3 +70,15 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted.
 - Quyết định: Cập nhật hệ thống Upload (F03) và Parser (F04) để nhận diện và xử lý văn bản trực tiếp từ tệp `.doc` (Word 97-2003) và `.xlsx` (Excel), thay vì yêu cầu chuyển đổi ngoài hệ thống.
 - Lý do: Người dùng yêu cầu mở rộng F04 để giảm thiểu công sức làm sạch dữ liệu nguồn.
+
+## ADR-013 — Xác thực Admin NKS qua adapter, giữ JWT nội bộ
+
+- Trạng thái: Accepted.
+- Quyết định: `ADMIN_AUTH_DRIVER=local` giữ bcrypt hiện tại. `ADMIN_AUTH_DRIVER=nks` ánh xạ identifier Admin allowlist tới tài khoản MongoDB `ACTIVE`/`ADMIN` và bắt buộc xác thực ngoài; tài khoản `ACTIVE` khác dùng bcrypt trước rồi thử NKS bằng username/email nếu không khớp. Adapter gọi endpoint cấu hình bằng multipart form-data, yêu cầu response có `access_token`, không chuyển token ngoài ra frontend và phát JWT nội bộ. Identifier Admin đã ánh xạ không fallback sang mật khẩu local. Kiểm tra ngày 2026-09-03 xác nhận `/api/nks/user/login` hoạt động còn `/api/user/login` ghi trong DOCX trả 404.
+- Lý do: không truyền dependency/token ngoài vào middleware phân quyền, vẫn thu hồi phiên bằng `token_version`, cho phép local hoạt động độc lập và không gửi credential của User thường sang hệ thống NKS.
+
+## ADR-014 — Allowlist nhiều Admin NKS
+
+- Trạng thái: Accepted.
+- Quyết định: `NKS_ADMIN_IDENTIFIERS` chứa danh sách Admin NKS bổ sung; `npm run sync:nks-admins` tạo hoặc nâng quyền record MongoDB tương ứng thành `ACTIVE/ADMIN` theo cách idempotent. Các identifier này bắt buộc xác thực NKS và không có mật khẩu local có thể sử dụng.
+- Lý do: người dùng xác nhận toàn bộ tài khoản trong tài liệu NKS là Admin; vẫn cần record nội bộ để JWT, audit và thu hồi phiên tuân theo cùng mô hình bảo mật.

@@ -43,6 +43,7 @@ paths:
       tags: [Auth]
       operationId: login
       summary: Đăng nhập tài khoản nội bộ
+      description: Khi ADMIN_AUTH_DRIVER=nks, mọi identifier Admin trong NKS_ADMIN_IDENTIFIER/NKS_ADMIN_IDENTIFIERS bắt buộc xác thực qua NKS và ánh xạ tới record ACTIVE/ADMIN đã đồng bộ. Tài khoản ACTIVE khác đã có trong MongoDB xác thực bcrypt trước và thử NKS bằng username/email nếu mật khẩu local không khớp. Adapter gọi endpoint NKS đã cấu hình bằng multipart form-data và chỉ chấp nhận response có access_token; frontend chỉ nhận JWT nội bộ.
       security: []
       requestBody:
         required: true
@@ -63,6 +64,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/DependencyUnavailable'
 
   /auth/me:
     get:
@@ -1288,20 +1291,26 @@ components:
       required: [username, password]
       additionalProperties: false
       properties:
-        username: { type: string, minLength: 3, maxLength: 64 }
-        password: { type: string, minLength: 8, maxLength: 128 }
+        username: { type: string, minLength: 3, maxLength: 254, description: Username nội bộ hoặc email tài khoản NKS }
+        password: { type: string, minLength: 1, maxLength: 128 }
     LoginResponse:
       type: object
       required: [data]
       properties:
         data:
           type: object
-          required: [access_token, token_type, expires_in, user]
+          required: [access_token, token_type, expires_in, user, account_profile]
           properties:
             access_token: { type: string }
             token_type: { type: string, enum: [Bearer] }
             expires_in: { type: integer, description: Số giây }
             user: { $ref: '#/components/schemas/User' }
+            account_profile:
+              type: object
+              required: [display_name, avatar_url]
+              properties:
+                display_name: { type: string }
+                avatar_url: { type: string, format: uri, nullable: true }
 
     User:
       type: object

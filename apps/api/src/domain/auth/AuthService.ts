@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "../../common/errors/httpErrors";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { Role, UserStatus } from "@document-rag/contracts";
-import type { AuditRepository, DepartmentRepository, UserListFilter, UserRecord, UserRepository } from "./types";
+import type { AdminAuthProvider, AuditRepository, DepartmentRepository, UserListFilter, UserRecord, UserRepository } from "./types";
 
 export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number }
 export interface CreateUserInput { username: string; password: string; display_name: string; email?: string; role: Role; department_id?: string }
@@ -12,14 +12,36 @@ export interface UpdateUserInput { display_name?: string; email?: string | null;
 
 export class AuthService {
   private readonly dummyHash: string;
-  constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig) {
+  constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig, private readonly adminAuthProvider?: AdminAuthProvider) {
     this.dummyHash = bcrypt.hashSync("timing-only-password", config.bcryptRounds);
   }
 
-  async login(username: string, password: string, requestId: string): Promise<{ token: string; expiresIn: number; user: UserRecord }> {
+  async login(username: string, password: string, requestId: string): Promise<{ token: string; expiresIn: number; user: UserRecord; externalProfile?: { displayName?: string; avatarUrl?: string } }> {
     const normalized = username.trim().toLowerCase();
-    const user = await this.users.findByUsername(normalized);
-    const passwordMatches = await bcrypt.compare(password, user?.password_hash ?? this.dummyHash);
+    const resolvedLocalUsername = this.adminAuthProvider?.resolveLocalUsername(normalized);
+    const localUsername = resolvedLocalUsername ?? normalized;
+    const user = await this.users.findByLogin(localUsername);
+    let passwordMatches: boolean;
+    let externalProfile: { displayName?: string; avatarUrl?: string } | undefined;
+    if (this.adminAuthProvider) {
+      if (!user || user.status !== "ACTIVE") {
+        await bcrypt.compare(password, this.dummyHash);
+        passwordMatches = false;
+      }
+      else if (this.adminAuthProvider.requiresExternalAuth(normalized)) {
+        const authenticated = await this.adminAuthProvider.authenticate(normalized, password);
+        passwordMatches = authenticated !== null;
+        externalProfile = authenticated ?? undefined;
+      }
+      else {
+        passwordMatches = await bcrypt.compare(password, user.password_hash);
+        if (!passwordMatches) {
+          const authenticated = await this.adminAuthProvider.authenticate(normalized, password);
+          passwordMatches = authenticated !== null;
+          externalProfile = authenticated ?? undefined;
+        }
+      }
+    } else passwordMatches = await bcrypt.compare(password, user?.password_hash ?? this.dummyHash);
     if (!user || !passwordMatches || user.status !== "ACTIVE") {
       await this.audits.write({ action: "LOGIN_FAILED", resource_type: "USER", resource_id: user?.id, request_id: requestId, outcome: "FAILURE", metadata: { username: normalized }, created_at: new Date() });
       throw new UnauthenticatedError("Invalid username or password");
@@ -29,7 +51,7 @@ export class AuthService {
     const current = updated ?? { ...user, last_login_at: now, updated_at: now };
     const token = jwt.sign({ role: current.role, token_version: current.token_version, ...(current.department_id ? { department_id: current.department_id } : {}) }, this.config.jwtSecret, { subject: current.id, expiresIn: this.config.jwtTtl as jwt.SignOptions["expiresIn"], jwtid: randomUUID() });
     await this.audits.write({ actor_user_id: current.id, action: "LOGIN_SUCCESS", resource_type: "USER", resource_id: current.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
-    return { token, expiresIn: this.config.jwtTtlSeconds, user: current };
+    return { token, expiresIn: this.config.jwtTtlSeconds, user: current, externalProfile };
   }
 
   async authenticate(token: string): Promise<UserRecord> {

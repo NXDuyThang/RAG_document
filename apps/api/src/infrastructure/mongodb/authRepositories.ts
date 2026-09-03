@@ -27,6 +27,11 @@ export class MongoUserRepository implements UserRepository {
       { key: { department_id: 1, status: 1 }, name: "users_department_status" },
     ]);
   }
+  async findByLogin(identifier: string): Promise<UserRecord | null> {
+    const exactEmail = { $regex: `^${escapeRegex(identifier)}$`, $options: "i" };
+    const d = await this.users.findOne({ $or: [{ username: identifier }, { email: exactEmail }] });
+    return d ? fromDocument(d) : null;
+  }
   async findByUsername(username: string): Promise<UserRecord | null> { const d = await this.users.findOne({ username }); return d ? fromDocument(d) : null; }
   async findById(id: string): Promise<UserRecord | null> { const _id = objectId(id); if (!_id) return null; const d = await this.users.findOne({ _id }); return d ? fromDocument(d) : null; }
   async list(filter: UserListFilter): Promise<{ users: UserRecord[]; total: number }> {

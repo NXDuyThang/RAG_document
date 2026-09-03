@@ -11,6 +11,7 @@
     "test": "jest --runInBand tests/unit",
     "test:integration": "jest --runInBand tests/integration",
     "seed:demo-users": "npm run build && node dist/scripts/seedDemoUsers.js",
+    "sync:nks-admins": "npm run build && node dist/scripts/syncNksAdmins.js",
     "inspect:pipeline": "npm run build && node dist/scripts/inspectProcessingPipeline.js"
   },
   "dependencies": {

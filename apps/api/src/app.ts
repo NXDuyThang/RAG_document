@@ -1,12 +1,12 @@
 import cors from "cors";
 import express, { Express } from "express";
 import type { HealthResponse } from "@document-rag/contracts";
-import { env, parseDurationSeconds } from "./config/env";
+import { env, parseDurationSeconds, parseNksAdminIdentifiers } from "./config/env";
 import { requestLogger } from "./common/middleware/requestLogger";
 import { errorHandler } from "./common/middleware/errorHandler";
 import { AppError, NotFoundError } from "./common/errors/AppError";
 import { AuthService } from "./domain/auth/AuthService";
-import type { AuditRepository, DepartmentRepository, UserRepository } from "./domain/auth/types";
+import type { AdminAuthProvider, AuditRepository, DepartmentRepository, UserRepository } from "./domain/auth/types";
 import { createAuthRouter } from "./interfaces/http/authRoutes";
 import { getDatabase } from "./infrastructure/mongodb/connection";
 import { MongoAuditRepository, MongoDepartmentRepository, MongoUserRepository } from "./infrastructure/mongodb/authRepositories";
@@ -40,8 +40,9 @@ import type { SearchRepository } from "./domain/search/types";
 import { SearchService } from "./domain/search/SearchService";
 import { MongoSearchRepository } from "./infrastructure/mongodb/searchRepository";
 import { createSearchRouter } from "./interfaces/http/searchRoutes";
+import { NksAdminAuthProvider } from "./infrastructure/nks/NksAdminAuthProvider";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; adminAuthProvider?: AdminAuthProvider; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -60,7 +61,7 @@ export function createApp(dependencies: AppDependencies): Express {
     jwtTtl: dependencies.jwtTtl ?? env.JWT_ACCESS_TTL,
     jwtTtlSeconds: dependencies.jwtTtlSeconds ?? parseDurationSeconds(env.JWT_ACCESS_TTL),
     bcryptRounds: dependencies.bcryptRounds ?? env.BCRYPT_ROUNDS,
-  });
+  }, dependencies.adminAuthProvider);
   app.get("/api/v1/health", (_req, res) => { const body: HealthResponse = { status: "ok", timestamp: new Date().toISOString() }; res.json(body); });
   app.use("/api/v1", createAuthRouter(service, dependencies.loginLimit ?? env.LOGIN_RATE_LIMIT_PER_15_MINUTES));
   app.use("/api/v1", createMasterDataRouter(service, new MasterDataService(dependencies.masterData)));
@@ -80,6 +81,9 @@ const documents = new MongoDocumentRepository(db);
 const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
 const searchRepository = new MongoSearchRepository(db, env.MONGODB_VECTOR_INDEX);
+const adminAuthProvider = env.ADMIN_AUTH_DRIVER === "nks"
+  ? new NksAdminAuthProvider({ loginUrl: env.NKS_ACCOUNT_LOGIN_URL, timeoutMs: env.NKS_ACCOUNT_API_TIMEOUT_MS, primaryIdentifier: env.NKS_ADMIN_IDENTIFIER, allowedIdentifiers: parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS), localAdminUsername: env.NKS_LOCAL_ADMIN_USERNAME })
+  : undefined;
 const storageProvider = env.STORAGE_DRIVER === "google_drive"
   ? new GoogleDriveStorageProvider({
       clientId: env.GOOGLE_DRIVE_CLIENT_ID,
@@ -110,5 +114,6 @@ export const defaultRepositories = {
   relations,
   searchRepository,
   embeddingProvider,
+  adminAuthProvider,
 };
 export default createApp(defaultRepositories);

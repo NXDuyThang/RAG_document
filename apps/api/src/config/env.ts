@@ -70,6 +70,12 @@ const environmentSchema = {
   JWT_ACCESS_SECRET: jwtSecret(),
   JWT_ACCESS_TTL: str(),
   BCRYPT_ROUNDS: positiveInteger(),
+  ADMIN_AUTH_DRIVER: str({ choices: ["local", "nks"], default: "local" }),
+  NKS_ACCOUNT_LOGIN_URL: url({ default: "https://account.nks.vn/api/nks/user/login" }),
+  NKS_ACCOUNT_API_TIMEOUT_MS: positiveInteger({ default: 10000 }),
+  NKS_ADMIN_IDENTIFIER: str({ default: "" }),
+  NKS_ADMIN_IDENTIFIERS: str({ default: "" }),
+  NKS_LOCAL_ADMIN_USERNAME: str({ default: "admin" }),
 
   STORAGE_DRIVER: str({ choices: ["local", "google_drive"] }),
   STORAGE_LOCAL_ROOT: str({ default: "./var/private-files" }),
@@ -149,6 +155,13 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
     }
   }
 
+  if (validated.ADMIN_AUTH_DRIVER === "nks") {
+    if (!validated.NKS_ADMIN_IDENTIFIER.trim()) throw new Error("Invalid environment variables: NKS_ADMIN_IDENTIFIER");
+    const identifiers = parseNksAdminIdentifiers(validated.NKS_ADMIN_IDENTIFIER, validated.NKS_ADMIN_IDENTIFIERS);
+    if (identifiers.some((identifier) => !/^[^\s,]{3,254}$/.test(identifier))) throw new Error("Invalid environment variables: NKS_ADMIN_IDENTIFIERS");
+    if (!/^[a-z0-9._-]{3,64}$/i.test(validated.NKS_LOCAL_ADMIN_USERNAME)) throw new Error("Invalid environment variables: NKS_LOCAL_ADMIN_USERNAME");
+  }
+
   const mongoDbDnsServers = validated.MONGODB_DNS_SERVERS.split(",")
     .map((server) => server.trim())
     .filter(Boolean);
@@ -162,6 +175,10 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   }
 
   return validated;
+}
+
+export function parseNksAdminIdentifiers(primary: string, additional: string): string[] {
+  return [...new Set([primary, ...additional.split(",")].map((value) => value.trim().toLowerCase()).filter(Boolean))];
 }
 
 export const env = validateEnv(process.env);

@@ -60,6 +60,7 @@ F00 chỉ validate cấu hình MongoDB/Ollama khi API khởi động, chưa kế
 - F01 không có public registration. Tài khoản Admin đầu tiên phải được nạp bởi dữ liệu quản trị/seed được kiểm soát; bộ seed Demo chính thức thuộc F09 và mật khẩu không được đặt trong source.
 - Production phải đi qua HTTPS. API tin một reverse proxy (`trust proxy = 1`) và từ chối endpoint nhận password nếu request không được đánh dấu secure.
 - Web giữ access token trong `sessionStorage` và gửi Bearer token; trang `/admin/users` là UI quản trị tối thiểu, còn quyền thật luôn được kiểm tra ở API.
+- Mặc định `ADMIN_AUTH_DRIVER=local` giữ đăng nhập bcrypt hiện tại. Để bật NKS trên Render, đặt `ADMIN_AUTH_DRIVER=nks`, `NKS_ACCOUNT_LOGIN_URL=https://account.nks.vn/api/nks/user/login`, `NKS_ACCOUNT_API_TIMEOUT_MS=10000`, `NKS_ADMIN_IDENTIFIER=<Admin NKS chính>`, `NKS_ADMIN_IDENTIFIERS=<danh sách Admin NKS phân tách bằng dấu phẩy>` và `NKS_LOCAL_ADMIN_USERNAME=admin`. Chạy `npm run sync:nks-admins` sau khi đổi danh sách để tạo/nâng quyền các record `ACTIVE/ADMIN`; lệnh idempotent và không lưu mật khẩu NKS. Không đặt password hoặc access token NKS trong environment.
 
 #### Nạp hai tài khoản đăng nhập demo
 

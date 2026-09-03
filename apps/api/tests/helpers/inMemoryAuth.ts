@@ -4,6 +4,7 @@ import { ConflictError } from "../../src/common/errors/httpErrors";
 export class InMemoryUsers implements UserRepository {
   constructor(public readonly records: UserRecord[]) {}
   async ensureIndexes(): Promise<void> {}
+  async findByLogin(identifier: string): Promise<UserRecord | null> { return this.records.find((user) => user.username === identifier || user.email?.toLowerCase() === identifier) ?? null; }
   async findByUsername(username: string): Promise<UserRecord | null> { return this.records.find((user) => user.username === username) ?? null; }
   async findById(id: string): Promise<UserRecord | null> { return this.records.find((user) => user.id === id) ?? null; }
   async list(filter: UserListFilter): Promise<{ users: UserRecord[]; total: number }> {

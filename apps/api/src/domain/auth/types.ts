@@ -26,12 +26,19 @@ export interface UserListFilter {
 
 export interface UserRepository {
   ensureIndexes(): Promise<void>;
+  findByLogin(identifier: string): Promise<UserRecord | null>;
   findByUsername(username: string): Promise<UserRecord | null>;
   findById(id: string): Promise<UserRecord | null>;
   list(filter: UserListFilter): Promise<{ users: UserRecord[]; total: number }>;
   create(user: Omit<UserRecord, "id">): Promise<UserRecord>;
   update(id: string, values: Partial<UserRecord>): Promise<UserRecord | null>;
   countActiveAdmins(): Promise<number>;
+}
+
+export interface AdminAuthProvider {
+  resolveLocalUsername(identifier: string): string;
+  requiresExternalAuth(identifier: string): boolean;
+  authenticate(username: string, password: string): Promise<{ displayName?: string; avatarUrl?: string } | null>;
 }
 
 export interface DepartmentRepository {

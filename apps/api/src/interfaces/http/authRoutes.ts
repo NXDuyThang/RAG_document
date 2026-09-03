@@ -16,7 +16,7 @@ export function createAuthRouter(service: AuthService, loginLimit: number): Rout
     try {
       const input = req.validated as { username: string; password: string };
       const result = await service.login(input.username, input.password, getRequestId(req));
-      const response: LoginResponse = { data: { access_token: result.token, token_type: "Bearer", expires_in: result.expiresIn, user: toUserDto(result.user) } };
+      const response: LoginResponse = { data: { access_token: result.token, token_type: "Bearer", expires_in: result.expiresIn, user: toUserDto(result.user), account_profile: { display_name: result.externalProfile?.displayName ?? result.user.display_name, avatar_url: result.externalProfile?.avatarUrl ?? null } } };
       res.json(response);
     } catch (error) { next(error); }
   });

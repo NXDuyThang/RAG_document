@@ -4,9 +4,18 @@
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F06 — bố cục form tìm kiếm.
+- Feature hiện tại: F01 — xác thực Admin qua API NKS.
 
 ## Đã hoàn thành
+
+### F01 — Driver xác thực Admin NKS — 2026-09-03
+
+- `ADMIN_AUTH_DRIVER=local` giữ đăng nhập MongoDB/bcrypt cũ; `nks` ánh xạ Admin allowlist và xác thực ngoài qua endpoint cấu hình bằng multipart form-data. Tài khoản `ACTIVE` khác dùng bcrypt trước và thử NKS bằng username/email nếu mật khẩu local không khớp; response NKS phải có `access_token` mới được chấp nhận. Kiểm tra trực tiếp ngày 2026-09-03 xác nhận `/api/nks/user/login` trả đăng nhập hợp lệ, còn `/api/user/login` trong DOCX trả 404.
+- Backend không trả hoặc log credential/upstream response; thành công vẫn phát JWT nội bộ để giữ nguyên middleware phân quyền và thu hồi token.
+- Form và API login nhận cả username/email cùng mật khẩu NKS ngắn hơn 8 ký tự; việc tạo/cập nhật mật khẩu nội bộ vẫn giữ tối thiểu 8 ký tự.
+- Tên hiển thị và avatar trên header lấy từ profile response NKS, lưu theo phiên trình duyệt; thiếu field hoặc ảnh lỗi thì fallback về tên/chữ cái từ tài khoản nội bộ.
+- Hỗ trợ allowlist nhiều Admin qua `NKS_ADMIN_IDENTIFIERS` và lệnh idempotent `npm run sync:nks-admins`; ngày 2026-09-03 đã đồng bộ 13 identifier từ tài liệu NKS thành `ACTIVE/ADMIN` trên Atlas (lần đầu tạo 13, lần hai giữ nguyên 13).
+- Validation: `npm run lint`, `npm run typecheck`, `npm run test` (170 test), `npm run test:integration` (72 test) và `npm run build` đều PASS. Kiểm tra trực tiếp endpoint NKS mẫu trả 200/có token; API cục bộ đăng nhập `user_tchc` trả 200 và tài khoản NKS mẫu trả 200/role `ADMIN`.
 
 ### F06 — Thanh tìm kiếm trên header — 2026-09-03
 

@@ -2,7 +2,8 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { createApp } from "../../src/app";
-import type { UserRecord } from "../../src/domain/auth/types";
+import { DependencyUnavailableError } from "../../src/common/errors/httpErrors";
+import type { AdminAuthProvider, UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 
@@ -11,15 +12,15 @@ const departmentId = "64b000000000000000000001";
 const adminId = "64a000000000000000000001";
 const userId = "64a000000000000000000002";
 
-async function fixture(loginLimit = 20) {
+async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider) {
   const now = new Date("2026-08-17T00:00:00.000Z");
   const records: UserRecord[] = [
     { id: adminId, username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
-    { id: userId, username: "regular", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "Regular User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
+    { id: userId, username: "regular", email: "regular@example.com", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "Regular User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
     { id: "64a000000000000000000003", username: "locked", password_hash: await bcrypt.hash("LockedPass123!", 4), display_name: "Locked", role: "USER", department_id: departmentId, status: "LOCKED", token_version: 1, created_at: now, updated_at: now },
   ];
   const users = new InMemoryUsers(records); const audits = new InMemoryAudits();
-  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
+  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
   return { app, users, audits };
 }
 
@@ -36,10 +37,51 @@ describe("F01 authentication and user management", () => {
     const { app, audits } = await fixture(); const response = await login(app, "  ADMIN  ");
     expect(response.status).toBe(200); expect(response.body.data.token_type).toBe("Bearer"); expect(response.body.data.expires_in).toBe(900);
     expect(response.body.data.user).toEqual(expect.objectContaining({ id: adminId, username: "admin", role: "ADMIN", email: null, department_id: null }));
+    expect(response.body.data.account_profile).toEqual({ display_name: "Admin", avatar_url: null });
     expect(response.body.data.user).not.toHaveProperty("password_hash"); expect(response.body.data.user).not.toHaveProperty("token_version");
     const decoded = jwt.verify(response.body.data.access_token, secret) as jwt.JwtPayload;
     expect(decoded).toEqual(expect.objectContaining({ sub: adminId, role: "ADMIN", token_version: 0, jti: expect.any(String), iat: expect.any(Number), exp: expect.any(Number) }));
     expect(JSON.stringify(audits.entries)).not.toContain("AdminPass123!"); expect(JSON.stringify(audits.entries)).not.toContain(response.body.data.access_token);
+  });
+
+  it("uses NKS credentials for the mapped admin while other local accounts keep using bcrypt", async () => {
+    const authenticate = jest.fn(async (identifier: string, password: string) => {
+      if (identifier === "admin@example.com" && password === "123456") return { displayName: "Admin from NKS", avatarUrl: "https://account.nks.vn/avatar/admin.png" };
+      if (identifier === "regular@example.com" && password === "ExternalPass123!") return { displayName: "Regular from NKS" };
+      return null;
+    });
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier === "admin@example.com" ? "admin" : identifier, requiresExternalAuth: (identifier) => identifier === "admin@example.com", authenticate };
+    const { app } = await fixture(20, provider);
+    const response = await login(app, "  ADMIN@EXAMPLE.COM  ", "123456");
+    expect(response.status).toBe(200);
+    expect(response.body.data.user.role).toBe("ADMIN");
+    expect(jwt.verify(response.body.data.access_token, secret)).toEqual(expect.objectContaining({ sub: adminId, role: "ADMIN" }));
+    expect(response.body.data.account_profile).toEqual({ display_name: "Admin from NKS", avatar_url: "https://account.nks.vn/avatar/admin.png" });
+    expect(authenticate).toHaveBeenCalledWith("admin@example.com", "123456");
+
+    const userResponse = await login(app, "regular", "UserPass123!");
+    expect(userResponse.status).toBe(200);
+    expect(userResponse.body.data.user).toEqual(expect.objectContaining({ username: "regular", role: "USER" }));
+    expect(userResponse.body.data.account_profile).toEqual({ display_name: "Regular User", avatar_url: null });
+    expect((await login(app, "regular@example.com", "ExternalPass123!")).status).toBe(200);
+    expect((await login(app, "regular", "wrong-password")).status).toBe(401);
+    expect(authenticate).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not fall back to the mapped admin's local password when NKS rejects the credential", async () => {
+    const authenticate = jest.fn().mockResolvedValue(null);
+    const { app } = await fixture(20, { resolveLocalUsername: (identifier) => identifier === "admin@example.com" ? "admin" : identifier, requiresExternalAuth: (identifier) => identifier === "admin@example.com", authenticate });
+    expect((await login(app, "admin@example.com", "AdminPass123!")).status).toBe(401);
+    expect(authenticate).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects invalid NKS credentials and reports an unavailable NKS dependency", async () => {
+    const invalid = await fixture(20, { resolveLocalUsername: () => "admin", requiresExternalAuth: () => true, authenticate: jest.fn().mockResolvedValue(null) });
+    expect((await login(invalid.app, "admin", "WrongPass123!")).status).toBe(401);
+
+    const unavailable = await fixture(20, { resolveLocalUsername: () => "admin", requiresExternalAuth: () => true, authenticate: jest.fn().mockRejectedValue(new DependencyUnavailableError()) });
+    const response = await login(unavailable.app, "admin", "NksPassword123!");
+    expect(response.status).toBe(503);
   });
 
   it.each([["admin", "WrongPass123!"], ["missing", "WrongPass123!"]])("uses the same generic error for invalid credentials", async (username, password) => {

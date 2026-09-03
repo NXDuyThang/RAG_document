@@ -154,6 +154,10 @@ export interface LoginResponse {
     token_type: "Bearer";
     expires_in: number;
     user: UserDto;
+    account_profile: {
+      display_name: string;
+      avatar_url: string | null;
+    };
   };
 }
 

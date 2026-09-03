@@ -1,5 +1,7 @@
 "use client";
 import { FormEvent, useState } from "react";
+import type { LoginResponse } from "@document-rag/contracts";
+import { ACCOUNT_PROFILE_STORAGE_KEY } from "../components/AccountIdentity";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -16,12 +18,16 @@ export default function LoginPage() {
         headers: { "content-type": "application/json" }, 
         body: JSON.stringify({ username: data.get("username"), password: data.get("password") }) 
       });
-      if (!response.ok) throw new Error();
-      const body = await response.json() as { data: { access_token: string; user: { role: string } } };
+      if (!response.ok) {
+        if (response.status === 503) throw new Error("Dịch vụ xác thực NKS đang tạm thời không khả dụng.");
+        throw new Error("Tên đăng nhập hoặc mật khẩu không đúng.");
+      }
+      const body = await response.json() as LoginResponse;
       sessionStorage.setItem("access_token", body.data.access_token);
+      sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
       window.location.href = body.data.user.role === "ADMIN" ? "/admin/users" : "/documents";
-    } catch { 
-      setError("Tên đăng nhập hoặc mật khẩu không đúng."); 
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Tên đăng nhập hoặc mật khẩu không đúng.");
     } finally { 
       setBusy(false); 
     }
@@ -144,13 +150,13 @@ export default function LoginPage() {
             {error && <div className="error-message" role="alert">{error}</div>}
             
             <div className="input-group">
-              <label>Tên đăng nhập</label>
-              <input name="username" minLength={3} maxLength={64} required autoComplete="username" placeholder="Nhập tên đăng nhập..." />
+              <label>Tên đăng nhập hoặc email</label>
+              <input name="username" minLength={3} maxLength={254} required autoComplete="username" placeholder="Nhập tên đăng nhập hoặc email..." />
             </div>
             
             <div className="input-group">
               <label>Mật khẩu</label>
-              <input name="password" type="password" minLength={8} maxLength={128} required autoComplete="current-password" placeholder="••••••••" />
+              <input name="password" type="password" minLength={1} maxLength={128} required autoComplete="current-password" placeholder="••••••••" />
             </div>
             
             <button className="login-btn" disabled={busy}>

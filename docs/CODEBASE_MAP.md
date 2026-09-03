@@ -71,6 +71,7 @@ apps/
           StorageService.ts        # Boundary duy nhất cho domain document/processing
           LocalStorageProvider.ts  # Local private storage adapter
           GoogleDriveStorageProvider.ts # Google Drive adapter dùng OAuth refresh token
+        nks/NksAdminAuthProvider.ts # Adapter xác thực credential Admin qua API account.nks.vn
         ollama/EmbeddingProvider.ts
         ollama/OcrProvider.ts       # OCR ảnh qua Ollama vision, timeout/retry hữu hạn
         ollama/LlmProvider.ts
@@ -79,6 +80,7 @@ apps/
       scripts/
         demoUsersConfig.ts        # Validate password seed từ environment
         seedDemoUsers.ts          # Nạp idempotent admin và nhân viên TCHC
+        syncNksAdmins.ts          # Đồng bộ idempotent allowlist NKS thành ACTIVE/ADMIN
         inspectProcessingPipeline.ts # Dev CLI xem raw -> physical -> logical -> semantic -> chunk
     tests/
       unit/relationService.test.ts # Logic vòng lặp quan hệ F05
@@ -125,6 +127,7 @@ apps/
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
     src/app/search/page.tsx            # UI dùng chung keyword/semantic/hybrid; điều khiển search trên header
     src/components/HeaderSearch.tsx    # Thanh tìm kiếm header, điều hướng theo vai trò
+    src/components/AccountIdentity.tsx # Tên/avatar tài khoản lấy từ profile đăng nhập theo session
     src/components/HighlightedText.tsx # Tô nổi bật literal query an toàn trong excerpt F06
     src/components/SearchDocumentNavigation.tsx # Context Search tạm, highlight và cuộn tới provenance trong viewer
     src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin
