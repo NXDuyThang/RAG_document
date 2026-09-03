@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
-import { AuthenticatedDocumentImage, StructuredDocumentTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml } from "../../../components/StructuredDocumentPresentation";
+import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
 import StructuredDocumentSheetView from "../../../components/StructuredDocumentSheetView";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
@@ -102,9 +102,10 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   }
 
   function renderStructuredContent() {
+    const forceLeftAlign = usesLeftAlignedDocumentPresentation(doc?.file_type);
     if (!structuredDoc || !structuredDoc.pages) {
       const text = rawText || "Không có văn bản thô cho tài liệu này.";
-      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px" }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), searchNavigation.activeItem?.highlight ?? "") }} />;
+      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px", textAlign: forceLeftAlign ? "left" : undefined }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), searchNavigation.activeItem?.highlight ?? "") }} />;
     }
 
     function injectLinks(inputText: string) {
@@ -212,9 +213,9 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
-           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), searchNavigation.activeItem?.highlight ?? "")} />);
+           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} forceLeftAlign={forceLeftAlign} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), searchNavigation.activeItem?.highlight ?? "")} />);
         } else if (el.type === "image" && el.media_ref) {
-           renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} /></div>);
+           renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} forceLeftAlign={forceLeftAlign} /></div>);
         } else {
            const text = String(el.text || "").trim();
            if (!text) return;
@@ -224,7 +225,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} {...sourceProps} style={{ ...structuredBlockStyle(el.type, text), ...savedStyle }} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
@@ -234,7 +235,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     return <StructuredDocumentSheetView
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
-      containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, fontFamily: "'Times New Roman', Times, serif" }}
+      containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, fontFamily: "'Times New Roman', Times, serif", textAlign: forceLeftAlign ? "left" : undefined }}
       renderPages={renderPages}
     />;
   }

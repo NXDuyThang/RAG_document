@@ -95,6 +95,7 @@ apps/
       unit/documentService.test.ts   # Nghiệp vụ lifecycle, ACL và cleanup F03
       unit/localStorageProvider.test.ts # Storage provider contract và traversal
       unit/googleDriveStorageProvider.test.ts # Drive file ID, upload/read/delete và StorageService delegation
+      unit/documentPresentation.test.ts # Quy tắc ép trái PDF/DOC/DOCX, giữ alignment XLS/XLSX
       unit/processingPrimitives.test.ts # PDF/DOCX, chuẩn hóa, chunk/provenance
       unit/structureNormalizer.test.ts # Wrapped paragraph/list, boundary, heading, page và provenance xuyên tầng
       unit/pdfLayout.test.ts       # Hai cột/cùng baseline, region boundary, reading order và alignment
@@ -127,6 +128,7 @@ apps/
     src/components/SearchDocumentNavigation.tsx # Context Search tạm, highlight và cuộn tới provenance trong viewer
     src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin
     src/components/StructuredDocumentPresentation.tsx # Typography block; phân loại layout/key-value/data table và font guard dùng chung cho viewer User/Admin
+    src/components/documentPresentation.ts # Chọn chính sách bám trái theo file type, dùng chung và test độc lập
     src/app/styles.css              # Giao diện login/admin responsive
 packages/
   contracts/

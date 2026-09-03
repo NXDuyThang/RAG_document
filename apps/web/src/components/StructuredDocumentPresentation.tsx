@@ -3,7 +3,9 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import type { StructuredElementDto, StructuredElementStyleDto } from "@document-rag/contracts";
 import { normalizedPresentationRows } from "./structuredTablePresentation";
+import { forceLeftAlignedStyle } from "./documentPresentation";
 export { normalizedPresentationRows } from "./structuredTablePresentation";
+export { forceLeftAlignedStyle, usesLeftAlignedDocumentPresentation } from "./documentPresentation";
 
 interface TableProps {
   element: {
@@ -21,6 +23,7 @@ interface TableProps {
     __sourceElementIds: string[];
   };
   htmlForText: (text: string) => string;
+  forceLeftAlign?: boolean;
 }
 
 export type StructuredTableRole = "layout-header" | "layout-footer" | "key-value" | "data";
@@ -99,7 +102,7 @@ export function structuredTextHtml(element: Pick<StructuredElementDto, "text" | 
   }).join("");
 }
 
-export function AuthenticatedDocumentImage({ apiBase, documentId, element, token }: { apiBase: string; documentId: string; element: StructuredElementDto; token: string }) {
+export function AuthenticatedDocumentImage({ apiBase, documentId, element, token, forceLeftAlign = false }: { apiBase: string; documentId: string; element: StructuredElementDto; token: string; forceLeftAlign?: boolean }) {
   const [source, setSource] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -118,15 +121,15 @@ export function AuthenticatedDocumentImage({ apiBase, documentId, element, token
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [apiBase, documentId, element.media_ref, token]);
 
-  return <figure style={{ margin: "16px auto", maxWidth: "100%", textAlign: "center" }}>
+  return <figure style={{ margin: forceLeftAlign ? "16px 0" : "16px auto", maxWidth: "100%", textAlign: forceLeftAlign ? "left" : "center" }}>
     {source ? <>
       {/* Authenticated blob URLs cannot use the Next image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={source} alt={element.caption || "Ảnh trong tài liệu"} style={{ display: "block", maxWidth: "100%", height: "auto", margin: "0 auto" }} />
+      <img src={source} alt={element.caption || "Ảnh trong tài liệu"} style={{ display: "block", maxWidth: "100%", height: "auto", margin: forceLeftAlign ? 0 : "0 auto" }} />
     </>
       : <div role={failed ? "alert" : "status"} style={{ padding: "24px", color: "#64748b", background: "#f8fafc" }}>{failed ? "Không thể tải ảnh trong tài liệu." : "Đang tải ảnh…"}</div>}
     {(element.caption || element.text) && <figcaption style={{ marginTop: "8px", color: "#475569", whiteSpace: "pre-wrap", textAlign: "left" }}>
-      {element.caption && <strong style={{ display: "block", textAlign: "center", marginBottom: element.text ? "6px" : 0 }}>{element.caption}</strong>}
+      {element.caption && <strong style={{ display: "block", textAlign: forceLeftAlign ? "left" : "center", marginBottom: element.text ? "6px" : 0 }}>{element.caption}</strong>}
       {element.text && <span>{element.text}</span>}
     </figcaption>}
   </figure>;
@@ -141,18 +144,18 @@ function officialLineStyle(line: string): CSSProperties {
   return {};
 }
 
-function OfficialCell({ value, htmlForText }: { value: string; htmlForText: (text: string) => string }) {
+function OfficialCell({ value, htmlForText, forceLeftAlign = false }: { value: string; htmlForText: (text: string) => string; forceLeftAlign?: boolean }) {
   return <>
     {value.split("\n").map((sourceLine, index) => {
       const line = sourceLine.trim();
       if (!line) return null;
-      if (divider.test(line)) return <div key={index} aria-hidden="true" style={officialLineStyle(line)} />;
-      return <div key={index} style={officialLineStyle(line)} dangerouslySetInnerHTML={{ __html: htmlForText(line) }} />;
+      if (divider.test(line)) return <div key={index} aria-hidden="true" style={forceLeftAlign ? { ...officialLineStyle(line), marginLeft: 0, marginRight: 0 } : officialLineStyle(line)} />;
+      return <div key={index} style={forceLeftAlignedStyle(officialLineStyle(line), forceLeftAlign)} dangerouslySetInnerHTML={{ __html: htmlForText(line) }} />;
     })}
   </>;
 }
 
-export function StructuredDocumentTable({ element, htmlForText }: TableProps) {
+export function StructuredDocumentTable({ element, htmlForText, forceLeftAlign = false }: TableProps) {
   const presentationRows = normalizedPresentationRows(element);
   const role = classifyStructuredTable(presentationRows.map((row) => row.cells.map((cell) => cell.text)));
   const isOfficialHeader = role === "layout-header";
@@ -182,10 +185,11 @@ export function StructuredDocumentTable({ element, htmlForText }: TableProps) {
               top: headerCell ? 0 : undefined,
               zIndex: headerCell ? 1 : undefined,
               ...sourceElementStyle(cell.style),
+              ...(forceLeftAlign ? { textAlign: "left" } : {}),
             };
             return <td key={`${cell.column}-${columnIndex}`} rowSpan={cell.rowspan} colSpan={cell.colspan} style={style}>
               {isOfficialHeader
-                ? <OfficialCell value={cell.text} htmlForText={htmlForText} />
+                ? <OfficialCell value={cell.text} htmlForText={htmlForText} forceLeftAlign={forceLeftAlign} />
                 : <span dangerouslySetInnerHTML={{ __html: htmlForText(cell.text) }} />}
             </td>;
           })}

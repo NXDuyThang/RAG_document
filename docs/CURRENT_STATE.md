@@ -4,9 +4,15 @@
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F03 — storage abstraction hỗ trợ local và Google Drive.
+- Feature hiện tại: F03/F04 — viewer PDF/DOC/DOCX bám trái.
 
 ## Đã hoàn thành
+
+### F03/F04 — Viewer PDF/DOC/DOCX bám trái — 2026-09-03
+
+- Viewer văn bản có liên kết của User/Admin ép text, table cell, caption và ảnh/trang scan của PDF, DOC, DOCX sang trái; không sửa canonical/source alignment trong MongoDB.
+- XLS/XLSX tiếp tục giữ cách trình bày và alignment nguồn hiện có.
+- Validation toàn repository: lint, typecheck, 158 unit tests, 69 integration tests và production build đều PASS.
 
 ### F03 — Local/Google Drive storage abstraction — 2026-09-03
 
