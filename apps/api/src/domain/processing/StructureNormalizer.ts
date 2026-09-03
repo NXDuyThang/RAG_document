@@ -59,7 +59,13 @@ function unionBbox(previous: StructuredElement, next: StructuredElement): Struct
 function mergeContinuation(previous: StructuredElement, next: StructuredElement): StructuredElement {
   const left = textOf(previous);
   const right = textOf(next);
-  const joiner = /[-‐‑]$/u.test(left) ? "" : " ";
+  // A hyphen attached to the preceding word denotes a word split across
+  // physical lines ("quốc-" + "gia"). A spaced dash is punctuation between
+  // clauses and must retain a following space ("vế một -" + "vế hai").
+  // A leading list marker is unaffected because it is part of `left`, not its
+  // line-ending join boundary.
+  const joinsSplitWord = /[\p{L}\p{N}][-‐‑]$/u.test(left) && !/\s[-‐‑]$/u.test(left);
+  const joiner = joinsSplitWord ? "" : " ";
   const leftRuns = previous.runs?.map((run) => ({ ...run })) ?? [];
   const rightRuns = next.runs?.map((run) => ({ ...run })) ?? [];
   const mergedRuns = leftRuns.length && rightRuns.length ? [...leftRuns, ...rightRuns] : undefined;
@@ -81,7 +87,7 @@ export class StructureNormalizer {
   normalize(document: StructuredDocument): StructuredDocument {
     return {
       ...document,
-      parserVersion: `${document.parserVersion}+structure-2`,
+      parserVersion: `${document.parserVersion}+structure-3`,
       pages: document.pages.map((page) => {
         const logical: StructuredElement[] = [];
         for (const physical of [...page.elements].sort((left, right) => left.order - right.order)) {

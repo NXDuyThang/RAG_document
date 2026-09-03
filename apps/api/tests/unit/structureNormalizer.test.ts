@@ -28,6 +28,24 @@ test("joins a wrapped physical paragraph into one logical paragraph", () => {
   });
 });
 
+test("keeps spacing around a dash that connects two clauses across physical lines", () => {
+  const elements = normalize([
+    { id: "line-1", type: "paragraph", order: 1, text: "Nội dung vế thứ nhất -" },
+    { id: "line-2", type: "paragraph", order: 2, text: "nội dung vế thứ hai." },
+  ]);
+  expect(elements).toHaveLength(1);
+  expect(elements[0]?.text).toBe("Nội dung vế thứ nhất - nội dung vế thứ hai.");
+});
+
+test("still joins a word split by a line-ending hyphen", () => {
+  const elements = normalize([
+    { id: "line-1", type: "paragraph", order: 1, text: "Phạm vi toàn quốc-" },
+    { id: "line-2", type: "paragraph", order: 2, text: "gia được áp dụng." },
+  ]);
+  expect(elements).toHaveLength(1);
+  expect(elements[0]?.text).toBe("Phạm vi toàn quốc-gia được áp dụng.");
+});
+
 test("joins a wrapped list continuation without changing its logical type", () => {
   const elements = normalize([
     { id: "list-1", type: "list", order: 1, text: "- Nội dung danh sách còn tiếp", list_marker: "-", bbox: [108, 716, 526, 728], style: { fontSize: 12, bold: false } },
