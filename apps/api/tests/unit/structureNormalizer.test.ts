@@ -37,6 +37,24 @@ test("keeps spacing around a dash that connects two clauses across physical line
   expect(elements[0]?.text).toBe("Nội dung vế thứ nhất - nội dung vế thứ hai.");
 });
 
+test("joins an uppercase clause after a spaced dash when PDF layout is continuous", () => {
+  const elements = normalize([
+    { id: "line-1", type: "paragraph", order: 1, text: "Đà giang độc bắc lưu –", bbox: [72, 700, 500, 712], style: { fontSize: 12, bold: false } },
+    { id: "line-2", type: "paragraph", order: 2, text: "Chỉ có Sông Đà chảy về hướng Bắc).", bbox: [72, 686, 350, 698], style: { fontSize: 12, bold: false } },
+  ]);
+  expect(elements).toHaveLength(1);
+  expect(elements[0]?.text).toBe("Đà giang độc bắc lưu – Chỉ có Sông Đà chảy về hướng Bắc).");
+});
+
+test.each([
+  { marker: "=>", source: "=>Qua đây", expected: "=> Qua đây" },
+  { marker: "➔", source: "➔Vẻ đẹp", expected: "➔ Vẻ đẹp" },
+  { marker: "\uF0E2", source: "\uF0E2 Từ những đặc điểm", expected: "➔ Từ những đặc điểm" },
+])("normalizes a PDF arrow marker $marker without merging it into its text", ({ source, expected }) => {
+  const elements = normalize([{ id: "arrow", type: "list", order: 1, text: source, list_marker: source[0] }]);
+  expect(elements[0]?.text).toBe(expected);
+});
+
 test("still joins a word split by a line-ending hyphen", () => {
   const elements = normalize([
     { id: "line-1", type: "paragraph", order: 1, text: "Phạm vi toàn quốc-" },

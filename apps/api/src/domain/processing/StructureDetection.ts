@@ -3,7 +3,19 @@ export interface HeadingMatch { level: number; number?: string; title?: string }
 const compact = (value: string) => value.normalize("NFC").replace(/\s+/gu, " ").trim();
 
 export function listMarker(value: string): string | undefined {
-  return /^\s*((?:[-–—•▪◦*])|(?:\d+|[a-zA-ZđĐ])[.)])\s+/u.exec(value)?.[1];
+  const conventional = /^\s*((?:[-–—•▪◦+*])|(?:\d+|[a-zA-ZđĐ])[.)])\s+/u.exec(value)?.[1];
+  if (conventional) return conventional;
+  // PDF symbol fonts commonly expose an arrow as U+F0E2. Arrow conclusions
+  // also occur without a space in the source (for example, "=>Qua đây").
+  return /^\s*(->|=>|➔|→|\uF0E2)\s*(?=[\p{L}\p{N}“"'([])/u.exec(value)?.[1];
+}
+
+export function normalizeLeadingListMarker(value: string): string {
+  const text = compact(value);
+  const marker = listMarker(text);
+  if (!marker || !/^(?:->|=>|➔|→|\uF0E2)$/u.test(marker)) return text;
+  const canonicalMarker = marker === "\uF0E2" ? "➔" : marker;
+  return `${canonicalMarker} ${text.slice(text.indexOf(marker) + marker.length).trimStart()}`;
 }
 
 export function headingMatch(value: string, explicitLevel?: number): HeadingMatch | undefined {
@@ -18,7 +30,7 @@ export function headingMatch(value: string, explicitLevel?: number): HeadingMatc
   if (roman) return { level: explicitLevel ?? 1, number: roman[1], title: roman[2]?.trim() };
   const numeric = /^(\d+(?:\.\d+)*)(?:[.)]|[-–—])?\s+(.+)$/u.exec(text);
   if (numeric) return { level: explicitLevel ?? numeric[1]!.split(".").length, number: numeric[1], title: numeric[2]?.trim() };
-  const letter = /^([a-zA-ZđĐ])[.)]\s+(.+)$/u.exec(text);
+  const letter = /^([a-zA-ZđĐ])(?:[.)]|[-–—])\s+(.+)$/u.exec(text);
   if (letter) return { level: explicitLevel ?? 3, number: letter[1], title: letter[2]?.trim() };
   if (explicitLevel || (text.length <= 120 && text === text.toUpperCase() && /\p{L}/u.test(text))) {
     return { level: explicitLevel ?? 1, title: text };

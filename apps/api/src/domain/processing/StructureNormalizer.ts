@@ -1,11 +1,11 @@
 import type { StructuredDocument, StructuredElement } from "./types";
-import { headingMatch, listMarker } from "./StructureDetection";
+import { headingMatch, listMarker, normalizeLeadingListMarker } from "./StructureDetection";
 
 const terminalSentence = /[.!?…](?:\)|\]|\}|["'”’])*$/u;
 const startsLowercase = /^\s*(?:\[|\(|["'“‘])*\p{Ll}/u;
 
 function textOf(element: StructuredElement): string {
-  return (element.text ?? "").normalize("NFC").replace(/\s+/gu, " ").trim();
+  return normalizeLeadingListMarker((element.text ?? "").normalize("NFC").replace(/\s+/gu, " ").trim());
 }
 
 function physicalIds(element: StructuredElement): string[] {
@@ -40,7 +40,8 @@ function isContinuation(previous: StructuredElement, next: StructuredElement): b
   if (previous.bbox && next.bbox) {
     const fontSize = Math.max(previous.style?.fontSize ?? 0, next.style?.fontSize ?? 0, previous.bbox[3] - previous.bbox[1], next.bbox[3] - next.bbox[1], 1);
     const previousFilledColumn = previous.bbox[2] >= next.bbox[2] - fontSize * 1.5;
-    return compatibleLayout(previous, next) && (startsLowercase.test(nextText) || (previous.type === "list" && previousFilledColumn));
+    const clauseDashContinuation = /\s[-‐‑–—]$/u.test(previousText);
+    return compatibleLayout(previous, next) && (startsLowercase.test(nextText) || clauseDashContinuation || (previous.type === "list" && previousFilledColumn));
   }
   return startsLowercase.test(nextText);
 }
@@ -87,7 +88,7 @@ export class StructureNormalizer {
   normalize(document: StructuredDocument): StructuredDocument {
     return {
       ...document,
-      parserVersion: `${document.parserVersion}+structure-3`,
+      parserVersion: `${document.parserVersion}+structure-4`,
       pages: document.pages.map((page) => {
         const logical: StructuredElement[] = [];
         for (const physical of [...page.elements].sort((left, right) => left.order - right.order)) {
