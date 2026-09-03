@@ -136,13 +136,18 @@ export default function AdminDocumentsPage() {
         } else {
           try {
             const err = JSON.parse(xhr.responseText);
-            reject(new Error(err.error?.message || "Upload failed"));
+            reject(new Error(err.error?.message || `Lỗi tải lên (Status ${xhr.status})`));
           } catch {
-            reject(new Error("Upload failed"));
+            let errorMsg = `Upload failed (Status ${xhr.status})`;
+            if (xhr.status === 413) errorMsg = "File vượt quá giới hạn dung lượng của máy chủ (Vercel giới hạn 4.5MB, Express giới hạn 25MB).";
+            else if (xhr.status === 504) errorMsg = "Thời gian tải lên vượt quá giới hạn của máy chủ (Gateway Timeout).";
+            else if (xhr.status === 404) errorMsg = "Không tìm thấy API. Hãy kiểm tra lại biến môi trường NEXT_PUBLIC_API_BASE_URL trên Vercel.";
+            else if (xhr.status === 0) errorMsg = "Bị chặn bởi trình duyệt (CORS hoặc Mixed Content). Vui lòng cấu hình HTTPS cho API hoặc thêm URL vào WEB_ORIGIN.";
+            reject(new Error(errorMsg));
           }
         }
       };
-      xhr.onerror = () => reject(new Error("Network error"));
+      xhr.onerror = () => reject(new Error("Lỗi mạng: Không thể kết nối tới API (có thể do CORS hoặc Mixed Content)."));
       xhr.send(form);
     });
   }

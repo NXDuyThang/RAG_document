@@ -49,7 +49,10 @@ export function createApp(dependencies: AppDependencies): Express {
   app.disable("x-powered-by");
   if (env.NODE_ENV === "production") app.set("trust proxy", 1);
   app.use(requestLogger);
-  app.use(cors({ origin: (origin, callback) => callback(null, origin === undefined || origin === env.WEB_ORIGIN) }));
+  app.use(cors({ origin: (origin, callback) => {
+    const isAllowed = origin === undefined || origin === env.WEB_ORIGIN || (origin && origin.endsWith(".vercel.app"));
+    callback(null, isAllowed);
+  } }));
   app.use(express.json({ limit: "1mb" }));
   app.use((req, _res, next) => {
     const acceptsPassword = (req.method === "POST" && req.path === "/api/v1/auth/login") || (req.method === "POST" && req.path === "/api/v1/users") || (req.method === "PATCH" && /^\/api\/v1\/users\/[^/]+$/.test(req.path) && typeof req.body === "object" && req.body !== null && "password" in req.body);
