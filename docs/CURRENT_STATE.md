@@ -4,9 +4,15 @@
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F03/F04 — viewer PDF/DOC/DOCX bám trái.
+- Feature hiện tại: F06 — bố cục form tìm kiếm.
 
 ## Đã hoàn thành
+
+### F06 — Thanh tìm kiếm trên header — 2026-09-03
+
+- Thanh tìm kiếm của User/Admin nằm trên header, cùng hàng với định danh tài khoản; mục Tìm kiếm không còn nằm ngang cấp với các chức năng trong menu dọc.
+- Tìm từ trang bất kỳ điều hướng đến trang Search đúng vai trò và tự chạy truy vấn; tại trang Search, nút mở bộ lọc và nút tìm kiếm vẫn nằm cùng thanh header.
+- Validation: `npm run lint`, `npm run typecheck`, `npm run test` (158 test), `npm run test:integration` (69 test) và `npm run build` đều PASS.
 
 ### F03/F04 — Viewer PDF/DOC/DOCX bám trái — 2026-09-03
 

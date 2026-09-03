@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import type { FileType, SearchMode, SearchResponse, SearchResultDto, StructuredDocumentDto, StructuredElementDto } from "@document-rag/contracts";
 import AdminLayout from "../../components/AdminLayout";
@@ -96,6 +96,7 @@ export default function SearchPage() {
   const [loadingMatch, setLoadingMatch] = useState<string | null>(null);
   const [documentPanel, setDocumentPanel] = useState<{ title: string; src: string } | null>(null);
   const [displayPage, setDisplayPage] = useState(1);
+  const initializedFromHeader = useRef(false);
   const groupedResults = useMemo(() => {
     const groups = new Map<string, { document: SearchResultDto; matches: SearchResultDto[] }>();
     for (const result of results) {
@@ -177,8 +178,8 @@ export default function SearchPage() {
     setExpandedMatches((current) => new Set(current).add(key));
   }
 
-  async function runSearch() {
-    const normalized = query.trim();
+  async function runSearch(queryOverride?: string) {
+    const normalized = (queryOverride ?? query).trim();
     if (!normalized) return;
     setBusy(true);
     setError("");
@@ -207,20 +208,35 @@ export default function SearchPage() {
     } finally { setBusy(false); }
   }
 
+  useEffect(() => {
+    if (initializedFromHeader.current) return;
+    initializedFromHeader.current = true;
+    const initialQuery = new URLSearchParams(window.location.search).get("query")?.trim();
+    if (!initialQuery) return;
+    setQuery(initialQuery);
+    void runSearch(initialQuery);
+    // The header query is consumed once when this page is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void runSearch();
   }
 
   return (
-    <Layout title="Tìm kiếm nội dung tài liệu" activePath={activePath}>
-      <form onSubmit={submit} style={{ display: "grid", gridTemplateColumns: "minmax(280px, 1fr) auto auto", gap: "12px", alignItems: "end", marginBottom: "28px", padding: "20px", border: "1px solid #334155", borderRadius: "12px", background: "#1e293b" }}>
-        <label style={{ margin: 0, color: "#cbd5e1" }}>Nội dung cần tìm
-          <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={1000} required placeholder="Nhập từ khóa hoặc câu hỏi…" style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }} />
-        </label>
-        <button type="button" className="btn-secondary" aria-expanded={advancedOpen} aria-controls="advanced-search-options" onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? "Ẩn bớt" : "Thêm"}</button>
-        <button className="btn-action" disabled={busy || !query.trim()}>{busy ? "Đang tìm…" : "Tìm kiếm"}</button>
-        {advancedOpen && <div id="advanced-search-options" style={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 220px))", gap: "12px", paddingTop: "12px", borderTop: "1px solid #334155" }}>
+    <Layout
+      title="Tìm kiếm nội dung tài liệu"
+      activePath={activePath}
+      headerContent={(
+        <form onSubmit={submit} style={{ display: "flex", alignItems: "center", gap: "10px", width: "min(760px, 100%)" }}>
+          <input aria-label="Nội dung cần tìm" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={1000} required placeholder="Nhập từ khóa hoặc câu hỏi…" style={{ flex: 1, minWidth: 0, width: "auto", margin: 0, padding: "10px 12px", background: "#0f172a", border: "1px solid #475569", borderRadius: "6px", color: "white" }} />
+          <button type="button" className="btn-secondary" style={{ flexShrink: 0, width: "auto", marginTop: 0 }} aria-expanded={advancedOpen} aria-controls="advanced-search-options" onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? "Ẩn bớt" : "Thêm"}</button>
+          <button className="btn-action" style={{ flexShrink: 0, width: "auto", marginTop: 0 }} disabled={busy || !query.trim()}>{busy ? "Đang tìm…" : "Tìm kiếm"}</button>
+        </form>
+      )}
+    >
+      {advancedOpen && <div id="advanced-search-options" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 220px))", gap: "12px", marginBottom: "28px", padding: "16px 20px", border: "1px solid #334155", borderRadius: "12px", background: "#1e293b" }}>
           <label style={{ margin: 0, color: "#cbd5e1" }}>Chế độ
             <select value={mode} onChange={(event) => setMode(event.target.value as SearchMode)} style={{ marginTop: "7px", background: "#0f172a", borderColor: "#475569", color: "white" }}>
               <option value="HYBRID">Kết hợp</option><option value="KEYWORD">Từ khóa</option><option value="SEMANTIC">Ngữ nghĩa</option>
@@ -232,7 +248,6 @@ export default function SearchPage() {
             </select>
           </label>
         </div>}
-      </form>
 
       {error && <p role="alert" style={{ padding: "12px", color: "#f87171", background: "rgba(239,68,68,.1)", border: "1px solid #991b1b", borderRadius: "8px" }}>{error}</p>}
       {!busy && meta?.total === 0 && <p style={{ color: "#94a3b8" }}>Không tìm thấy nội dung phù hợp trong các tài liệu bạn được phép truy cập.</p>}

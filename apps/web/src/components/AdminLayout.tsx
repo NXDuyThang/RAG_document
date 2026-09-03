@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import HeaderSearch from "./HeaderSearch";
 
 interface AdminLayoutProps {
   title: string;
@@ -9,15 +10,15 @@ interface AdminLayoutProps {
   children: React.ReactNode;
   activePath?: string;
   hideTitle?: boolean;
+  headerContent?: React.ReactNode;
 }
 
-export default function AdminLayout({ title, count, sidebarAction, children, activePath, hideTitle }: AdminLayoutProps) {
+export default function AdminLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent }: AdminLayoutProps) {
   const navItems = [
     { href: "/admin/users", label: "Tài khoản", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg> },
     { href: "/admin/departments", label: "Phòng ban", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg> },
     { href: "/admin/categories", label: "Danh mục", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg> },
     { href: "/admin/documents", label: "Tài liệu (Files)", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg> },
-    { href: "/admin/search", label: "Tìm kiếm", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.35-4.35"></path></svg> },
   ];
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -102,7 +103,10 @@ export default function AdminLayout({ title, count, sidebarAction, children, act
           align-items: center;
           border-bottom: 1px solid #334155;
           background: #1e293b;
+          gap: 24px;
         }
+        .dark-theme .header-search { flex: 1; min-width: 0; }
+        .dark-theme .header-account { flex-shrink: 0; }
         .dark-theme .content { padding: 32px; flex: 1; overflow-y: auto; }
         .dark-theme h2 { margin: 0 0 24px 0; font-size: 1.5rem; color: white; }
         
@@ -284,8 +288,9 @@ export default function AdminLayout({ title, count, sidebarAction, children, act
         </aside>
 
         <main>
-          <header style={{ justifyContent: "flex-end" }}>
-            <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
+          <header>
+            <div className="header-search">{headerContent ?? <HeaderSearch targetPath="/admin/search" />}</div>
+            <div className="header-account" style={{ display: "flex", gap: "16px", alignItems: "center" }}>
                <div style={{ color: "white", display: "flex", alignItems: "center", gap: "8px", fontWeight: "500" }}>
                  <div style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#475569", display: "flex", justifyContent: "center", alignItems: "center", fontSize: "14px" }}>A</div>
                  Quản trị viên

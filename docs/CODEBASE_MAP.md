@@ -123,7 +123,8 @@ apps/
     src/app/admin/search/page.tsx      # Entry point Search trong Admin, dùng chung UI F06
     src/app/documents/page.tsx         # UI User list/download tài liệu trong quyền
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
-    src/app/search/page.tsx            # UI dùng chung keyword/semantic/hybrid, chọn layout theo route
+    src/app/search/page.tsx            # UI dùng chung keyword/semantic/hybrid; điều khiển search trên header
+    src/components/HeaderSearch.tsx    # Thanh tìm kiếm header, điều hướng theo vai trò
     src/components/HighlightedText.tsx # Tô nổi bật literal query an toàn trong excerpt F06
     src/components/SearchDocumentNavigation.tsx # Context Search tạm, highlight và cuộn tới provenance trong viewer
     src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin
