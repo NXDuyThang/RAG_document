@@ -89,7 +89,7 @@ export class ProcessingService {
       this.metrics.recordSuccess(Date.now() - startedAt);
       this.log({ event: "document_processing_completed", document_id: documentId, processing_attempt: claim.attempt, chunk_count: drafts.length, duration_ms: Date.now() - startedAt });
     } catch (error) {
-      const safe = error instanceof ProcessingError ? { code: error.code, message: error.message } : { code: "PROCESSING_FAILED", message: "Document processing failed" };
+      const safe = error instanceof ProcessingError ? { code: error.code, message: error.message } : { code: "PROCESSING_FAILED", message: error instanceof Error ? error.message : "Document processing failed" };
       await this.repository.fail(claim, safe);
       this.metrics.recordFailure(Date.now() - startedAt);
       this.log({ event: "document_processing_failed", document_id: documentId, processing_attempt: claim.attempt, error_code: safe.code, duration_ms: Date.now() - startedAt });
