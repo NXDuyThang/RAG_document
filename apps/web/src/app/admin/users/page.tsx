@@ -91,7 +91,6 @@ export default function UsersPage() {
             <tr>
               <th>ID</th>
               <th>Tên hiển thị</th>
-              <th>Tên đăng nhập</th>
               <th>Phòng ban</th>
               <th>Vai trò</th>
               <th>Trạng thái</th>
@@ -105,7 +104,6 @@ export default function UsersPage() {
                   {user.id.substring(0, 8)}...
                 </td>
                 <td style={{ fontWeight: 500, color: "white" }}>{user.display_name}</td>
-                <td style={{ color: "#cbd5e1" }}>@{user.username}</td>
                 <td style={{ color: "#cbd5e1", fontSize: "0.9rem" }}>
                   {user.department_id 
                     ? (departments.find(d => d.id === user.department_id)?.name || "-") 
@@ -130,7 +128,7 @@ export default function UsersPage() {
             ))}
             {users.length === 0 && (
               <tr>
-                <td colSpan={7} style={{ textAlign: "center", padding: "32px", color: "#94a3b8" }}>
+                <td colSpan={6} style={{ textAlign: "center", padding: "32px", color: "#94a3b8" }}>
                   Chưa có tài khoản nào.
                 </td>
               </tr>
