@@ -1,21 +1,35 @@
 # Current State
 
-- Cập nhật: 2026-09-02.
+- Cập nhật: 2026-09-03.
 - Giai đoạn: Implementation.
-- Branch: `feature/F05-relations`.
+- Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F04/F06 — structure reconstruction, semantic chunking và Search UX.
+- Feature hiện tại: F03 — storage abstraction hỗ trợ local và Google Drive.
 
 ## Đã hoàn thành
 
+### F03 — Local/Google Drive storage abstraction — 2026-09-03
+
+- Upload, download, media extraction, cleanup và processing dùng chung `StorageService`; domain không phụ thuộc filesystem hoặc Google SDK.
+- `STORAGE_DRIVER=local` giữ hành vi cũ. `STORAGE_DRIVER=google_drive` xác thực OAuth refresh token của tài khoản vận hành độc lập và lưu Drive file ID trong `documents.storage_key`, không lưu local path/public URL.
+- Google Drive adapter tạo tên lưu ngẫu nhiên, đặt file trong đúng folder cấu hình, hỗ trợ Shared Drive flags, kiểm tra opaque file ID và coi delete 404 là idempotent.
+- Validation toàn repository: lint, typecheck, 151 unit tests, 69 integration tests và production build đều PASS.
+
+### F04 — OCR cơ bản và ảnh trong tài liệu — 2026-09-02
+
+- Khi bật `OCR_ENABLED`, PDF page dưới ngưỡng text được render JPEG và chép lại nguyên văn qua model ảnh Ollama; có giới hạn số trang, timeout và retry hữu hạn. Ảnh nhúng DOCX được giữ thành element `image` gần block nguồn và OCR text đi qua semantic/chunk như nội dung có provenance.
+- Viewer User/Admin tải ảnh bằng Bearer token qua endpoint media. Backend kiểm tra ACL tài liệu trước, chỉ giải mã opaque DOCX reference trong `word/media` hoặc số trang PDF hợp lệ; ảnh vẫn nằm trong tệp gốc, không nhúng base64 vào MongoDB.
+- OCR nâng cao, handwriting, deskew và nhận dạng bảng từ ảnh vẫn ngoài phạm vi.
+- Parser mới là PDF `4.2.0-ocr-media` và DOCX `2.3.0-ocr-media`; validation toàn repository: lint/typecheck/build PASS, 143 unit tests và 69 integration tests PASS.
+
 ### F04/F06 — Structure-first PDF pipeline và Search workspace — 2026-09-02
 
-- PDF layout reconstruction tách các segment cùng baseline theo khoảng trống, nhận diện column/region và spanning boundary trước khi gán reading order; các baseline có từ ba vùng lặp lại được giữ thành table row thay vì bị đọc theo cột. Parser `4.1.1-layout-physical` dùng đúng legacy `getViewport(scale)` của pdf.js để page width/height luôn hữu hạn và nhận diện alignment theo cả page center lẫn column lane. Canonical giữ union `bbox` cùng `source_bboxes`, `source_line_ids`, `region_id`, `column_index` và alignment để không mất hình học nguồn.
+- PDF layout reconstruction tách các segment cùng baseline theo khoảng trống, nhận diện column/region và spanning boundary trước khi gán reading order; các baseline có từ ba vùng lặp lại được giữ thành table row thay vì bị đọc theo cột. Parser `4.2.0-ocr-media` giữ logic layout `4.1.1`, dùng đúng legacy `getViewport(scale)` của pdf.js để page width/height luôn hữu hạn và nhận diện alignment theo cả page center lẫn column lane. Canonical giữ union `bbox` cùng `source_bboxes`, `source_line_ids`, `region_id`, `column_index` và alignment để không mất hình học nguồn.
 - DOCX parser `2.1.0-structured-lines` bảo toàn paragraph/explicit break trong table cell. Document `6a97984da2a8246ce9ccb17b` đã re-extract từ tệp gốc, trở lại `READY` ở attempt 2 và header hai cột giữ đúng các dòng thay vì flatten ngang.
 - Viewer văn bản có liên kết User/Admin dùng chung presentation component: giữ nguyên mỗi canonical block và line break thay vì tự nối paragraph bằng heuristic; bỏ qua source font-size PDF bất thường dưới 7pt/trên 36pt; phân loại bảng theo hình dạng thành layout header/footer, key-value hoặc data. Khi bảng có `headers/normalized_rows`, viewer dựng từ canonical cells thay vì `rows` raw/debug, hỗ trợ group row/rowspan/colspan, sticky header và page provenance; nhờ vậy repair cột và repeated-header removal được phản ánh đúng trên UI. Bảng key-value không viền, label in đậm; data table có header và zebra rows; header hành chính 38/62 vẫn responsive. Style bold/italic/underline/alignment có trong canonical được bảo toàn và block căn giữa/phải không còn thừa first-line indent.
 - Với XLS/XLSX nhiều sheet, viewer văn bản có liên kết của User/Admin hiển thị tab theo `sheet_name`, chỉ render và merge bảng trong sheet đang chọn; khi mở kết quả tìm kiếm, viewer tự chọn sheet chứa `element_id` nguồn nên không dồn hoặc ghép nhầm dữ liệu giữa các sheet.
 - XLS/XLSX parser `2.0.1-used-range` bỏ các hàng/cột chỉ kéo dài `!ref` do định dạng nhưng không có giá trị hoặc formula, vẫn mở rộng tới biên merged cell có nội dung và không nhân bản master text sang các ô bị merge phủ. Viewer đồng thời cắt trailing empty columns và dựng lại colspan từ rich cells để dữ liệu canonical cũ như document `6a97ad25ad2c949847c51806` không còn 17 cột J–Z rỗng.
-- Canonical source formatting hỗ trợ `runs` cho inline bold/italic/underline và block style gồm line spacing, space before/after, left/right/first-line indent. DOCX parser `2.2.0-source-formatting` đọc trực tiếp OOXML paragraph/run properties; PDF giữ emphasis/alignment cùng khoảng cách và indent suy ra từ layout; XLS/XLSX truyền cell style khi SheetJS cung cấp. Viewer User/Admin áp dụng cùng guard giới hạn, còn DOC cũ giữ fallback an toàn.
+- Canonical source formatting hỗ trợ `runs` cho inline bold/italic/underline và block style gồm line spacing, space before/after, left/right/first-line indent. DOCX parser `2.3.0-ocr-media` giữ OOXML paragraph/run properties của `2.2.0` và bổ sung ảnh/OCR; PDF giữ emphasis/alignment cùng khoảng cách và indent suy ra từ layout; XLS/XLSX truyền cell style khi SheetJS cung cấp. Viewer User/Admin áp dụng cùng guard giới hạn, còn DOC cũ giữ fallback an toàn.
 - Document PDF `6a8c5a7d4375e9d783360280` (`dkmh.pdf`) đã được đối chiếu bằng render bản gốc và re-extract từ private storage; hiện `READY` ở attempt 5 với parser `4.1.1-layout-physical+structure-2`, page geometry `594.95996 × 841.91998`, title/subtitle căn giữa, bảng thông tin `3 × 4` và bảng môn học `11 × 7` tách biệt.
 - Document PDF `6a97a991300808d6827396fb` (`D22KTPM01.pdf`) đã được render/đối chiếu đủ hai trang và re-index; hiện `READY` ở attempt 3. Viewer projection có đúng 1 header, 1 group row, 55 data rows, không repeated header; row 11/55 lần lượt là `Trần Thanh Phương` và `Nguyễn Văn Cường`, row 55 giữ provenance page 2. Normalizer loại whitespace trước Unicode combining mark và nhánh re-index force-normalize từ raw rows để các rule migration mới áp dụng được cho canonical cũ.
 - PDF extractor phát physical line riêng cùng bbox/font thay vì coi parser block là logical paragraph. `StructureNormalizer` chạy ngay sau extraction, chỉ nối continuation khi source order/type, trạng thái kết câu, chữ mở đầu và layout tương thích; không nối qua heading/list marker/table/page hoặc list item đã kết thúc.
@@ -27,7 +41,7 @@
 - Validation gần nhất trước bổ sung hanging-indent: 106 unit tests và 67 integration tests PASS; kết quả gate cuối được ghi ở bàn giao.
 - Bổ sung hanging-indent normalization theo tỷ lệ font cho wrapped list, continuation viết hoa có full-column evidence, numeric-hyphen subheading và grouping parent/child heading để tránh orphan chunk.
 - Reprocess kiểm chứng document `6a965ad3cd58c02389d90cda`: `READY`, processing attempt 2, chunk count giảm 41 xuống 20; chunk đầu 175 từ giữ trọn title/author/section `I. TÁC GIẢ` và ba list item cùng provenance.
-- Validation cuối: lint, typecheck, 134 unit tests, 68 integration tests và production build toàn workspace PASS.
+- Validation của mốc structure/search trước OCR: lint, typecheck, 134 unit tests, 68 integration tests và production build toàn workspace PASS.
 
 ### F04 — Chuẩn hóa bảng hậu extraction
 

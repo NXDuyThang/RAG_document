@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { StructuredElementDto, StructuredElementStyleDto } from "@document-rag/contracts";
 import { normalizedPresentationRows } from "./structuredTablePresentation";
 export { normalizedPresentationRows } from "./structuredTablePresentation";
@@ -97,6 +97,39 @@ export function structuredTextHtml(element: Pick<StructuredElementDto, "text" | 
     const declarations = [run.bold !== undefined ? `font-weight:${run.bold ? "bold" : "normal"}` : "", run.italic !== undefined ? `font-style:${run.italic ? "italic" : "normal"}` : "", run.underline !== undefined ? `text-decoration:${run.underline ? "underline" : "none"}` : ""].filter(Boolean).join(";");
     return declarations ? `<span style="${declarations}">${htmlForText(run.text)}</span>` : htmlForText(run.text);
   }).join("");
+}
+
+export function AuthenticatedDocumentImage({ apiBase, documentId, element, token }: { apiBase: string; documentId: string; element: StructuredElementDto; token: string }) {
+  const [source, setSource] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!element.media_ref || !token) return;
+    let active = true;
+    let objectUrl: string | undefined;
+    setFailed(false);
+    setSource(undefined);
+    void fetch(`${apiBase}/documents/${documentId}/media/${encodeURIComponent(element.media_ref)}`, { headers: { authorization: `Bearer ${token}` } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Image unavailable");
+        objectUrl = URL.createObjectURL(await response.blob());
+        if (active) setSource(objectUrl); else URL.revokeObjectURL(objectUrl);
+      })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [apiBase, documentId, element.media_ref, token]);
+
+  return <figure style={{ margin: "16px auto", maxWidth: "100%", textAlign: "center" }}>
+    {source ? <>
+      {/* Authenticated blob URLs cannot use the Next image optimizer. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={source} alt={element.caption || "Ảnh trong tài liệu"} style={{ display: "block", maxWidth: "100%", height: "auto", margin: "0 auto" }} />
+    </>
+      : <div role={failed ? "alert" : "status"} style={{ padding: "24px", color: "#64748b", background: "#f8fafc" }}>{failed ? "Không thể tải ảnh trong tài liệu." : "Đang tải ảnh…"}</div>}
+    {(element.caption || element.text) && <figcaption style={{ marginTop: "8px", color: "#475569", whiteSpace: "pre-wrap", textAlign: "left" }}>
+      {element.caption && <strong style={{ display: "block", textAlign: "center", marginBottom: element.text ? "6px" : 0 }}>{element.caption}</strong>}
+      {element.text && <span>{element.text}</span>}
+    </figcaption>}
+  </figure>;
 }
 
 function officialLineStyle(line: string): CSSProperties {

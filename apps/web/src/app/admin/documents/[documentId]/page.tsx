@@ -2,7 +2,7 @@
 import { useEffect, useState, FormEvent, useMemo } from "react";
 import AdminLayout from "../../../../components/AdminLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../../components/SearchDocumentNavigation";
-import { StructuredDocumentTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml } from "../../../../components/StructuredDocumentPresentation";
+import { AuthenticatedDocumentImage, StructuredDocumentTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml } from "../../../../components/StructuredDocumentPresentation";
 import StructuredDocumentSheetView from "../../../../components/StructuredDocumentSheetView";
 import StructuredDocumentEditor, { StructuredDocument } from "../../../../components/StructuredDocumentEditor";
 
@@ -330,6 +330,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
            renderedElements.push(<StructuredDocumentTable key={el.id} element={el} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), searchNavigation.activeItem?.highlight ?? "")} />);
+        } else if (el.type === "image" && el.media_ref) {
+           renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} /></div>);
         } else {
            const text = String(el.text || "").trim();
            if (!text) return;

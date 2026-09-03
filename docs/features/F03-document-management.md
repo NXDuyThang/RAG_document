@@ -6,7 +6,7 @@ Cho phép Admin tải lên, cập nhật metadata, theo dõi trạng thái, tả
 
 ## 2. Phụ thuộc
 
-F01 và F02. Dùng `StorageProvider`, collection `documents` và API `/documents*`.
+F01 và F02. Nghiệp vụ chỉ dùng `StorageService`; adapter `StorageProvider` được chọn bằng cấu hình, collection `documents` và API `/documents*` không đổi.
 
 ## 3. Phạm vi API
 
@@ -51,6 +51,8 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 
 - Tệp nằm ngoài thư mục static của Web/API.
 - `storage_key` là giá trị sinh phía server, không dùng tên tệp người dùng làm path.
+- Với `local`, `storage_key` là opaque UUID; với `google_drive`, trường này là Google Drive file ID. Không lưu local path, credential hoặc URL chia sẻ trong metadata.
+- Upload, download, đọc tệp để process/media và cleanup đều phải đi qua `StorageService`; domain không được gọi trực tiếp SDK Drive hoặc filesystem provider.
 - Download tải document, áp quyền F02, rồi stream qua backend với `Content-Disposition` an toàn.
 - Không nhận path tùy ý từ request; chống traversal và header injection.
 - Nếu storage thiếu tệp, trả lỗi phụ thuộc chuẩn và audit, không lộ path vật lý.
@@ -86,6 +88,6 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 ## 9. Tiêu chí hoàn thành
 
 - API đúng OpenAPI và audit đủ `DOCUMENT_UPLOADED`, `DOCUMENT_UPDATED`, `DOCUMENT_DOWNLOADED`, `DOCUMENT_DELETED`, `DOCUMENT_RETRY_REQUESTED`, `DOCUMENT_STRUCTURED_CONTENT_UPDATED`.
-- Storage có test contract để sau Demo có thể thay local bằng object storage.
+- Storage có contract test cho local và Google Drive; đổi driver không làm thay API nghiệp vụ.
 - Việc trích xuất/chunk/embedding thuộc F04; F03 chỉ chuyển trạng thái và enqueue đúng nguồn `ORIGINAL` hoặc `CONTENT`.
 - UI Admin có form upload/trạng thái/retry; UI User chỉ thấy tài liệu được phép.

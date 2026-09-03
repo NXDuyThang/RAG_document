@@ -27,6 +27,12 @@ function validEnvironment(): NodeJS.ProcessEnv {
     OLLAMA_EMBEDDING_MODEL: "test-embedding-model",
     EMBEDDING_DIMENSIONS: "768",
     OLLAMA_TIMEOUT_MS: "30000",
+    OCR_ENABLED: "true",
+    OLLAMA_OCR_MODEL: "test-vision-model",
+    OCR_MAX_PAGES: "20",
+    OCR_MIN_TEXT_CHARACTERS: "40",
+    OCR_TIMEOUT_MS: "120000",
+    OCR_MAX_IMAGE_BYTES: "5242880",
     SEARCH_KEYWORD_CANDIDATES: "30",
     SEARCH_VECTOR_CANDIDATES: "30",
     SEARCH_RRF_K: "60",
@@ -47,6 +53,7 @@ describe("environment configuration", () => {
     expect(validated.API_PORT).toBe(4000);
     expect(validated.RAG_MIN_VECTOR_SCORE).toBe(0.55);
     expect(validated.STORAGE_DRIVER).toBe("local");
+    expect(validated.OCR_ENABLED).toBe(true);
   });
 
   it("rejects a missing required variable without exposing its value", () => {
@@ -83,5 +90,48 @@ describe("environment configuration", () => {
     expect(() => validateEnv(source)).toThrow(
       "Invalid environment variables: CHUNK_OVERLAP_WORDS",
     );
+  });
+
+  it("requires an OCR model when OCR is enabled", () => {
+    const source = validEnvironment();
+    source.OLLAMA_OCR_MODEL = "";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: OLLAMA_OCR_MODEL");
+  });
+
+  it("keeps local storage backward compatible without Google Drive credentials", () => {
+    const source = validEnvironment();
+    expect(validateEnv(source).STORAGE_DRIVER).toBe("local");
+  });
+
+  it("requires every OAuth credential for Google Drive storage", () => {
+    const source = validEnvironment();
+    source.STORAGE_DRIVER = "google_drive";
+    expect(() => validateEnv(source)).toThrow(
+      "Invalid environment variables: GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REFRESH_TOKEN, GOOGLE_DRIVE_FOLDER_ID",
+    );
+  });
+
+  it("accepts Google Drive storage with a complete OAuth configuration", () => {
+    const source = validEnvironment();
+    Object.assign(source, {
+      STORAGE_DRIVER: "google_drive",
+      GOOGLE_DRIVE_CLIENT_ID: "client-id",
+      GOOGLE_DRIVE_CLIENT_SECRET: "client-secret",
+      GOOGLE_DRIVE_REFRESH_TOKEN: "refresh-token",
+      GOOGLE_DRIVE_FOLDER_ID: "folder-id",
+    });
+    expect(validateEnv(source).STORAGE_DRIVER).toBe("google_drive");
+  });
+
+  it("rejects a Google Drive folder URL instead of an opaque folder ID", () => {
+    const source = validEnvironment();
+    Object.assign(source, {
+      STORAGE_DRIVER: "google_drive",
+      GOOGLE_DRIVE_CLIENT_ID: "client-id",
+      GOOGLE_DRIVE_CLIENT_SECRET: "client-secret",
+      GOOGLE_DRIVE_REFRESH_TOKEN: "refresh-token",
+      GOOGLE_DRIVE_FOLDER_ID: "https://drive.google.com/drive/folders/folder-id",
+    });
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: GOOGLE_DRIVE_FOLDER_ID");
   });
 });

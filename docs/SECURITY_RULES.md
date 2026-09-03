@@ -46,12 +46,14 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 ## 5. Tải tệp
 
 - Chỉ Admin upload trong Demo 1.
-- Cho phép PDF có lớp văn bản và DOCX.
+- Cho phép PDF có lớp văn bản hoặc trang scan và DOCX.
 - Kiểm tra phần mở rộng, MIME khai báo, chữ ký/magic bytes khi thư viện hỗ trợ, dung lượng và tên tệp.
 - Chuẩn hóa tên lưu nội bộ; không dùng trực tiếp tên do người dùng cung cấp làm đường dẫn.
 - Chặn path traversal, double extension và null byte.
 - Tệp lưu ngoài web root; không cấu hình static public.
 - Download qua API sau khi kiểm tra quyền; không trả `storage_key` nội bộ.
+- Google Drive OAuth client secret và refresh token chỉ nằm trong secret manager/environment; không lưu trong MongoDB, log hoặc trả qua API. File Drive không được tạo public/share-by-link bởi adapter.
+- Ảnh nhúng/trang render dùng opaque `media_ref`; endpoint media phải kiểm tra quyền tài liệu trước khi giải mã reference, giới hạn reference vào `word/media` hoặc số trang PDF và không nhận raw storage path.
 - Có checksum SHA-256 và xử lý conflict cho tệp trùng.
 
 ## 6. Validation API
@@ -69,11 +71,13 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Không cho LLM quyết định quyền, trạng thái, relation chính thức hoặc thao tác dữ liệu.
 - Kiểm tra timeout, kích thước phản hồi và định dạng trước khi lưu/trả.
 - Không dùng tài liệu doanh nghiệp để huấn luyện hoặc gửi tới dịch vụ ngoài phạm vi đã phê duyệt.
+- OCR chỉ gửi bytes của đúng trang/ảnh cần nhận dạng tới Ollama đã cấu hình, không gửi ACL, metadata quyền, storage key hoặc toàn bộ tệp nếu không cần thiết.
 
 ## 8. Secret và cấu hình
 
 - Secret chỉ qua environment/secret manager; `.env` không commit.
 - `.env.example` chỉ chứa tên biến và giá trị mẫu không nhạy cảm.
+- Tài khoản Google Drive vận hành độc lập với tài khoản/connector của công cụ phát triển; backend chỉ dùng OAuth credential được cấu hình trực tiếp cho deployment.
 - Không đưa secret vào URL, log, lỗi, browser bundle hoặc tài liệu.
 - CORS chỉ cho origin cấu hình; dùng HTTPS/TLS ngoài môi trường local.
 

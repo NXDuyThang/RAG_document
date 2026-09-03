@@ -31,6 +31,12 @@ const score = makeValidator<number>((input) => {
   return value;
 });
 
+const booleanFlag = makeValidator<boolean>((input) => {
+  if (input === "true" || input === "1") return true;
+  if (input === "false" || input === "0") return false;
+  throw new EnvError("Expected true or false");
+});
+
 const jwtSecret = makeValidator<string>((input) => {
   if (input.length < 32) throw new EnvError("Expected at least 32 characters");
   return input;
@@ -65,8 +71,12 @@ const environmentSchema = {
   JWT_ACCESS_TTL: str(),
   BCRYPT_ROUNDS: positiveInteger(),
 
-  STORAGE_DRIVER: str({ choices: ["local"] }),
-  STORAGE_LOCAL_ROOT: str(),
+  STORAGE_DRIVER: str({ choices: ["local", "google_drive"] }),
+  STORAGE_LOCAL_ROOT: str({ default: "./var/private-files" }),
+  GOOGLE_DRIVE_CLIENT_ID: str({ default: "" }),
+  GOOGLE_DRIVE_CLIENT_SECRET: str({ default: "" }),
+  GOOGLE_DRIVE_REFRESH_TOKEN: str({ default: "" }),
+  GOOGLE_DRIVE_FOLDER_ID: str({ default: "" }),
   MAX_UPLOAD_BYTES: positiveInteger(),
   ALLOWED_MIME_TYPES: str(),
 
@@ -79,6 +89,12 @@ const environmentSchema = {
   OLLAMA_EMBEDDING_MODEL: str(),
   EMBEDDING_DIMENSIONS: positiveInteger(),
   OLLAMA_TIMEOUT_MS: positiveInteger(),
+  OCR_ENABLED: booleanFlag({ default: false }),
+  OLLAMA_OCR_MODEL: str({ default: "" }),
+  OCR_MAX_PAGES: positiveInteger({ default: 20 }),
+  OCR_MIN_TEXT_CHARACTERS: nonNegativeInteger({ default: 40 }),
+  OCR_TIMEOUT_MS: positiveInteger({ default: 120000 }),
+  OCR_MAX_IMAGE_BYTES: positiveInteger({ default: 5242880 }),
 
   SEARCH_KEYWORD_CANDIDATES: positiveInteger(),
   SEARCH_VECTOR_CANDIDATES: positiveInteger(),
@@ -117,6 +133,22 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
     throw new Error("Invalid environment variables: CHUNK_OVERLAP_WORDS");
   }
 
+  if (validated.STORAGE_DRIVER === "google_drive") {
+    const googleDriveVariables = {
+      GOOGLE_DRIVE_CLIENT_ID: validated.GOOGLE_DRIVE_CLIENT_ID,
+      GOOGLE_DRIVE_CLIENT_SECRET: validated.GOOGLE_DRIVE_CLIENT_SECRET,
+      GOOGLE_DRIVE_REFRESH_TOKEN: validated.GOOGLE_DRIVE_REFRESH_TOKEN,
+      GOOGLE_DRIVE_FOLDER_ID: validated.GOOGLE_DRIVE_FOLDER_ID,
+    };
+    const missing = Object.entries(googleDriveVariables)
+      .filter(([, value]) => !value.trim())
+      .map(([name]) => name);
+    if (missing.length > 0) throw new Error(`Invalid environment variables: ${missing.join(", ")}`);
+    if (!/^[A-Za-z0-9_-]+$/.test(validated.GOOGLE_DRIVE_FOLDER_ID)) {
+      throw new Error("Invalid environment variables: GOOGLE_DRIVE_FOLDER_ID");
+    }
+  }
+
   const mongoDbDnsServers = validated.MONGODB_DNS_SERVERS.split(",")
     .map((server) => server.trim())
     .filter(Boolean);
@@ -125,6 +157,9 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   }
 
   parseDurationSeconds(validated.JWT_ACCESS_TTL);
+  if (validated.OCR_ENABLED && !validated.OLLAMA_OCR_MODEL.trim()) {
+    throw new Error("Invalid environment variables: OLLAMA_OCR_MODEL");
+  }
 
   return validated;
 }

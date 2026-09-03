@@ -32,6 +32,7 @@ apps/
         DocumentService.ts         # Upload, quyền đọc, metadata, delete, retry, download
       domain/processing/
         TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu, có cấu trúc bbox
+        DocumentMedia.ts           # Ảnh DOCX/PDF, opaque media ref và render trang scan
         SourceFormatting.ts        # Đọc OOXML paragraph spacing/indent và inline runs của DOCX
         PdfLayout.ts               # Physical line, region/cột, alignment và reading order PDF
         StructureNormalizer.ts     # Ghép physical PDF lines thành paragraph/list logical, giữ source IDs
@@ -67,8 +68,11 @@ apps/
           searchRepository.ts      # ACL-first IDs, text/literal search và Atlas Vector Search
         storage/
           StorageProvider.ts       # Contract private file storage
+          StorageService.ts        # Boundary duy nhất cho domain document/processing
           LocalStorageProvider.ts  # Local private storage adapter
+          GoogleDriveStorageProvider.ts # Google Drive adapter dùng OAuth refresh token
         ollama/EmbeddingProvider.ts
+        ollama/OcrProvider.ts       # OCR ảnh qua Ollama vision, timeout/retry hữu hạn
         ollama/LlmProvider.ts
         queue/ProcessingQueue.ts
         queue/InMemoryProcessingQueue.ts # Queue dedupe và worker handler trong process
@@ -90,6 +94,7 @@ apps/
       unit/masterDataService.test.ts
       unit/documentService.test.ts   # Nghiệp vụ lifecycle, ACL và cleanup F03
       unit/localStorageProvider.test.ts # Storage provider contract và traversal
+      unit/googleDriveStorageProvider.test.ts # Drive file ID, upload/read/delete và StorageService delegation
       unit/processingPrimitives.test.ts # PDF/DOCX, chuẩn hóa, chunk/provenance
       unit/structureNormalizer.test.ts # Wrapped paragraph/list, boundary, heading, page và provenance xuyên tầng
       unit/pdfLayout.test.ts       # Hai cột/cùng baseline, region boundary, reading order và alignment

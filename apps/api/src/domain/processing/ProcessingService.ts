@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import type { EmbeddingProvider } from "../../infrastructure/ollama/EmbeddingProvider";
-import type { StorageProvider } from "../../infrastructure/storage/StorageProvider";
+import type { StorageService } from "../../infrastructure/storage/StorageService";
 import { chunkBlocks } from "./Chunker";
 import type { ProcessingRepository, TextExtractor } from "./types";
 import { ProcessingMetrics } from "./ProcessingMetrics";
@@ -12,7 +12,7 @@ export class ProcessingService {
   private semanticConverter = new SemanticConverter();
   private structureNormalizer = new StructureNormalizer();
   private tableNormalizer = new TableNormalizer();
-  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageProvider, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
+  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
   async process(documentId: string): Promise<void> {
     const leaseId = crypto.randomUUID();
     const claim = await this.repository.claim(documentId, leaseId, new Date(Date.now() + this.config.leaseMs));

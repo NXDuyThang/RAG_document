@@ -2,11 +2,13 @@ import bcrypt from "bcrypt";
 import request from "supertest";
 import { ObjectId } from "mongodb";
 import fs from "fs/promises";
+import JSZip from "jszip";
 import { createApp } from "../../src/app";
 import type { DocumentListFilter, DocumentRecord, DocumentRepository } from "../../src/domain/documents/types";
 import type { UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
+import { encodeDocxMediaRef } from "../../src/domain/processing/DocumentMedia";
 
 class Documents implements DocumentRepository {
   records: DocumentRecord[] = [];
@@ -36,4 +38,22 @@ describe("F03 document lifecycle API", () => {
   it("hides non-ready documents, then permits download after READY", async () => { const { app, documents, storage, userToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Public", original_file_name: "public.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "x", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "PENDING", processing_attempts: 0, chunk_count: 0, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404); record.status = "READY"; const download = await request(app).get(`/api/v1/documents/${record.id}/download`).set("Authorization", `Bearer ${userToken}`); expect(download.status).toBe(200); expect(download.headers["content-disposition"]).toContain("public.pdf"); });
   it("applies an access change on the next request with the same token", async () => { const { app, documents, storage, adminToken, userToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Restricted", original_file_name: "restricted.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "z", category_id: categoryId, department_id: otherDepartmentId, access_level: "DEPARTMENT", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404); expect((await request(app).patch(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`).send({ access_level: "PUBLIC" })).status).toBe(200); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(200); });
   it("allows only one concurrent retry and keeps failed cleanup pending", async () => { const { app, documents, storage, adminToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Failed", original_file_name: "failed.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "y", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "FAILED", processing_attempts: 1, chunk_count: 0, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); const [first, second] = await Promise.all([request(app).post(`/api/v1/documents/${record.id}/process/retry`).set("Authorization", `Bearer ${adminToken}`), request(app).post(`/api/v1/documents/${record.id}/process/retry`).set("Authorization", `Bearer ${adminToken}`)]); expect([first.status, second.status].sort()).toEqual([202, 409]); record.status = "FAILED"; storage.failDelete = true; expect((await request(app).delete(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(204); expect(record.cleanup_pending).toBe(true); expect(record.cleanup_error?.code).toBe("CLEANUP_FAILED"); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(404); });
+  it("serves embedded media only after authentication and document authorization", async () => {
+    const { app, documents, storage, userToken } = await fixture();
+    const image = Buffer.from("89504e470d0a1a0a", "hex");
+    const archive = new JSZip(); archive.file("word/media/image1.png", image);
+    const now = new Date();
+    const publicDocument = await documents.create({ title: "Media", original_file_name: "media.docx", storage_key: await storage.save({ content: await archive.generateAsync({ type: "nodebuffer" }) }), file_type: "DOCX", mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file_size: 8, checksum_sha256: "m", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+    const mediaRef = encodeDocxMediaRef("word/media/image1.png");
+    expect((await request(app).get(`/api/v1/documents/${publicDocument.id}/media/${mediaRef}`)).status).toBe(401);
+    expect((await request(app).get(`/api/v1/documents/${publicDocument.id}/media/invalid`).set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    const visible = await request(app).get(`/api/v1/documents/${publicDocument.id}/media/${mediaRef}`).set("Authorization", `Bearer ${userToken}`);
+    expect(visible.status).toBe(200); expect(visible.headers["content-type"]).toContain("image/png"); expect(visible.body).toEqual(image);
+    const missingRef = encodeDocxMediaRef("word/media/missing.png");
+    expect((await request(app).get(`/api/v1/documents/${publicDocument.id}/media/${missingRef}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+    expect((await request(app).get(`/api/v1/documents/64d000000000000000000099/media/${mediaRef}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+    const { id: _publicId, ...publicValues } = publicDocument;
+    const forbidden = await documents.create({ ...publicValues, title: "Private", storage_key: publicDocument.storage_key, access_level: "DEPARTMENT", department_id: otherDepartmentId, created_at: now, updated_at: now });
+    expect((await request(app).get(`/api/v1/documents/${forbidden.id}/media/${mediaRef}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+  });
 });

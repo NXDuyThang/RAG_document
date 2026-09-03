@@ -11,7 +11,7 @@
 
 ### 1.2 Quản lý tài liệu
 
-- Nhận PDF có lớp văn bản, DOCX, DOC, XLS và XLSX.
+- Nhận PDF có lớp văn bản hoặc trang scan, DOCX, DOC, XLS và XLSX.
 - Kiểm tra quyền tải lên, phần mở rộng, MIME, dung lượng và metadata bắt buộc.
 - Lưu tệp gốc trong vùng không public; lưu checksum, phiên bản và trạng thái.
 - Xem danh sách, chi tiết, xem trực tiếp nội dung trên web (với PDF), tải xuống, cập nhật metadata, xóa và xử lý lại.
@@ -27,6 +27,7 @@
 ### 1.4 Xử lý và tìm kiếm
 
 - Trích xuất văn bản và giữ trang/tiêu đề/vị trí nguồn khi có thể.
+- OCR cơ bản bằng model ảnh Ollama cho trang PDF không có đủ text và ảnh nhúng DOCX; ảnh chỉ được tải qua API đã kiểm tra quyền tài liệu.
 - Chuẩn hóa Unicode và khoảng trắng ở mức tối thiểu; không viết lại nội dung.
 - Chia đoạn có overlap; tạo embedding bằng Ollama.
 - Lưu chunk và embedding trong MongoDB Atlas; dùng Atlas Vector Search.
@@ -51,7 +52,7 @@
 - Liên kết đến điều khoản/câu/đoạn được chọn trong trình xem tài liệu.
 - Tự nhận diện văn bản được viện dẫn và tự tạo liên kết chính thức.
 - Thu thập, tải về, lập chỉ mục hoặc xác minh tự động nội dung từ URL ngoài.
-- OCR nâng cao, nhận dạng bảng phức tạp hoặc ảnh chất lượng thấp.
+- OCR nâng cao (tiền xử lý ảnh, deskew, handwriting, confidence theo ký tự), nhận dạng bảng phức tạp hoặc ảnh chất lượng thấp.
 - Fine-tuning embedding/LLM hoặc huấn luyện mô hình từ đầu.
 - AI tự phân loại danh mục, trích xuất từ khóa, tạo mô tả, gợi ý tài liệu/câu hỏi hoặc tự lưu metadata đề xuất.
 - Workflow soạn thảo, phê duyệt và ban hành tài liệu.

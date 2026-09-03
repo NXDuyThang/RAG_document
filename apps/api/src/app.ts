@@ -20,14 +20,17 @@ import { DocumentAccessService } from "./domain/access/DocumentAccessService";
 import { createDocumentRouter } from "./interfaces/http/documentRoutes";
 import { MongoDocumentRepository } from "./infrastructure/mongodb/documentRepository";
 import { LocalStorageProvider } from "./infrastructure/storage/LocalStorageProvider";
+import { GoogleDriveStorageProvider } from "./infrastructure/storage/GoogleDriveStorageProvider";
+import { DefaultStorageService } from "./infrastructure/storage/StorageService";
 import { InMemoryProcessingQueue } from "./infrastructure/queue/InMemoryProcessingQueue";
 import { buildMongoReadableDocumentFilter } from "./infrastructure/mongodb/documentAccessFilters";
-import type { StorageProvider } from "./infrastructure/storage/StorageProvider";
+import type { StorageService } from "./infrastructure/storage/StorageService";
 import type { ProcessingQueue } from "./infrastructure/queue/ProcessingQueue";
 import { ProcessingService } from "./domain/processing/ProcessingService";
-import { DefaultTextExtractor } from "./domain/processing/TextExtractor";
+import { DefaultTextExtractor, DocxTextExtractor, PdfTextExtractor } from "./domain/processing/TextExtractor";
 import { MongoProcessingRepository } from "./infrastructure/mongodb/processingRepository";
 import { OllamaEmbeddingProvider } from "./infrastructure/ollama/EmbeddingProvider";
+import { OllamaOcrProvider } from "./infrastructure/ollama/OcrProvider";
 import { ProcessingMetrics } from "./domain/processing/ProcessingMetrics";
 import type { RelationRepository } from "./domain/relations/types";
 import { RelationService } from "./domain/relations/RelationService";
@@ -38,7 +41,7 @@ import { SearchService } from "./domain/search/SearchService";
 import { MongoSearchRepository } from "./infrastructure/mongodb/searchRepository";
 import { createSearchRouter } from "./interfaces/http/searchRoutes";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; storage?: StorageProvider; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -77,10 +80,23 @@ const documents = new MongoDocumentRepository(db);
 const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
 const searchRepository = new MongoSearchRepository(db, env.MONGODB_VECTOR_INDEX);
-const storage = new LocalStorageProvider(env.STORAGE_LOCAL_ROOT);
+const storageProvider = env.STORAGE_DRIVER === "google_drive"
+  ? new GoogleDriveStorageProvider({
+      clientId: env.GOOGLE_DRIVE_CLIENT_ID,
+      clientSecret: env.GOOGLE_DRIVE_CLIENT_SECRET,
+      refreshToken: env.GOOGLE_DRIVE_REFRESH_TOKEN,
+      folderId: env.GOOGLE_DRIVE_FOLDER_ID,
+    })
+  : new LocalStorageProvider(env.STORAGE_LOCAL_ROOT);
+const storage = new DefaultStorageService(storageProvider);
 const processingQueue = new InMemoryProcessingQueue();
 const embeddingProvider = new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS);
-const processingService = new ProcessingService(processingRepository, storage, new DefaultTextExtractor(), embeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)));
+const ocrProvider = env.OCR_ENABLED ? new OllamaOcrProvider(env.OLLAMA_BASE_URL, env.OLLAMA_OCR_MODEL, env.OCR_TIMEOUT_MS, 2, env.OCR_MAX_IMAGE_BYTES) : undefined;
+const textExtractor = new DefaultTextExtractor(
+  new PdfTextExtractor(ocrProvider, { maxPages: env.OCR_MAX_PAGES, minTextCharacters: env.OCR_MIN_TEXT_CHARACTERS }),
+  new DocxTextExtractor(ocrProvider, env.OCR_MAX_IMAGE_BYTES),
+);
+const processingService = new ProcessingService(processingRepository, storage, textExtractor, embeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)));
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),

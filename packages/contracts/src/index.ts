@@ -107,6 +107,9 @@ export interface StructuredElementDto {
   list_level?: number;
   list_marker?: string;
   caption?: string;
+  media_ref?: string;
+  media_type?: string;
+  ocr_applied?: boolean;
   source_type?: "document" | "spreadsheet";
   sheet_name?: string;
   range?: string;

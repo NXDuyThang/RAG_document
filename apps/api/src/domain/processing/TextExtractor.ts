@@ -7,11 +7,31 @@ import { promisify } from "util";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import crypto from "crypto";
 import type { DocumentRecord } from "../documents/types";
 import type { ExtractedBlock, ExtractedDocument, TextExtractor } from "./types";
 import { likelyHeading, listMarker } from "./StructureDetection";
 import { reconstructPdfLayout } from "./PdfLayout";
 import { extractDocxParagraphFormatting } from "./SourceFormatting";
+import { extractDocxImages, renderPdfPageData } from "./DocumentMedia";
+import type { OcrProvider } from "../../infrastructure/ollama/OcrProvider";
+
+export function inlineImagesFromHtml(value: string): Array<{ content: Buffer; mimeType: string; alt?: string }> {
+  const images: Array<{ content: Buffer; mimeType: string; alt?: string }> = [];
+  for (const match of value.matchAll(/<img\b([^>]*)>/giu)) {
+    const attributes = match[1] ?? "";
+    const source = /\bsrc=["']data:(image\/[A-Za-z0-9.+-]+);base64,([^"']+)["']/iu.exec(attributes);
+    if (!source) continue;
+    const alt = /\balt=["']([^"']*)["']/iu.exec(attributes)?.[1];
+    try {
+      const content = Buffer.from(source[2]!.replace(/\s+/gu, ""), "base64");
+      if (content.length) images.push({ content, mimeType: source[1]!.toLowerCase(), ...(alt ? { alt } : {}) });
+    } catch {
+      // Invalid image data is ignored; it is never emitted into structured content.
+    }
+  }
+  return images;
+}
 
 function spreadsheetCellStyle(cell: any): import("@document-rag/contracts").StructuredElementStyleDto | undefined {
   const source = cell?.s;
@@ -45,6 +65,7 @@ function structuredTextFromHtml(value: string): string {
   return normalizeExtractedText(withLineBreaks).split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
 }
 export class PdfTextExtractor implements TextExtractor {
+  constructor(private readonly ocr?: OcrProvider, private readonly ocrConfig = { maxPages: 20, minTextCharacters: 40 }) {}
   async extract(documentId: DocumentRecord, content: Buffer): Promise<ExtractedDocument> {
     const pages: string[] = [];
     const structuredPages: import("./types").StructuredPage[] = [];
@@ -208,6 +229,18 @@ export class PdfTextExtractor implements TextExtractor {
            elements.splice(insertionIndex < 0 ? elements.length : insertionIndex, 0, tableElement);
         }
 
+        const visibleCharacters = elements.map((element) => element.text ?? "").join("").replace(/\s/gu, "").length;
+        if (this.ocr && pageNumber <= this.ocrConfig.maxPages && visibleCharacters < this.ocrConfig.minTextCharacters) {
+          const rendered = await renderPdfPageData(pageData);
+          const ocrText = normalizeExtractedText(await this.ocr.recognize({ ...rendered, source: `pdf-page:${pageNumber}` }));
+          elements.push({
+            id: `p${pageNumber}-ocr-image`, type: "image", order: 0, text: ocrText,
+            bbox: [0, 0, viewport.width, viewport.height], source_type: "document",
+            caption: `Trang scan ${pageNumber}`, media_ref: `pdf-page-${pageNumber}`,
+            media_type: rendered.mimeType, ocr_applied: true,
+          });
+        }
+
         // Reading order was established from regions/columns before canonicalization.
         elements.forEach((e: any, idx: number) => e.order = idx + 1);
 
@@ -235,16 +268,20 @@ export class PdfTextExtractor implements TextExtractor {
     const structured_document: import("./types").StructuredDocument = {
       documentId: documentId.id,
       type: "structured_document",
-      parserVersion: "4.1.1-layout-physical",
+      parserVersion: "4.2.0-ocr-media",
       pages: structuredPages,
     };
 
     return { raw_text, blocks, structured_document };
   }
 }
-export class DocxTextExtractor implements TextExtractor { 
+export class DocxTextExtractor implements TextExtractor {
+  constructor(private readonly ocr?: OcrProvider, private readonly maxOcrImageBytes = 5 * 1024 * 1024) {}
   async extract(document: DocumentRecord, content: Buffer): Promise<ExtractedDocument> { 
     const sourceParagraphs = await extractDocxParagraphFormatting(content);
+    const sourceImages = await extractDocxImages(content);
+    const sourceImageByHash = new Map(sourceImages.map((image) => [crypto.createHash("sha256").update(image.content).digest("hex"), image]));
+    const ocrByRef = new Map<string, string>();
     let sourceParagraphIndex = 0;
     const result = await mammoth.convertToHtml({ buffer: content });
     let html = result.value;
@@ -266,6 +303,25 @@ export class DocxTextExtractor implements TextExtractor {
     
     const elements: import("./types").StructuredElement[] = [];
     let order = 1;
+    const appendImages = async (blockHtml: string) => {
+      for (const htmlImage of inlineImagesFromHtml(blockHtml)) {
+        const hash = crypto.createHash("sha256").update(htmlImage.content).digest("hex");
+        const sourceImage = sourceImageByHash.get(hash);
+        if (!sourceImage) continue;
+        let ocrText = ocrByRef.get(sourceImage.ref);
+        const shouldOcr = Boolean(this.ocr && sourceImage.content.length <= this.maxOcrImageBytes);
+        if (ocrText === undefined) {
+          ocrText = shouldOcr ? normalizeExtractedText(await this.ocr!.recognize({ content: sourceImage.content, mimeType: sourceImage.mimeType, source: sourceImage.path })) : "";
+          ocrByRef.set(sourceImage.ref, ocrText);
+        }
+        elements.push({
+          id: `p1-e${order++}`, type: "image", order: order - 1, text: ocrText,
+          bbox: [0, 0, 800, 1000], source_type: "document", media_ref: sourceImage.ref,
+          media_type: sourceImage.mimeType, ocr_applied: shouldOcr,
+          ...(htmlImage.alt ? { caption: htmlImage.alt } : {}),
+        });
+      }
+    };
     
     const blockRegex = /<(table|p|h[1-6]|block_li)[^>]*>([\s\S]*?)<\/\1>/gi;
     let match;
@@ -353,9 +409,10 @@ export class DocxTextExtractor implements TextExtractor {
                bbox: [0, 0, 800, 1000]
             });
          }
+         await appendImages(inner);
       } else {
          const text = structuredTextFromHtml(inner);
-         if (!text) continue;
+         if (!text) { await appendImages(inner); continue; }
          const explicitLevel = tag.startsWith("h") ? Number(tag.slice(1)) : undefined;
          const heading = likelyHeading(text, { explicitLevel });
          const marker = tag === "block_li" ? (listMarker(text) || "-") : undefined;
@@ -378,13 +435,14 @@ export class DocxTextExtractor implements TextExtractor {
             ...(heading ? { heading_level: heading.level, heading_number: heading.number, heading_title: heading.title } : {}),
             ...(marker ? { list_level: 1, list_marker: marker } : {})
          });
+         await appendImages(inner);
       }
     }
 
     const structured_document: import("./types").StructuredDocument = {
       documentId: document.id,
       type: "structured_document",
-      parserVersion: "2.2.0-source-formatting",
+      parserVersion: "2.3.0-ocr-media",
       pages: [{
         pageNumber: 1,
         width: 800,

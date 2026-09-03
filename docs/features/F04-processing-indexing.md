@@ -13,6 +13,8 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 1. Claim job theo `document_id + processing_attempts`; chỉ nhận document `PENDING`, đặt `PROCESSING` và lease.
 2. Đọc tệp từ private storage, xác minh checksum.
 3. Trích xuất cấu trúc trước khi lấy semantic text: PDF theo dòng/layout/font; DOCX/DOC theo thứ tự block; XLS/XLSX theo sheet/range/row/cell, không qua CSV trung gian.
+   - Khi `OCR_ENABLED=true`, trang PDF có ít hơn `OCR_MIN_TEXT_CHARACTERS` ký tự được render và gửi tới model ảnh `OLLAMA_OCR_MODEL`; giới hạn `OCR_MAX_PAGES` ngăn một job gửi ảnh không giới hạn. OCR chỉ chép lại nguyên văn, không tóm tắt/dịch/viết lại.
+   - Ảnh nhúng DOCX được giữ thành element `image` theo block Mammoth, có opaque `media_ref`; OCR text của ảnh tham gia semantic conversion. Nội dung ảnh không nhúng base64 vào MongoDB và chỉ được đọc từ tệp gốc qua endpoint có ACL.
    - XLS/XLSX xác định effective used range từ ô có giá trị hoặc formula và merged range có master cell chứa nội dung; không giữ hàng/cột chỉ kéo dài `!ref` do formatting, không nhân bản master text vào các ô bị merge phủ.
    - PDF phải tách text item thành physical line segment, nhận diện region/cột và alignment, sau đó mới dựng reading order. Không được gom mọi item cùng Y thành một dòng xuyên nhiều vùng và không được reconstruct bằng sort toàn trang theo `y/x` rồi nối text.
    - Physical element giữ `bbox`, `line_id`, `region_id`, `column_index`, `style.alignment`; logical element đã ghép giữ thêm `source_bboxes` và `source_line_ids`.
@@ -81,6 +83,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 ## 8. Kiểm thử bắt buộc
 
 - Parser PDF/DOCX/DOC/XLSX fixture nhỏ; Unicode NFC; khoảng trắng; tiêu đề, bullet và bảng không bị ghép sai.
+- OCR provider: response hợp lệ/lỗi, PDF page không đủ text kích hoạt OCR, trang có text không OCR, ảnh DOCX giữ media reference; endpoint media bao phủ hợp lệ, metadata/path sai, chưa xác thực, ngoài quyền và không tìm thấy.
 - Table normalizer: mã 13 chữ số/tên dính cell, combining Unicode bị chia cell, merged group row, empty cell thật, header xuống dòng, continuation nhiều trang, repeated header và `needs_review`.
 - Integration chứng minh normalized table được lưu vào `document_contents` trước semantic conversion và embedding.
 - Chunk overlap, chunk index, provenance và content hash.

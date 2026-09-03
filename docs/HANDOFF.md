@@ -6,7 +6,7 @@
 - Endpoint chuyển document sang `PENDING`; search/RAG chỉ thấy lại tài liệu sau khi worker hoàn tất và đặt `indexed_content_revision` bằng `content_revision`.
 - Nhánh re-index `CONTENT` luôn force-normalize bảng từ `rows` raw đã giữ lại trước khi tạo chunk/embedding. Đây là chủ đích migration để rule sửa cột, Unicode hoặc repeated header mới cập nhật được `headers/normalized_rows` cũ; viewer phải đọc canonical `headers/normalized_rows`, không trình bày trực tiếp `rows` raw/debug khi canonical rows tồn tại.
 - `token_count` hiện là số từ tách theo khoảng trắng đúng với chunker, không phải số token chính xác của model Ollama.
-- Với dữ liệu PDF được tạo trước parser `4.1.1-layout-physical`, phải dùng `POST /api/v1/documents/{documentId}/process/reextract`; các bản cũ có thể chứa page width/height `null`, alignment sai hoặc tách baseline dạng key-value thành nhiều cột. `reindex` từ `document_contents` không thể khôi phục physical line/region/column đã bị flatten. Re-extract ghi physical structured output vào `document_extractions`, logical canonical output vào `document_contents`, rồi tạo lại toàn bộ `document_chunks` và embedding của đúng document đó.
+- Với dữ liệu PDF được tạo trước parser `4.2.0-ocr-media`, phải dùng `POST /api/v1/documents/{documentId}/process/reextract` để nhận layout mới cùng OCR/media reference; `reindex` từ `document_contents` không thể khôi phục physical line, ảnh hoặc text scan đã bị bỏ qua. Re-extract ghi physical structured output vào `document_extractions`, logical canonical output vào `document_contents`, rồi tạo lại toàn bộ `document_chunks` và embedding của đúng document đó.
 - DOCX cũ chỉ nhận `runs`, paragraph spacing và indentation sau khi Admin gọi `process/reextract`; reindex từ canonical cũ không thể khôi phục formatting đã bị parser trước bỏ qua. PDF cũ cũng cần re-extract để bổ sung style hình học mới. DOC legacy tiếp tục dùng presentation fallback.
 - Với DOCX tạo trước parser `2.1.0-structured-lines`, re-extract từ tệp gốc để khôi phục paragraph/explicit break từng bị whitespace normalization làm mất trong table cell; re-index từ canonical đã flatten không thể suy ra lại các dòng này.
 - Trước khi reprocess dữ liệu thật, chạy `npm run inspect:pipeline -- <path-to-file> [maxWords] [overlapWords]` để xem JSON của từng tầng mà không ghi database hoặc gọi Ollama. Output chứa nội dung tài liệu nên chỉ dùng trong môi trường developer được kiểm soát, không đưa vào production log.
@@ -34,9 +34,17 @@ Không cần đọc toàn bộ repository trước khi bắt đầu một featur
 
 Biến môi trường phải được mô tả trong `.env.example`; không đưa giá trị bí mật vào tài liệu hoặc commit.
 
+### Chọn private storage
+
+- Local development tiếp tục dùng `STORAGE_DRIVER=local` và `STORAGE_LOCAL_ROOT=./var/private-files`; không cần biến Google Drive.
+- Deployment có persistent Google Drive dùng `STORAGE_DRIVER=google_drive` cùng `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, `GOOGLE_DRIVE_REFRESH_TOKEN` và `GOOGLE_DRIVE_FOLDER_ID` trong secret manager của backend.
+- Credential phải thuộc tài khoản Google Drive vận hành riêng, không liên quan tài khoản/connector Codex. Dùng OAuth offline access với scope tối thiểu `https://www.googleapis.com/auth/drive.file`; folder đích phải được chính OAuth client tạo hoặc được cấp cho app qua file picker để scope này truy cập được.
+- Quy trình một lần: bật Google Drive API trong Google Cloud project của tài khoản vận hành; cấu hình OAuth consent và thêm tài khoản làm test user nếu app còn Testing; tạo OAuth client có redirect URI của công cụ cấp token; authorize bằng đúng tài khoản Drive với `access_type=offline`; lưu refresh token vào secret manager; dùng cùng token/client tạo folder riêng rồi lấy `id` làm `GOOGLE_DRIVE_FOLDER_ID`.
+- Không tạo public link cho folder/file. API ứng dụng vẫn là đường duy nhất để download sau ACL. Khi chuyển một deployment đã có document từ local sang Google Drive, phải migrate bytes và cập nhật từng `storage_key` có kiểm soát trước; chỉ đổi biến driver sẽ làm các key cũ không đọc được.
+
 ### Vận hành F00
 
-1. Dùng Node.js 20.12 trở lên.
+1. Dùng Node.js 20.16 trở lên (`pdfjs-dist` dùng để render media PDF yêu cầu mốc này).
 2. Chạy `npm ci`.
 3. Sao chép `.env.example` thành `.env` và thay toàn bộ placeholder nhạy cảm bằng giá trị cục bộ.
 4. Chạy `npm run dev` để khởi động Web và API đồng thời.
@@ -76,6 +84,8 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 ### Vận hành F04
 
 - API khởi động bảo đảm index thường của `document_chunks`/`document_extractions`, chuyển lease hết hạn sang `FAILED/PROCESSING_STALE`, rồi enqueue các tài liệu `PENDING` chưa xóa.
+- OCR mặc định tắt. Để bật OCR cơ bản, đặt `OCR_ENABLED=true`, cài model ảnh đúng `OLLAMA_OCR_MODEL`, rồi cấu hình `OCR_MAX_PAGES`, `OCR_MIN_TEXT_CHARACTERS`, `OCR_TIMEOUT_MS` và `OCR_MAX_IMAGE_BYTES`. Model phải hỗ trợ trường `images` của Ollama `/api/chat`; OCR không dùng `OLLAMA_CHAT_MODEL` hay embedding model thay thế ngầm.
+- PDF/DOCX đã xử lý trước khi có OCR/media reference phải dùng `process/reextract`; `reindex` không thể dựng ảnh hoặc text OCR từ canonical cũ. Endpoint `GET /documents/{id}/media/{mediaRef}` kiểm tra ACL trước khi đọc tệp gốc và không chấp nhận raw storage path.
 - Ollama phải có model đúng `OLLAMA_EMBEDDING_MODEL`; vector trả về phải đúng `EMBEDDING_DIMENSIONS`. Pipeline chỉ gửi nội dung chunk theo batch, không gửi metadata quyền hay tệp gốc.
 - Tạo Atlas Vector Search index tên bằng `MONGODB_VECTOR_INDEX` trên collection `document_chunks`. Với cấu hình mẫu `EMBEDDING_DIMENSIONS=768`, dùng definition:
 
@@ -132,4 +142,4 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 Ghi vào phần Blocker của `docs/CURRENT_STATE.md`, nêu file và yêu cầu mâu thuẫn, sau đó dừng phần bị ảnh hưởng. Không âm thầm chọn một phương án.
 # Re-extract dữ liệu pipeline cũ
 
-Sau khi triển khai parser `4.1.1-layout-physical`, tài liệu PDF cũ không tự thay đổi. Admin gọi `POST /api/v1/documents/{documentId}/process/reextract`; worker đọc lại tệp gốc, nhận diện line/region/column/alignment, ghi đè `document_contents` có cấu trúc và tái tạo toàn bộ chunk/embedding. Re-index từ `CONTENT` không sửa được cấu trúc đã flatten. Biến cấu hình là `CHUNK_SIZE_WORDS` và `CHUNK_OVERLAP_WORDS`; tên `*_TOKENS` cũ vẫn được đọc làm fallback migration.
+Sau khi triển khai parser PDF `4.2.0-ocr-media` và DOCX `2.3.0-ocr-media`, tài liệu cũ không tự có ảnh/OCR. Admin gọi `POST /api/v1/documents/{documentId}/process/reextract`; worker đọc lại tệp gốc, dựng cấu trúc và media reference, chạy OCR khi được bật, ghi đè `document_contents`, rồi tái tạo toàn bộ chunk/embedding. Re-index từ `CONTENT` không sửa được cấu trúc đã flatten và không bổ sung được media/OCR. Biến cấu hình chunk là `CHUNK_SIZE_WORDS` và `CHUNK_OVERLAP_WORDS`; tên `*_TOKENS` cũ vẫn được đọc làm fallback migration.

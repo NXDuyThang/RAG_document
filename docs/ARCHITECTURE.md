@@ -46,9 +46,10 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 
 ### 2.4 Lưu tệp
 
-- Demo dùng `LocalStorageProvider` trỏ tới thư mục ngoài public routing.
-- API download kiểm tra quyền trước khi stream nội dung.
-- `StorageProvider` cho phép thay bằng object storage sau này mà không đổi nghiệp vụ.
+- `StorageService` là boundary duy nhất mà upload, download, media extraction, cleanup và processing được phép dùng.
+- `STORAGE_DRIVER=local` dùng `LocalStorageProvider` trỏ tới thư mục ngoài public routing và giữ tương thích môi trường local hiện có.
+- `STORAGE_DRIVER=google_drive` dùng `GoogleDriveStorageProvider`; `documents.storage_key` chứa Google Drive file ID, không chứa local path hoặc public URL.
+- API download luôn kiểm tra quyền trước khi đọc bytes qua `StorageService`; provider và credential không lộ ra API.
 
 ### 2.5 Ollama
 

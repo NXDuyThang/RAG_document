@@ -669,6 +669,36 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /documents/{documentId}/media/{mediaRef}:
+    get:
+      tags: [Documents]
+      operationId: getDocumentMedia
+      summary: Tải ảnh nguồn sau khi kiểm tra quyền đọc tài liệu
+      description: mediaRef là opaque reference do extractor phát; API đọc lại ảnh từ tệp gốc, không nhận đường dẫn tùy ý từ client.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - name: mediaRef
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 500
+            pattern: '^(docx-[A-Za-z0-9_-]+|pdf-page-[1-9][0-9]{0,5})$'
+      responses:
+        '200':
+          description: Nội dung ảnh nhúng hoặc ảnh render của trang PDF
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /documents/{documentId}/process/retry:
     post:
       tags: [Documents]
@@ -1598,6 +1628,9 @@ components:
         list_level: { type: integer, minimum: 1, maximum: 20 }
         list_marker: { type: string, maxLength: 20 }
         caption: { type: string, maxLength: 1000 }
+        media_ref: { type: string, maxLength: 500, pattern: '^(docx-[A-Za-z0-9_-]+|pdf-page-[1-9][0-9]{0,5})$' }
+        media_type: { type: string, enum: [image/png, image/jpeg, image/gif, image/webp, image/bmp, image/tiff] }
+        ocr_applied: { type: boolean }
         source_type: { type: string, enum: [document, spreadsheet] }
         sheet_name: { type: string, maxLength: 200 }
         range: { type: string, maxLength: 100 }

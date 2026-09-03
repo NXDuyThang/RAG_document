@@ -6,7 +6,7 @@
 - Thời gian lưu UTC theo ISO 8601 ở API.
 - Tên collection dùng snake_case; tên field dùng snake_case.
 - Mọi collection nghiệp vụ có `created_at`; bản ghi cập nhật có `updated_at`.
-- Không lưu tệp gốc trực tiếp trong Document; chỉ lưu `storage_key`.
+- Không lưu tệp gốc trực tiếp trong Document; chỉ lưu `storage_key`. Với local đây là opaque UUID, với Google Drive đây là file ID do Drive trả về; trường này không bao giờ là local path hoặc public URL.
 - Embedding nằm trong `document_chunks`, được lập chỉ mục bằng MongoDB Atlas Vector Search.
 - Mọi truy vấn tài liệu mặc định loại `deleted_at != null`.
 
@@ -82,7 +82,7 @@ Chỉ mục: unique `{ code: 1 }`.
   title: string;
   description?: string;
   original_file_name: string;
-  storage_key: string;
+  storage_key: string;            // opaque local key hoặc Google Drive file ID theo STORAGE_DRIVER
   file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
   mime_type: string;
   file_size: number;
@@ -226,6 +226,9 @@ Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải c
         type: "heading" | "paragraph" | "table" | "list" | "image";
         order: number;
         text?: string;
+        media_ref?: string;       // opaque ref tới ảnh trong tệp gốc; không phải storage path hay URL public
+        media_type?: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp" | "image/tiff";
+        ocr_applied?: boolean;     // text của image element là transcription OCR khi true
         runs?: Array<{             // inline emphasis; nối text của mọi run phải bằng text của element
           text: string;
           bold?: boolean;
