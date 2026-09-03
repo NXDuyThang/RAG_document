@@ -141,7 +141,7 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 
 - Sau mỗi feature, ghi entry point, service chính và test tương ứng.
 - Không liệt kê module dự kiến như thể đã tồn tại.
-- `CURRENT_STATE.md` phải chỉ ra các đường dẫn liên quan đến feature đang làm.
+- `CURRENT_STATE.md` phải chỉ ra các đường dẫn liên quan đến feature đang làm.-
 # Pipeline structure-first
 
 - `apps/api/src/domain/processing/StructureDetection.ts`: nhận diện heading/list dùng chung cho các parser.
