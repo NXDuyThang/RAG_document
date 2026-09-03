@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
-interface Document { id: string; title: string; document_code: string | null; original_file_name: string; file_size: number; status: string; access_level: string; category_id: string; department_id: string; }
 import UserLayout from "../../components/UserLayout";
 
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+interface Document { id: string; title: string; document_code: string | null; original_file_name: string; file_size: number; status: string; access_level: string; category_id: string; department_id: string; }
 export default function DocumentsPage() {
   const [documents, setDocuments] = useState<Document[]>([]); 
   const [error, setError] = useState(""); 
