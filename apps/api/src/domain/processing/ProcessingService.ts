@@ -12,7 +12,7 @@ export class ProcessingService {
   private semanticConverter = new SemanticConverter();
   private structureNormalizer = new StructureNormalizer();
   private tableNormalizer = new TableNormalizer();
-  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
+  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
   async process(documentId: string): Promise<void> {
     const leaseId = crypto.randomUUID();
     const claim = await this.repository.claim(documentId, leaseId, new Date(Date.now() + this.config.leaseMs));
@@ -72,13 +72,17 @@ export class ProcessingService {
       try { 
         const batchSize = 10;
         const texts = drafts.map((chunk) => chunk.content);
-        const allVectors: number[][] = [];
-        for (let i = 0; i < texts.length; i += batchSize) {
-          const batch = texts.slice(i, i + batchSize);
-          const result = await this.embeddings.embedBatch(batch);
-          allVectors.push(...(result as number[][]));
+        if (this.config.embeddingEnabled === false) {
+          vectors = texts.map(() => new Array(this.config.dimensions).fill(0));
+        } else {
+          const allVectors: number[][] = [];
+          for (let i = 0; i < texts.length; i += batchSize) {
+            const batch = texts.slice(i, i + batchSize);
+            const result = await this.embeddings.embedBatch(batch);
+            allVectors.push(...(result as number[][]));
+          }
+          vectors = allVectors;
         }
-        vectors = allVectors;
       }
       finally { const latencyMs = Date.now() - embeddingStartedAt; this.metrics.recordEmbeddingLatency(latencyMs); this.log({ event: "embedding_batch_completed", document_id: documentId, processing_attempt: claim.attempt, model: this.config.model, batch_size: drafts.length, latency_ms: latencyMs }); }
       this.validateVectors(vectors, drafts.length);

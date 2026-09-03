@@ -95,6 +95,7 @@ const environmentSchema = {
   OLLAMA_EMBEDDING_MODEL: str(),
   EMBEDDING_DIMENSIONS: positiveInteger(),
   OLLAMA_TIMEOUT_MS: positiveInteger(),
+  EMBEDDING_ENABLED: booleanFlag({ default: true }),
   OCR_ENABLED: booleanFlag({ default: false }),
   OLLAMA_OCR_MODEL: str({ default: "" }),
   OCR_MAX_PAGES: positiveInteger({ default: 20 }),

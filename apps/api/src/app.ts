@@ -103,7 +103,7 @@ const textExtractor = new DefaultTextExtractor(
   new PdfTextExtractor(ocrProvider, { maxPages: env.OCR_MAX_PAGES, minTextCharacters: env.OCR_MIN_TEXT_CHARACTERS }),
   new DocxTextExtractor(ocrProvider, env.OCR_MAX_IMAGE_BYTES),
 );
-const processingService = new ProcessingService(processingRepository, storage, textExtractor, embeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000 }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)));
+const processingService = new ProcessingService(processingRepository, storage, textExtractor, embeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000, embeddingEnabled: env.EMBEDDING_ENABLED }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)));
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),
