@@ -9,11 +9,27 @@ import type { UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 import { encodeDocxMediaRef } from "../../src/domain/processing/DocumentMedia";
+import { DependencyUnavailableError } from "../../src/common/errors/httpErrors";
 
 class Documents implements DocumentRepository {
   records: DocumentRecord[] = [];
   async ensureIndexes() {}
-  async list(filter: DocumentListFilter, access: Record<string, unknown>) { let records = this.records.filter((item) => !item.deleted_at); if (access.status === "READY") records = records.filter((item) => item.status === "READY"); if (Array.isArray(access.$or)) records = records.filter((item) => (access.$or as Array<Record<string, unknown>>).some((clause) => clause.access_level === item.access_level && (clause.department_id === undefined || String(clause.department_id) === item.department_id) && (clause.allowed_department_ids === undefined || item.allowed_department_ids.includes(String(clause.allowed_department_ids))) && (clause.allowed_user_ids === undefined || item.allowed_user_ids.includes(String(clause.allowed_user_ids))))); if (filter.status) records = records.filter((item) => item.status === filter.status); return { documents: records, total: records.length }; }
+  async list(filter: DocumentListFilter, access: Record<string, unknown>) {
+    let records = this.records.filter((item) => !item.deleted_at);
+    if (access.status === "READY") records = records.filter((item) => item.status === "READY");
+    if (Array.isArray(access.$or)) records = records.filter((item) => (access.$or as Array<Record<string, unknown>>).some((clause) => clause.access_level === item.access_level && (clause.department_id === undefined || String(clause.department_id) === item.department_id) && (clause.allowed_department_ids === undefined || item.allowed_department_ids.includes(String(clause.allowed_department_ids))) && (clause.allowed_user_ids === undefined || item.allowed_user_ids.includes(String(clause.allowed_user_ids)))));
+    if (filter.query) { const query = filter.query.toLocaleLowerCase("vi"); records = records.filter((item) => item.title.toLocaleLowerCase("vi").includes(query)); }
+    if (filter.department_id) records = records.filter((item) => item.department_id === filter.department_id);
+    if (filter.category_id) records = records.filter((item) => item.category_id === filter.category_id);
+    if (filter.status) records = records.filter((item) => item.status === filter.status);
+    if (filter.file_type) records = records.filter((item) => item.file_type === filter.file_type);
+    if (filter.access_level) records = records.filter((item) => item.access_level === filter.access_level);
+    if (filter.created_from) records = records.filter((item) => item.created_at >= filter.created_from!);
+    if (filter.created_to) records = records.filter((item) => item.created_at <= filter.created_to!);
+    records.sort((left, right) => right.created_at.getTime() - left.created_at.getTime());
+    const total = records.length; const start = (filter.page - 1) * filter.limit;
+    return { documents: records.slice(start, start + filter.limit), total };
+  }
   async findById(id: string) { return this.records.find((item) => item.id === id) ?? null; }
   async findByCode(code: string) { return this.records.find((item) => item.document_code === code && !item.deleted_at) ?? null; }
   async create(record: Omit<DocumentRecord, "id">) { const created = { ...record, id: new ObjectId().toHexString() }; this.records.push(created); return created; }
@@ -30,12 +46,31 @@ const secret = "document-integration-secret-long-enough";
 const departmentId = "64b000000000000000000001";
 const otherDepartmentId = "64b000000000000000000099";
 const categoryId = "64c000000000000000000001";
-async function fixture() { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, storage, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, adminToken: await login("admin"), userToken: await login("user") }; }
+async function fixture() { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const previewConverter = { convert: jest.fn(async () => Buffer.from("%PDF-1.7 office rendition")) }; const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, storage, previewConverter, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, previewConverter, adminToken: await login("admin"), userToken: await login("user") }; }
 
 describe("F03 document lifecycle API", () => {
   let logSpy: jest.SpyInstance; beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); }); afterEach(() => logSpy.mockRestore());
   it("uploads a valid PDF as PENDING and rejects invalid metadata or role", async () => { const { app, adminToken, userToken } = await fixture(); const valid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Quy trình").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "demo.pdf", contentType: "application/pdf" }); expect(valid.status).toBe(201); expect(valid.body.data.status).toBe("PENDING"); const userUpload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${userToken}`).field("title", "X").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(userUpload.status).toBe(403); const invalid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "X").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "INVALID").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(invalid.status).toBe(400); });
   it("preserves a Vietnamese UTF-8 filename received through multipart", async () => { const { app, adminToken } = await fixture(); const response = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Người lái đò Sông Đà").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf", contentType: "application/pdf" }); expect(response.status).toBe(201); expect(response.body.data.original_file_name).toBe("NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf"); });
+  it("searches and filters document metadata without expanding document access", async () => {
+    const { app, documents, userToken } = await fixture();
+    const base = { original_file_name: "policy.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, checksum_sha256: "filter", category_id: categoryId, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", updated_at: new Date("2026-08-15T12:00:00.000Z") };
+    const visible = await documents.create({ ...base, title: "Quy trình tuyển dụng", description: "Chính sách nhân sự", document_code: "HR-2026", department_id: departmentId, access_level: "DEPARTMENT", checksum_sha256: "visible", created_at: new Date("2026-08-15T12:00:00.000Z") });
+    await documents.create({ ...base, title: "Quy trình tuyển dụng bí mật", document_code: "HR-SECRET", department_id: otherDepartmentId, access_level: "DEPARTMENT", checksum_sha256: "hidden", created_at: new Date("2026-08-16T12:00:00.000Z") });
+    await documents.create({ ...base, title: "Quy trình tuyển dụng cũ", document_code: "HR-OLD", department_id: departmentId, access_level: "PUBLIC", checksum_sha256: "old", created_at: new Date("2025-01-01T12:00:00.000Z") });
+
+    const url = `/api/v1/documents?query=${encodeURIComponent("tuyển dụng")}&department_id=${departmentId}&category_id=${categoryId}&file_type=PDF&access_level=DEPARTMENT&created_from=2026-08-01T00:00:00.000Z&created_to=2026-08-31T23:59:59.999Z&page=1&limit=1`;
+    const first = await request(app).get(url).set("Authorization", `Bearer ${userToken}`);
+    const repeated = await request(app).get(url).set("Authorization", `Bearer ${userToken}`);
+    expect(first.status).toBe(200); expect(first.body.data.map((item: { id: string }) => item.id)).toEqual([visible.id]);
+    expect(first.body.meta).toEqual({ page: 1, limit: 1, total: 1, total_pages: 1 });
+    expect(repeated.body).toEqual(first.body);
+    expect((await request(app).get("/api/v1/documents?query=nhân%20sự").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
+    expect((await request(app).get("/api/v1/documents?query=SECRET").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
+    expect((await request(app).get("/api/v1/documents?created_from=2026-09-01T00:00:00.000Z&created_to=2026-08-01T00:00:00.000Z").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents?department_id=invalid").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents")).status).toBe(401);
+  });
   it("hides non-ready documents, then permits download after READY", async () => { const { app, documents, storage, userToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Public", original_file_name: "public.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "x", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "PENDING", processing_attempts: 0, chunk_count: 0, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404); record.status = "READY"; const download = await request(app).get(`/api/v1/documents/${record.id}/download`).set("Authorization", `Bearer ${userToken}`); expect(download.status).toBe(200); expect(download.headers["content-disposition"]).toContain("public.pdf"); });
   it("applies an access change on the next request with the same token", async () => { const { app, documents, storage, adminToken, userToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Restricted", original_file_name: "restricted.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "z", category_id: categoryId, department_id: otherDepartmentId, access_level: "DEPARTMENT", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404); expect((await request(app).patch(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`).send({ access_level: "PUBLIC" })).status).toBe(200); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(200); });
   it("allows only one concurrent retry and keeps failed cleanup pending", async () => { const { app, documents, storage, adminToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Failed", original_file_name: "failed.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "y", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "FAILED", processing_attempts: 1, chunk_count: 0, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); const [first, second] = await Promise.all([request(app).post(`/api/v1/documents/${record.id}/process/retry`).set("Authorization", `Bearer ${adminToken}`), request(app).post(`/api/v1/documents/${record.id}/process/retry`).set("Authorization", `Bearer ${adminToken}`)]); expect([first.status, second.status].sort()).toEqual([202, 409]); record.status = "FAILED"; storage.failDelete = true; expect((await request(app).delete(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(204); expect(record.cleanup_pending).toBe(true); expect(record.cleanup_error?.code).toBe("CLEANUP_FAILED"); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(404); });
@@ -56,5 +91,52 @@ describe("F03 document lifecycle API", () => {
     const { id: _publicId, ...publicValues } = publicDocument;
     const forbidden = await documents.create({ ...publicValues, title: "Private", storage_key: publicDocument.storage_key, access_level: "DEPARTMENT", department_id: otherDepartmentId, created_at: now, updated_at: now });
     expect((await request(app).get(`/api/v1/documents/${forbidden.id}/media/${mediaRef}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+  });
+
+  it("serves PDF renditions with authentication, READY-state and document ACL checks", async () => {
+    const { app, documents, storage, previewConverter, adminToken, userToken } = await fixture();
+    const now = new Date();
+    const content = Buffer.from("demo office content");
+    const record = await documents.create({ title: "Office", original_file_name: "office.docx", storage_key: await storage.save({ content }), file_type: "DOCX", mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file_size: content.length, checksum_sha256: "office-checksum", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+
+    expect((await request(app).get(`/api/v1/documents/${record.id}/preview`)).status).toBe(401);
+    expect((await request(app).get("/api/v1/documents/not-an-object-id/preview").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/64d000000000000000000099/preview").set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+
+    const first = await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${userToken}`);
+    const second = await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${userToken}`);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.headers["content-type"]).toContain("application/pdf");
+    expect(first.headers["content-disposition"]).toContain("office.pdf");
+    expect(first.body).toEqual(Buffer.from("%PDF-1.7 office rendition"));
+    expect(previewConverter.convert).toHaveBeenCalledWith(content, "DOCX");
+
+    record.access_level = "DEPARTMENT";
+    record.department_id = otherDepartmentId;
+    expect((await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+    record.status = "PENDING";
+    expect((await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(409);
+  });
+
+  it("serves a PDF original without invoking the Office converter", async () => {
+    const { app, documents, storage, previewConverter, userToken } = await fixture();
+    const now = new Date();
+    const content = Buffer.from("%PDF-1.7 original");
+    const record = await documents.create({ title: "PDF", original_file_name: "source.pdf", storage_key: await storage.save({ content }), file_type: "PDF", mime_type: "application/pdf", file_size: content.length, checksum_sha256: "pdf-checksum", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+    const response = await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${userToken}`);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(content);
+    expect(previewConverter.convert).not.toHaveBeenCalled();
+  });
+
+  it("returns a safe dependency error when Office conversion fails", async () => {
+    const { app, documents, storage, previewConverter, userToken } = await fixture();
+    previewConverter.convert.mockRejectedValueOnce(new DependencyUnavailableError("Không thể tạo bản xem trước PDF từ tài liệu Office"));
+    const now = new Date();
+    const record = await documents.create({ title: "Broken preview", original_file_name: "broken.doc", storage_key: await storage.save({ content: Buffer.from("office") }), file_type: "DOC", mime_type: "application/msword", file_size: 6, checksum_sha256: "broken-preview", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+    const response = await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${userToken}`);
+    expect(response.status).toBe(503);
+    expect(response.body.error).toEqual(expect.objectContaining({ code: "DEPENDENCY_UNAVAILABLE" }));
   });
 });

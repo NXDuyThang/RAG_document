@@ -1,9 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
 import StructuredDocumentSheetView from "../../../components/StructuredDocumentSheetView";
+import OriginalDocumentViewer from "../../../components/OriginalDocumentViewer";
+import DocumentContentSearch from "../../../components/DocumentContentSearch";
+import { buildDocumentSearchSources } from "../../../components/documentSearchQuery";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -30,11 +33,13 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"PDF" | "TEXT">("PDF");
+  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
+  const [documentHighlight, setDocumentHighlight] = useState("");
   const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc));
+  const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
+  const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
 
 
@@ -56,15 +61,6 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
         setDoc(document);
         if (document.status === "READY") {
           try {
-            if (document.file_type === "PDF") {
-              const previewRes = await fetch(`${apiBase}/documents/${documentId}/download?inline=true`, { headers: { authorization: `Bearer ${token}` } });
-              if (previewRes.ok) {
-                const blob = await previewRes.blob();
-                setPreviewUrl(URL.createObjectURL(blob));
-              }
-            } else {
-              setViewMode("TEXT");
-            }
             const textRes = await fetch(`${apiBase}/documents/${documentId}/text`, { headers: { authorization: `Bearer ${token}` } });
             if (textRes.ok) {
               const textBody = await textRes.json();
@@ -89,7 +85,6 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [documentId]);
-  useEffect(() => { return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); } }, [previewUrl]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
 
   async function download(id: string, name: string) {
@@ -105,7 +100,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     const forceLeftAlign = usesLeftAlignedDocumentPresentation(doc?.file_type);
     if (!structuredDoc || !structuredDoc.pages) {
       const text = rawText || "Không có văn bản thô cho tài liệu này.";
-      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1rem", fontFamily: "'Times New Roman', Times, serif", fontSize: "14px", textAlign: forceLeftAlign ? "left" : undefined }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), searchNavigation.activeItem?.highlight ?? "") }} />;
+      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1.25rem", fontFamily: "Arial, Helvetica, sans-serif", fontSize: "16px", lineHeight: 1.7, textAlign: "left" }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), activeHighlight) }} />;
     }
 
     function injectLinks(inputText: string) {
@@ -133,7 +128,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
     const containerStyle: React.CSSProperties = { 
       whiteSpace: "normal", 
-      padding: "3rem", 
+      padding: embedded ? "24px" : "clamp(20px, 4vw, 48px)",
       background: "#fff", 
       borderRadius: "8px", 
       maxHeight: embedded ? "100vh" : "85vh",
@@ -141,9 +136,9 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       overflowY: "auto",
       overflowX: "auto",
       border: embedded ? "none" : "1px solid #e2e8f0",
-      fontFamily: "'Times New Roman', Times, serif",
-      fontSize: "14px",
-      lineHeight: "1.6",
+      fontFamily: "Arial, Helvetica, sans-serif",
+      fontSize: "16px",
+      lineHeight: "1.7",
       color: "#1e293b",
       boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
     };
@@ -166,7 +161,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                lastTableIndex = mergedElements.length - 1;
                continue;
            }
-           if (lastTableIndex !== -1) {
+           if (lastTableIndex === mergedElements.length - 1) {
                const prevTable = mergedElements[lastTableIndex];
                const prevCols = prevTable.rows[0].length;
                const currCols = clonedEl.rows[0].length;
@@ -195,11 +190,9 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                        
                        if (isDuplicateHeader) {
                            prevTable.rows.push(...clonedEl.rows.slice(1));
-                       } else {
-                           prevTable.rows.push(...clonedEl.rows);
+                           prevTable.__sourceElementIds.push(...clonedEl.__sourceElementIds);
+                           continue;
                        }
-                       prevTable.__sourceElementIds.push(...clonedEl.__sourceElementIds);
-                       continue;
                    }
                }
            }
@@ -213,19 +206,19 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
-           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} forceLeftAlign={forceLeftAlign} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), searchNavigation.activeItem?.highlight ?? "")} />);
+           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} forceLeftAlign={forceLeftAlign} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), activeHighlight)} />);
         } else if (el.type === "image" && el.media_ref) {
            renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} forceLeftAlign={forceLeftAlign} /></div>);
         } else {
            const text = String(el.text || "").trim();
            if (!text) return;
-           const escaped = structuredTextHtml(el, (runText) => highlightSearchPhrase(injectLinks(escapeHtml(runText)), searchNavigation.activeItem?.highlight ?? ""));
+           const escaped = structuredTextHtml(el, (runText) => highlightSearchPhrase(injectLinks(escapeHtml(runText)), activeHighlight));
            const sourceProps = { "data-source-page": el.__pageNumber, "data-source-element-ids": el.__sourceElementIds.join(" ") };
            const savedStyle: React.CSSProperties = {
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
@@ -235,7 +228,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     return <StructuredDocumentSheetView
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
-      containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, fontFamily: "'Times New Roman', Times, serif", textAlign: forceLeftAlign ? "left" : undefined }}
+      containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, textAlign: "left" }}
       renderPages={renderPages}
     />;
   }
@@ -268,23 +261,37 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
               {doc.status === "READY" && (
                 <>
                   {doc.file_type === "PDF" && (
-                    <button className={viewMode === "PDF" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("PDF")}>Xem bản gốc (PDF)</button>
+                    <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Xem văn bản gốc</button>
                   )}
-                  <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản (Có liên kết)</button>
+                  <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản có liên kết</button>
                 </>
               )}
               <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
             </div>
 
             {doc.status === "READY" ? (
-                viewMode === "PDF" && doc.file_type === "PDF" ? (
-                   previewUrl ? (
-                       <iframe src={previewUrl || undefined} style={{ width: "100%", height: "1000px", border: "1px solid #334155", borderRadius: "8px", marginTop: "16px", background: "#f8f9fa" }} title="Nội dung tài liệu" />
-                   ) : (
-                       <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Đang tải bản xem trước...</p>
-                   )
+                viewMode === "ORIGINAL" ? (
+                   <div className="linked-document-presentation">
+                     <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
+                     <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
+                       <strong>Tài liệu liên quan</strong>
+                       {relations.length === 0 && <span>Chưa có liên kết.</span>}
+                       {relations.map(({ relation, targetDocument }) => {
+                         const isTarget = relation.target_document_id === documentId;
+                         const externalUrl = safeExternalUrl(relation.target_url);
+                         const displayTitle = targetDocument?.title ?? relation.note ?? relation.target_url ?? (isTarget ? relation.source_document_id : relation.target_document_id) ?? "Liên kết";
+                         const href = externalUrl ?? `/documents/${targetDocument?.id || (isTarget ? relation.source_document_id : relation.target_document_id)}`;
+                         return <a key={relation.id} href={href} target={externalUrl ? "_blank" : undefined} rel={externalUrl ? "noopener noreferrer" : undefined}>
+                           <span>{displayTitle}</span>
+                           <small>{relation.relation_type} {isTarget ? "⬅" : "➡"}</small>
+                         </a>;
+                       })}
+                     </aside>
+                   </div>
                ) : (
-                   <div style={{ marginTop: "16px" }}>{renderStructuredContent()}</div>
+                   <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight}>
+                     {renderStructuredContent()}
+                   </DocumentContentSearch>
                )
             ) : (
                <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>

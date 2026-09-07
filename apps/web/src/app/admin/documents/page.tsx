@@ -1,8 +1,11 @@
 "use client";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
+import { buildDocumentListQuery, DocumentListFilterValues, emptyDocumentListFilters } from "../../../components/documentListFilters";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
 interface Document { id: string; title: string; status: string; document_code: string | null; original_file_name: string; }
+interface Meta { page: number; limit: number; total: number; total_pages: number }
 
 function MultiSelect({ name, options, disabled }: { name: string, options: {id: string, label: string}[], disabled: boolean }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -78,6 +81,10 @@ export default function AdminDocumentsPage() {
   const [error, setError] = useState(""); 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [filters, setFilters] = useState<DocumentListFilterValues>(emptyDocumentListFilters);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState<Meta>({ page: 1, limit: 20, total: 0, total_pages: 0 });
+  const [listBusy, setListBusy] = useState(false);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
 
   const [accessLevel, setAccessLevel] = useState("PUBLIC");
@@ -92,35 +99,44 @@ export default function AdminDocumentsPage() {
     return response.json(); 
   }, [token]);
 
-  const load = useCallback(async () => {
+  const loadReferenceData = useCallback(async () => {
     try { 
-      const [d, c, docs, u] = await Promise.all([
+      const [d, c, u] = await Promise.all([
         request("/departments?status=ACTIVE"), 
         request("/categories?status=ACTIVE"), 
-        request("/documents"),
         request("/users")
       ]); 
       setDepartments(d.data); 
       setCategories(c.data); 
-      setDocuments(docs.data); 
       setUsers(u.data);
     } catch { 
       setError("Không thể tải dữ liệu."); 
     } 
   }, [request]);
 
+  const documentListPath = `/documents?${buildDocumentListQuery(filters, page)}`;
+  const loadDocuments = useCallback(async () => {
+    setListBusy(true); setError("");
+    try {
+      const response = await request(documentListPath);
+      setDocuments(response.data); setMeta(response.meta);
+    } catch { setError("Không thể tải danh sách tài liệu."); }
+    finally { setListBusy(false); }
+  }, [documentListPath, request]);
+
   // Initial load
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void loadReferenceData(); }, [loadReferenceData]);
+  useEffect(() => { void loadDocuments(); }, [loadDocuments]);
 
   // Auto reload for processing documents
   useEffect(() => {
     const hasProcessing = documents.some(d => d.status === "PENDING" || d.status === "PROCESSING");
     if (!hasProcessing) return;
     const interval = setInterval(() => {
-      request("/documents").then(res => setDocuments(res.data)).catch(() => {});
+      request(documentListPath).then(res => { setDocuments(res.data); setMeta(res.meta); }).catch(() => {});
     }, 3000);
     return () => clearInterval(interval);
-  }, [documents, request]);
+  }, [documentListPath, documents, request]);
 
   function uploadWithProgress(path: string, form: FormData): Promise<any> {
     return new Promise((resolve, reject) => {
@@ -183,14 +199,14 @@ export default function AdminDocumentsPage() {
       setError(e.message || "Tải lên thất bại"); 
     } finally { 
       setUploadProgress(null);
-      await load(); 
+      await loadDocuments();
     } 
   }
 
   async function retry(id: string) { 
     try { 
       await request(`/documents/${id}/process/retry`, { method: "POST" }); 
-      await load(); 
+      await loadDocuments();
     } catch { 
       setError("Không thể yêu cầu xử lý lại tài liệu."); 
     } 
@@ -200,7 +216,7 @@ export default function AdminDocumentsPage() {
     if (!confirm("Bạn có chắc muốn xóa tài liệu này? Mọi dữ liệu (file gốc, nội dung trích xuất) sẽ bị xóa.")) return; 
     try { 
       await request(`/documents/${id}`, { method: "DELETE" }); 
-      await load(); 
+      await loadDocuments();
     } catch { 
       setError("Không thể xóa tài liệu."); 
     } 
@@ -212,7 +228,7 @@ export default function AdminDocumentsPage() {
   return (
     <AdminLayout
       title="Tài liệu"
-      count={documents.length}
+      count={meta.total}
       activePath="/admin/documents"
       sidebarAction={
         <button className="primary-btn" onClick={() => setIsUploadOpen(true)}>
@@ -221,8 +237,12 @@ export default function AdminDocumentsPage() {
         </button>
       }
     >
-      <div className="grid-view">
-        {documents.map((item) => {
+      <div className="document-list-page">
+        <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
+        {error && !isUploadOpen && <p className="error">{error}</p>}
+        {!listBusy && documents.length === 0 && !error && <p className="document-empty">Không có tài liệu phù hợp với bộ lọc.</p>}
+        <div className="grid-view">
+          {documents.map((item) => {
           const ext = item.original_file_name?.split('.').pop()?.toLowerCase();
           let iconClass = "doc";
           let iconText = "DOC";
@@ -249,7 +269,9 @@ export default function AdminDocumentsPage() {
               </div>
             </div>
           );
-        })}
+          })}
+        </div>
+        <div className="document-pagination"><button className="secondary" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {meta.page} / {Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><button className="secondary" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
       </div>
 
       {isUploadOpen && (

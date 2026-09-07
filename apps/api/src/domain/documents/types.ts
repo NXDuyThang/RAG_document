@@ -16,7 +16,7 @@ export interface DocumentRecord {
   created_at: Date; updated_at: Date; deleted_at?: Date; deleted_by?: string; cleanup_pending?: boolean;
   cleanup_error?: { code: string; message: string };
 }
-export interface DocumentListFilter { page: number; limit: number; query?: string; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType }
+export interface DocumentListFilter { page: number; limit: number; query?: string; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType; access_level?: AccessLevel; created_from?: Date; created_to?: Date }
 export interface DocumentRepository {
   ensureIndexes(): Promise<void>; list(filter: DocumentListFilter, accessFilter: Record<string, unknown>): Promise<{ documents: DocumentRecord[]; total: number }>;
   findById(id: string): Promise<DocumentRecord | null>; findByCode(code: string): Promise<DocumentRecord | null>; create(record: Omit<DocumentRecord, "id">): Promise<DocumentRecord>;

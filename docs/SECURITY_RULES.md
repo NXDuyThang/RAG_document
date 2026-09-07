@@ -2,7 +2,7 @@
 
 ## 1. Xác thực
 
-- Chỉ `/api/v1/health` và `/api/v1/auth/login` không yêu cầu JWT.
+- Chỉ `/api/v1/health` và `/api/v1/auth/login` không dùng access JWT trong header. Endpoint preview bắt buộc xác thực và kiểm tra ACL trước khi đọc hoặc chuyển đổi tệp.
 - JWT có thời hạn và chứa tối thiểu `sub`, `role`, `token_version`, `iat`, `exp`; thêm `department_id` khi tài khoản có phòng ban.
 - Mỗi request bảo vệ phải kiểm tra chữ ký, hết hạn, trạng thái User và `token_version` hiện hành.
 - Khóa tài khoản hoặc thu hồi phiên phải tăng `token_version` để token cũ bị từ chối.
@@ -80,6 +80,8 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - `.env.example` chỉ chứa tên biến và giá trị mẫu không nhạy cảm.
 - Tài khoản Google Drive vận hành độc lập với tài khoản/connector của công cụ phát triển; backend chỉ dùng OAuth credential được cấu hình trực tiếp cho deployment.
 - Không đưa secret vào URL, log, lỗi, browser bundle hoặc tài liệu.
+- Chuyển đổi preview Office chỉ chạy với input/output và profile tạm do server sinh; không nhận đường dẫn từ request, không ghi nội dung tệp vào log và luôn dọn vùng tạm sau thành công hoặc lỗi.
+- LibreOffice phải chạy bằng user không đặc quyền trong host/container giới hạn tài nguyên; timeout và kích thước PDF đầu ra bắt buộc lấy từ cấu hình để giảm rủi ro tài liệu gây tiêu thụ tài nguyên bất thường.
 - CORS chỉ cho origin cấu hình; dùng HTTPS/TLS ngoài môi trường local.
 
 ## 9. Log và audit

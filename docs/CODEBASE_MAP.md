@@ -120,18 +120,24 @@ apps/
     src/app/admin/master-data-page.tsx # UI master data dùng chung, ẩn write action theo role
     src/app/admin/departments/page.tsx # Quản trị phòng ban
     src/app/admin/categories/page.tsx  # Quản trị danh mục
-    src/app/admin/documents/page.tsx   # UI Admin upload/trạng thái tài liệu F03
+    src/app/admin/documents/page.tsx   # UI Admin upload/trạng thái/tìm kiếm-lọc tài liệu F03
     src/app/admin/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 Admin)
-    src/app/admin/search/page.tsx      # Entry point Search trong Admin, dùng chung UI F06
-    src/app/documents/page.tsx         # UI User list/download tài liệu trong quyền
+    src/app/admin/search/page.tsx      # Redirect route Search cũ về kho tài liệu Admin
+    src/app/documents/page.tsx         # UI User tìm kiếm/lọc/list/download tài liệu trong quyền
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
-    src/app/search/page.tsx            # UI dùng chung keyword/semantic/hybrid; điều khiển search trên header
-    src/components/HeaderSearch.tsx    # Thanh tìm kiếm header, điều hướng theo vai trò
+    src/app/search/page.tsx            # Redirect route Search cũ về kho tài liệu User
+    src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
+    src/components/documentListFilters.ts # Kiểu, giá trị rỗng và serializer query list tài liệu
+    src/components/DocumentContentSearch.tsx # Tìm keyword tương đối/tuyệt đối và điều hướng match trong tài liệu đang mở
+    src/components/documentSearchQuery.ts # Chuẩn hóa query tương đối/tuyệt đối, tách khỏi UI để unit test
     src/components/AccountIdentity.tsx # Tên/avatar tài khoản lấy từ profile đăng nhập theo session
     src/components/HighlightedText.tsx # Tô nổi bật literal query an toàn trong excerpt F06
     src/components/SearchDocumentNavigation.tsx # Context Search tạm, highlight và cuộn tới provenance trong viewer
     src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin
-    src/components/StructuredDocumentPresentation.tsx # Typography block; phân loại layout/key-value/data table và font guard dùng chung cho viewer User/Admin
+    src/components/StructuredDocumentPresentation.tsx # Renderer block/table/image dùng chung cho semantic reader AI/Search của User/Admin
+    src/components/extractedContentPresentation.ts # Chính sách reader AI/Search thuần semantic, bỏ source geometry không ổn định và heuristic theo mẫu
+    src/components/OriginalDocumentViewer.tsx # Tải PDF preview đã kiểm tra quyền cho PDF.js
+    src/components/PdfJsViewer.tsx # Viewer PDF.js có phân trang, text layer và zoom responsive
     src/components/documentPresentation.ts # Chọn chính sách bám trái theo file type, dùng chung và test độc lập
     src/app/styles.css              # Giao diện login/admin responsive
 packages/
@@ -154,3 +160,4 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - `apps/web/src/components/StructuredDocumentSheetView.tsx` và `structuredDocumentSheets.ts`: tab sheet dùng chung cho viewer văn bản có liên kết, chọn đúng sheet theo thao tác người dùng hoặc provenance của kết quả tìm kiếm.
 - `apps/web/src/components/structuredTablePresentation.ts`: dựng hàng/cell canonical cho viewer, phục hồi merge coverage và loại trailing empty columns của spreadsheet cũ.
 - `apps/api/src/domain/processing/Chunker.ts`: chunk theo section/paragraph/table-row và lưu provenance dẫn xuất.
+- `apps/api/src/domain/documents/DocumentPreviewService.ts`: kiểm tra READY/ACL, trả PDF gốc hoặc gọi LibreOffice headless tạo PDF rendition Office trong vùng tạm cô lập.

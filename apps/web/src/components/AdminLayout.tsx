@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import HeaderSearch from "./HeaderSearch";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 
 interface AdminLayoutProps {
@@ -291,7 +290,7 @@ export default function AdminLayout({ title, count, sidebarAction, children, act
 
         <main>
           <header>
-            <div className="header-search">{headerContent ?? <HeaderSearch targetPath="/admin/search" />}</div>
+            {headerContent && <div className="header-search">{headerContent}</div>}
             <div className="header-account" style={{ display: "flex", gap: "16px", alignItems: "center" }}>
                <AccountIdentity fallbackName="Quản trị viên" fallbackInitial="A" />
             </div>

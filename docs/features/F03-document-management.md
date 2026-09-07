@@ -17,6 +17,7 @@ F01 và F02. Nghiệp vụ chỉ dùng `StorageService`; adapter `StorageProvide
 - `POST /documents/{documentId}/process/reindex` (Admin, từ `document_contents`)
 - `GET /documents/{documentId}/text`
 - `PATCH /documents/{documentId}/structured-document` (Admin)
+- `GET /documents/{documentId}/preview` (PDF gốc hoặc PDF rendition của DOC/DOCX/XLS/XLSX)
 
 Upload dùng `multipart/form-data`; metadata phải validate cùng tệp như một transaction nghiệp vụ bù trừ được.
 
@@ -56,11 +57,13 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - Download tải document, áp quyền F02, rồi stream qua backend với `Content-Disposition` an toàn.
 - Không nhận path tùy ý từ request; chống traversal và header injection.
 - Nếu storage thiếu tệp, trả lỗi phụ thuộc chuẩn và audit, không lộ path vật lý.
+- PDF được viewer Web dựng bằng PDF.js thay cho iframe phụ thuộc trình duyệt và có nút `Xem văn bản gốc`. UI không hiển thị nút xem bản gốc cho DOC/DOCX/XLS/XLSX; backend vẫn có thể tạo PDF rendition qua endpoint preview để giữ tương thích contract và không ghi ngược hoặc thay tệp gốc.
+- Endpoint preview bắt buộc access JWT, kiểm tra trạng thái `READY`, soft-delete và ACL trước khi đọc byte hoặc chạy chuyển đổi. Input/output tạm dùng tên do server sinh và luôn được dọn; đường dẫn executable, timeout và giới hạn PDF đầu ra lấy từ môi trường.
 
 ## 7. List/detail/delete
 
 - List luôn ghép filter quyền trước phân trang và count; User chỉ thấy `READY`, Admin có thể lọc mọi trạng thái chưa xóa.
-- Bộ lọc hợp lệ: từ khóa metadata, department, category, status, access level và thời gian theo OpenAPI.
+- Ô tìm mặc định chỉ khớp tương đối, không phân biệt hoa thường trên `title`; không tìm `document_code`, mô tả hay nội dung. Nút `Thêm` chỉ mở department, category, file type và status dành cho Admin; UI không hiển thị access level hoặc khoảng ngày. Mọi điều kiện được AND với ACL trước count/phân trang; User không thể dùng filter để mở rộng quyền hoặc lấy tài liệu chưa `READY`.
 - Detail User chỉ áp dụng cho `READY`; Admin xem được metadata, trạng thái và thông tin lỗi đã làm sạch. Không trả `storage_key`.
 - Delete mềm đặt `deleted_at/deleted_by/cleanup_pending`, loại khỏi mọi API/search/RAG ngay, hủy job chờ nếu có rồi enqueue cleanup tệp/chunk/relation. Cleanup thất bại giữ cờ để retry; response 204 chỉ xác nhận logical delete.
 - Quan hệ/chunk không được cascade xóa cứng ngoài quy tắc `DATA_MODEL.md`.
@@ -71,10 +74,12 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - Sai role, MIME giả, extension không khớp, quá dung lượng, tệp rỗng, metadata thiếu và allowlist sai.
 - Lỗi DB sau upload không để tệp mồ côi; lỗi enqueue đưa trạng thái có thể retry.
 - List/count theo quyền; download được phép/bị từ chối; path traversal.
+- List filter: tổ hợp hợp lệ, tham số/range ngày sai, chưa xác thực, kết quả rỗng khi không tìm thấy, tài liệu ngoài quyền không xuất hiện và request GET lặp lại cho kết quả ổn định.
 - Retry đồng thời chỉ tạo một job.
 - Delete mềm loại tài liệu khỏi list/download ngay; mô phỏng cleanup lỗi vẫn giữ `cleanup_pending` và lần retry sau xóa hết tài nguyên.
 - Thay quyền có tác dụng trên token đang còn hạn ở request tiếp theo.
 - Chỉnh sửa văn bản có cấu trúc: payload hợp lệ, payload sai, chưa đăng nhập, sai role, không tìm thấy và xung đột revision.
+- Preview: PDF gốc, Office rendition hợp lệ, tham số sai, chưa xác thực, ngoài quyền, không tìm thấy, tài liệu chưa `READY`, request lặp lại và lỗi converter.
 
 ## 8.1 Chỉnh sửa bản văn bản trên web
 
@@ -83,11 +88,11 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - `expected_revision` bắt buộc khi lưu. Repository tăng revision nguyên tử và trả `409` nếu một phiên khác đã lưu trước.
 - Validate nghiêm số trang, số phần tử, độ dài nội dung, kích thước bảng và thuộc tính định dạng tại API.
 - Bản raw extraction và tệp gốc không bị ghi đè. Chỉnh sửa thay `structured_document`, tăng content revision, chuyển tài liệu sang `PENDING` và enqueue tái tạo chunk/embedding từ `document_contents`; trong thời gian đó tài liệu không tham gia search/RAG.
-- Viewer User/Admin dùng cùng quy tắc trình bày: mỗi canonical block và line break được render nguyên trạng, không tự ghép lại bằng heuristic; source font-size PDF bất thường không được làm nội dung mất khả năng đọc. Theo yêu cầu demo mới nhất, PDF, DOC và DOCX luôn trình bày text, table cell, caption và ảnh/trang scan bám trái, kể cả khi source nhận diện alignment giữa/phải; XLS/XLSX tiếp tục giữ alignment nguồn. Tiêu đề, căn cứ, khoản/điểm, bullet và thân bài vẫn có hierarchy rõ ràng. Bảng được phân loại theo cấu trúc: key-value không viền, data table có sticky header rõ, layout header/footer giữ bố cục responsive. Khi có `headers/normalized_rows`, viewer dùng canonical cells cùng rowspan/colspan/group/page provenance, không dùng `rows` raw; repeated header và repair cột vì vậy không tái xuất hiện trên UI. Link relation và Search highlight không được làm mất định dạng này.
+- Chế độ `Nội dung trích xuất (AI/Search)` của User/Admin là semantic reader nhất quán, không cố tái tạo layout nguồn. Reader bỏ font-size, margin, indent và alignment không ổn định từ parser, chỉ giữ bold/italic/underline, phân cấp heading bằng `heading_level`, căn trái paragraph/list và dùng typography chung cho mọi định dạng. Bảng chỉ phân loại bằng hình dạng key-value/data, không dùng từ khóa của một mẫu tổ chức hay tỷ lệ cột cố định; chỉ gộp các bảng canonical liền kề khi header lặp hoàn toàn. Khi có `headers/normalized_rows`, viewer dùng canonical cells cùng rowspan/colspan/group/page provenance, không ưu tiên `rows` raw. Relation decoration và Search highlight không được làm mất text run hoặc provenance.
 
 ## 9. Tiêu chí hoàn thành
 
 - API đúng OpenAPI và audit đủ `DOCUMENT_UPLOADED`, `DOCUMENT_UPDATED`, `DOCUMENT_DOWNLOADED`, `DOCUMENT_DELETED`, `DOCUMENT_RETRY_REQUESTED`, `DOCUMENT_STRUCTURED_CONTENT_UPDATED`.
 - Storage có contract test cho local và Google Drive; đổi driver không làm thay API nghiệp vụ.
 - Việc trích xuất/chunk/embedding thuộc F04; F03 chỉ chuyển trạng thái và enqueue đúng nguồn `ORIGINAL` hoặc `CONTENT`.
-- UI Admin có form upload/trạng thái/retry; UI User chỉ thấy tài liệu được phép.
+- UI Admin có form upload/trạng thái/retry và bộ lọc phân trang; UI User chỉ tìm/lọc thấy tài liệu `READY` được phép.

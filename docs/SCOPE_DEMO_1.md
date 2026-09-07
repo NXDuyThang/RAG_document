@@ -14,7 +14,7 @@
 - Nhận PDF có lớp văn bản hoặc trang scan, DOCX, DOC, XLS và XLSX.
 - Kiểm tra quyền tải lên, phần mở rộng, MIME, dung lượng và metadata bắt buộc.
 - Lưu tệp gốc trong vùng không public; lưu checksum, phiên bản và trạng thái.
-- Xem danh sách, chi tiết, xem trực tiếp nội dung trên web (với PDF), tải xuống, cập nhật metadata, xóa và xử lý lại.
+- Xem danh sách, chi tiết và bản trình bày PDF bằng PDF.js; PDF dùng tệp gốc, DOC/DOCX/XLS/XLSX dùng PDF rendition do LibreOffice headless tạo sau khi kiểm tra quyền. Tệp gốc vẫn có thể tải xuống, cập nhật metadata, xóa và xử lý lại.
 - Admin chỉnh sửa bản văn bản có cấu trúc dùng cho trình xem web theo kiểu soạn thảo trực tiếp (đoạn, tiêu đề, danh sách, bảng và định dạng cơ bản); thao tác này không sửa tệp gốc và không phải workflow soạn thảo/phê duyệt.
 - Trạng thái xử lý: `PENDING`, `PROCESSING`, `READY`, `FAILED`.
 

@@ -3,9 +3,10 @@ const nextConfig = {
   webpack: (config) => {
     config.resolve.alias.canvas = false;
     config.resolve.alias.encoding = false;
-    
-    // Fix for pdfjs-dist Object.defineProperty on undefined error in Next.js 14 Webpack
-    config.resolve.alias['pdfjs-dist'] = 'pdfjs-dist/build/pdf.min.mjs';
+    // The unminified PDF.js bundle declares its own `__webpack_require__`, which
+    // collides with the Next.js 14 development wrapper. Alias only the package
+    // root; deep imports such as the PDF worker must keep resolving normally.
+    config.resolve.alias["pdfjs-dist$"] = "pdfjs-dist/build/pdf.min.mjs";
     
     return config;
   },

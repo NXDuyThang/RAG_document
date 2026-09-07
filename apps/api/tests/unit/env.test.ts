@@ -99,6 +99,28 @@ describe("environment configuration", () => {
     expect(() => validateEnv(source)).toThrow("Invalid environment variables: OLLAMA_OCR_MODEL");
   });
 
+  it("accepts PDF rendition configuration", () => {
+    const source = validEnvironment();
+    Object.assign(source, {
+      LIBREOFFICE_EXECUTABLE: "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+      PREVIEW_CONVERSION_TIMEOUT_MS: "60000",
+      MAX_PREVIEW_BYTES: "52428800",
+    });
+    const validated = validateEnv(source);
+    expect(validated.LIBREOFFICE_EXECUTABLE).toContain("soffice.exe");
+    expect(validated.PREVIEW_CONVERSION_TIMEOUT_MS).toBe(60000);
+  });
+
+  it("rejects an empty LibreOffice executable or invalid preview limits", () => {
+    const emptyExecutable = validEnvironment();
+    emptyExecutable.LIBREOFFICE_EXECUTABLE = " ";
+    expect(() => validateEnv(emptyExecutable)).toThrow("Invalid environment variables: LIBREOFFICE_EXECUTABLE");
+
+    const invalidLimit = validEnvironment();
+    invalidLimit.MAX_PREVIEW_BYTES = "0";
+    expect(() => validateEnv(invalidLimit)).toThrow("Invalid environment variables: MAX_PREVIEW_BYTES");
+  });
+
   it("keeps local storage backward compatible without Google Drive credentials", () => {
     const source = validEnvironment();
     expect(validateEnv(source).STORAGE_DRIVER).toBe("local");

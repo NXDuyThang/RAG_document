@@ -82,3 +82,9 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted.
 - Quyết định: `NKS_ADMIN_IDENTIFIERS` chứa danh sách Admin NKS bổ sung; `npm run sync:nks-admins` tạo hoặc nâng quyền record MongoDB tương ứng thành `ACTIVE/ADMIN` theo cách idempotent. Các identifier này bắt buộc xác thực NKS và không có mật khẩu local có thể sử dụng.
 - Lý do: người dùng xác nhận toàn bộ tài khoản trong tài liệu NKS là Admin; vẫn cần record nội bộ để JWT, audit và thu hồi phiên tuân theo cùng mô hình bảo mật.
+
+## ADR-015 — PDF rendition là nguồn trình bày web
+
+- Trạng thái: Accepted.
+- Quyết định: không dùng ONLYOFFICE. PDF hiển thị từ tệp gốc; DOC/DOCX/XLS/XLSX được LibreOffice headless chuyển thành PDF rendition tạm và tất cả được dựng bằng PDF.js. `StructuredDocument` giữ vai trò canonical ngữ nghĩa cho Search/RAG/chỉnh sửa, không chịu trách nhiệm tái tạo pixel-perfect mọi định dạng.
+- Lý do: renderer heuristic của `StructuredDocument` không thể giữ ổn định bố cục của nhiều mẫu tài liệu khác nhau. Tách presentation khỏi semantic representation giúp giữ format nguồn mà vẫn duy trì relation toàn tài liệu theo ADR-007.

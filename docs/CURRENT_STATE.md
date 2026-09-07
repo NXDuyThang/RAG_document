@@ -1,10 +1,10 @@
 # Current State
 
-- Cập nhật: 2026-09-03.
+- Cập nhật: 2026-09-07.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F01 — xác thực Admin qua API NKS.
+- Feature hiện tại: F03 — tìm kiếm và lọc danh sách tài liệu.
 
 ## Đã hoàn thành
 
@@ -12,6 +12,31 @@
 
 - Avatar và tên hiển thị của tài khoản được căn về mép phải header trên cả giao diện User và Admin, kể cả khi header không có nội dung tìm kiếm.
 - Validation toàn repository: lint, typecheck, 191 unit tests, 77 integration tests và production build PASS.
+
+### F01 — Sửa biểu mẫu tạo tài khoản — 2026-09-08
+
+- Form Admin dùng `select` cho vai trò và phòng ban thay vì cho nhập tự do; khi tạo `USER`, phòng ban hoạt động là bắt buộc đúng với validation backend. Giới hạn username, password và tên hiển thị được đồng bộ với API.
+- UI đọc mã/trạng thái/thông tin lỗi từ API để phân biệt dữ liệu sai, tài khoản trùng, hết phiên, thiếu quyền và lỗi hệ thống; nút gửi có trạng thái chờ và chặn gửi lặp.
+
+### F03 — Tìm kiếm và lọc danh sách tài liệu — 2026-09-07
+
+- Trang `/documents` và `/admin/documents` mặc định chỉ hiện ô tìm tương đối theo tên tài liệu; nút `Thêm` mới mở phòng ban, danh mục, loại tệp và trạng thái dành cho Admin. UI không hiển thị bộ lọc quyền truy cập hoặc khoảng ngày.
+- `GET /documents` validate toàn bộ query, ghép bộ lọc với ACL trước count/phân trang; User vẫn chỉ nhận tài liệu `READY` có quyền. `query` chỉ khớp một phần `title`, không tìm mã hoặc mô tả.
+- UI hiển thị tổng kết quả, trạng thái rỗng, áp dụng/xóa lọc và phân trang; polling trạng thái ở Admin giữ nguyên bộ lọc đang dùng.
+- Thanh tìm nội dung đã được bỏ khỏi header; `/search` và `/admin/search` cũ chuyển hướng về kho tương ứng. Trang chi tiết tài liệu READY của User/Admin mở mặc định ở `Xem văn bản có liên kết` và chỉ tại chế độ này mới hiện form tìm keyword tương đối/tuyệt đối ở phía trên. Trước khi tìm chỉ hiện nội dung toàn chiều rộng; sau khi submit mới chia danh sách kết quả 45% và nội dung 55%. Kết quả có tổng vị trí, tên mục, trang, excerpt và nút mở rộng toàn đoạn, không hiện tổng tài liệu. Chỉ PDF có thêm nút `Xem văn bản gốc`; các định dạng khác không hiện nút này.
+- Phân trang ở danh sách tài liệu User/Admin được neo cuối vùng nội dung để nằm ngang đáy với nút đăng xuất khi danh sách ngắn. Nút phân trang, nút bộ lọc, ô nhập và ô chọn dùng chung chiều cao 44px cùng bảng màu xanh dương/xám đậm.
+- Trang chi tiết Admin ẩn biểu mẫu `Thêm liên kết` khi chuyển sang `Xem văn bản gốc`; danh sách liên kết hiện có vẫn được giữ để tham khảo. Biểu mẫu tạo liên kết chỉ xuất hiện trong `Xem văn bản có liên kết`.
+- Integration test bao phủ tổ hợp filter hợp lệ, query/ID/khoảng ngày sai, chưa xác thực, tài liệu ngoài quyền, tập rỗng và request lặp lại ổn định. Validation: lint, typecheck, 191 unit tests, 77 integration tests và production build PASS.
+
+### F03 — Viewer PDF.js và PDF rendition — 2026-09-07
+
+- Trang chi tiết User/Admin dựng PDF bằng PDF.js với text layer, phân trang và zoom; không còn phụ thuộc PDF iframe của trình duyệt.
+- Next.js 14 dùng exact alias `pdfjs-dist$` tới bundle minify để tránh biến nội bộ `__webpack_require__` của PDF.js xung đột với development wrapper; deep import worker không bị alias nên vẫn được bundle riêng và không còn lỗi `Object.defineProperty called on non-object`.
+- PDF dùng byte gốc; DOC/DOCX/XLS/XLSX được LibreOffice headless chuyển thành PDF rendition tạm và cùng hiển thị qua PDF.js. ONLYOFFICE và grant tải riêng đã được loại bỏ.
+- Endpoint `/documents/{documentId}/preview` bắt buộc JWT, READY và ACL; converter dùng tên/profile tạm do server sinh, timeout/giới hạn đầu ra cấu hình qua môi trường và không sửa tệp gốc.
+- `StructuredDocument` tiếp tục phục vụ nội dung ngữ nghĩa, Search/RAG và chỉnh sửa canonical; không còn là nguồn duy nhất cho bản trình bày trung thực. Quan hệ chính thức vẫn ở cấp toàn tài liệu và hiển thị cạnh trang chi tiết.
+- Chế độ `Nội dung trích xuất (AI/Search)` được chuẩn hóa riêng: hierarchy dựa trên type/`heading_level`, typography 16px nhất quán, bỏ source geometry dễ vỡ, bảng không còn regex hành chính hoặc tỷ lệ 38/62 theo một mẫu và chỉ gộp continuation khi hai header liền kề trùng hoàn toàn. Bản trình bày PDF có liên kết không thay đổi bởi chỉnh sửa này.
+- Validation toàn repository: lint, typecheck, 186 unit tests, 76 integration tests, production build và OpenAPI YAML parse đều PASS.
 
 ### F01 — Driver xác thực Admin NKS — 2026-09-03
 
@@ -94,7 +119,7 @@
 - Response không trả embedding/chunk đầy đủ/ACL/storage key; excerpt được làm sạch, giới hạn độ dài, ưu tiên trọn câu/mệnh đề, không cắt đôi từ và React render escaped.
 - Chuẩn hóa readable text sửa các ranh giới parser làm dính trong excerpt hiện có và semantic text mới, đồng thời bảo toàn version/số thập phân/ngày/URL.
 - Dấu ngoặc kép phân biệt ý định ở mọi mode: `"Sông Đà"` tìm tuyệt đối theo nguyên cụm và không trộn vector candidate, còn `Sông Đà` giữ cách tìm tương đối của mode đã chọn; HYBRID hợp nhất keyword/semantic theo RRF cho truy vấn không bao ngoặc.
-- UI dùng chung tại `/search` và `/admin/search` mặc định chỉ hiện ô từ khóa cùng nút `Thêm`/`Tìm kiếm`; `Thêm` bung vùng nâng cao chứa mode và loại tệp, còn thao tác ẩn không reset filter. Kết quả hiển thị tổng số tài liệu và nhóm match theo tài liệu có collapse/expand. Phân trang được tính lại từ phần đang hiển thị: tài liệu mở tính theo số match, tài liệu đóng chỉ tính một dòng tiêu đề, nên tổng số trang giảm khi thu gọn và trang hiện tại được clamp tự động. Nhóm tài liệu giữ thứ tự liên quan còn match trong từng tài liệu sắp theo trang tăng dần (không có trang nằm cuối), rồi theo dòng/chunk/vị trí nguồn. Route Admin dùng viewer `/admin/documents/{documentId}`. Mỗi kết quả chỉ trình bày tên tài liệu, tên mục và `Trang N` khi có; khối excerpt có thể nhấn để tải chi tiết gồm element nguồn đầy đủ và một element lân cận mỗi phía qua API đã kiểm tra quyền. UI không hiển thị source location, sheet/range, mã, phiên bản, loại kết quả, số lần xuất hiện, provenance kỹ thuật hay điểm liên quan.
+- UI tìm kiếm nhiều tài liệu cũ tại `/search` và `/admin/search` đã được thay bằng redirect theo yêu cầu ngày 2026-09-07. Contract backend ba mode vẫn còn để không phá consumer API; giao diện hiện chỉ tìm nội dung keyword trong tài liệu đang mở.
 - Khi mở từ Search, tài liệu xuất hiện trong panel phải nên form và kết quả Search không mất; bố cục desktop chia danh sách/viewer theo tỷ lệ 45/55 và màn hình hẹp xếp dọc. Panel embedded chỉ render bản văn bản có liên kết, không mang theo layout/metadata/thao tác/relation UI của trang chi tiết; viewer tìm element nguồn theo `element_ids` (fallback theo trang), rồi cuộn tới cụm khớp được tô nổi bật. Context mở kết quả và cụm highlight chỉ lưu tạm trong `sessionStorage`, không tạo relation/anchor chính thức và không đưa truy vấn lên URL.
 - Search response trả định danh/chỉ số chunk an toàn sau lọc quyền và `total_matches`/`total_documents`; không giả metadata match thành chunk và vẫn không trả chunk đầy đủ hoặc embedding.
 - Unit/integration test bao phủ ranking/RRF, nhiều chunk cùng document, provenance, invalid query, unauthenticated, ACL giữa phòng ban, trạng thái/deleted, filter, Ollama lỗi/embedding sai và rate limit.
@@ -210,6 +235,7 @@
 
 ## Blocker
 
+- PDF rendition Office cần acceptance bằng LibreOffice thật trên host/container vận hành; test tự động hiện dùng converter giả để kiểm tra API, ACL và trạng thái mà không phụ thuộc binary hệ thống.
 - Không có blocker mã nguồn cho F01; snapshot GitHub dùng lịch sử sạch, không chứa commit cũ có credential.
 - Không có blocker mã nguồn cho F02. Test integration MongoDB xác minh filter BSON/ObjectId dùng trong production adapter; chưa chạy thao tác ghi thử lên Atlas để tránh làm thay đổi dữ liệu ngoài workspace.
 - Việc vận hành còn lại ngoài source: rotate credential có dạng thật từng xuất hiện trong `.env.example`; việc này cần quyền MongoDB Atlas và không được AI tự thực hiện.
@@ -300,7 +326,7 @@ npm run lint              PASS
 npm run typecheck         PASS
 npm run test              PASS (96 tests)
 npm run test:integration  PASS (66 tests)
-npm run build             PASS (/search và /admin/search generated)
+npm run build             PASS (`/search` và `/admin/search` là redirect tĩnh)
 Atlas semantic acceptance BLOCKED (phụ thuộc document READY/index vận hành)
 ```
 # Cập nhật pipeline structure-first (2026-08-24)

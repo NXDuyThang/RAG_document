@@ -37,6 +37,7 @@ Biến môi trường phải được mô tả trong `.env.example`; không đư
 ### Chọn private storage
 
 - Local development tiếp tục dùng `STORAGE_DRIVER=local` và `STORAGE_LOCAL_ROOT=./var/private-files`; không cần biến Google Drive.
+- Viewer dùng PDF.js cho mọi định dạng. Cài LibreOffice trên host/container API để tạo PDF rendition cho DOC/DOCX/XLS/XLSX; đặt `LIBREOFFICE_EXECUTABLE` thành `soffice` hoặc đường dẫn tuyệt đối, đồng thời cấu hình `PREVIEW_CONVERSION_TIMEOUT_MS` và `MAX_PREVIEW_BYTES`. Conversion chạy với profile tạm riêng cho từng request và không cần ONLYOFFICE Document Server.
 - Deployment có persistent Google Drive dùng `STORAGE_DRIVER=google_drive` cùng `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, `GOOGLE_DRIVE_REFRESH_TOKEN` và `GOOGLE_DRIVE_FOLDER_ID` trong secret manager của backend.
 - Credential phải thuộc tài khoản Google Drive vận hành riêng, không liên quan tài khoản/connector Codex. Dùng OAuth offline access với scope tối thiểu `https://www.googleapis.com/auth/drive.file`; folder đích phải được chính OAuth client tạo hoặc được cấp cho app qua file picker để scope này truy cập được.
 - Quy trình một lần: bật Google Drive API trong Google Cloud project của tài khoản vận hành; cấu hình OAuth consent và thêm tài khoản làm test user nếu app còn Testing; tạo OAuth client có redirect URI của công cụ cấp token; authorize bằng đúng tài khoản Drive với `access_type=offline`; lưu refresh token vào secret manager; dùng cùng token/client tạo folder riêng rồi lấy `id` làm `GOOGLE_DRIVE_FOLDER_ID`.
@@ -106,8 +107,8 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 
 ### Vận hành F06
 
-- API cung cấp `GET /api/v1/search` với ba mode `KEYWORD`, `SEMANTIC`, `HYBRID`; response phân biệt `CHUNK`/`METADATA`, thống kê tổng match/tài liệu. UI dùng chung tại `/search` và `/admin/search` nhóm các match theo tài liệu; route Admin mở kết quả bằng trang chi tiết Admin và vẫn để backend kiểm tra quyền lại.
-- Startup tạo text index `documents_search_text` trên mã/tiêu đề/mô tả và `document_chunks_search_text` trên nội dung với `default_language: none` để không stem sai tiếng Việt.
+- API vẫn cung cấp `GET /api/v1/search` với ba mode `KEYWORD`, `SEMANTIC`, `HYBRID` để giữ tương thích backend. UI nhiều tài liệu cũ không còn điểm vào; `/search` và `/admin/search` chuyển hướng về kho tương ứng. Trang chi tiết `READY` mở mặc định ở `Xem văn bản có liên kết`; tìm keyword tương đối/tuyệt đối chỉ xuất hiện tại chế độ này. Chỉ PDF hiển thị thêm `Xem văn bản gốc`.
+- Startup tạo text index `documents_search_text` trên mã/tiêu đề/mô tả và `document_chunks_search_text` trên nội dung với `default_language: none` để không stem sai tiếng Việt. Cả Search F06 và từ khóa trong `GET /documents` dùng lại `documents_search_text`; không tạo text index thứ hai trên collection `documents`.
 - Semantic/hybrid dùng Atlas Vector Search index `MONGODB_VECTOR_INDEX` mô tả ở F04. Filter `document_id` phải tồn tại trong definition; API luôn lấy danh sách document `READY` có quyền trước rồi đưa danh sách đó vào keyword và vector retrieval.
 - `SEARCH_KEYWORD_CANDIDATES`, `SEARCH_VECTOR_CANDIDATES`, `SEARCH_RRF_K`, `EMBEDDING_DIMENSIONS`, `OLLAMA_EMBEDDING_MODEL` và `SEARCH_RATE_LIMIT_PER_MINUTE` phải khớp môi trường. Keyword vẫn dùng được khi Ollama lỗi; semantic/hybrid trả `503 DEPENDENCY_UNAVAILABLE`.
 - Structured log Search chỉ có mode, latency và các count; không ghi query, chunk đầy đủ, vector hoặc ACL. Search response chỉ trả metadata tài liệu an toàn, excerpt tối đa và trang/vị trí nguồn.
