@@ -91,7 +91,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
           gap: 24px;
         }
         .dark-theme .header-search { flex: 1; min-width: 0; }
-        .dark-theme .header-account { flex-shrink: 0; }
+        .dark-theme .header-account { flex-shrink: 0; margin-left: auto; }
         .dark-theme .content { padding: 32px; flex: 1; overflow-y: auto; }
         .dark-theme h2 { margin: 0 0 24px 0; font-size: 1.5rem; color: white; }
         
