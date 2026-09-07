@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
-import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
+import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, hasAdjacentPreviousTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
 import StructuredDocumentSheetView from "../../../components/StructuredDocumentSheetView";
 import OriginalDocumentViewer from "../../../components/OriginalDocumentViewer";
 import DocumentContentSearch from "../../../components/DocumentContentSearch";
@@ -161,7 +161,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                lastTableIndex = mergedElements.length - 1;
                continue;
            }
-           if (lastTableIndex === mergedElements.length - 1) {
+           if (hasAdjacentPreviousTable(lastTableIndex, mergedElements.length)) {
                const prevTable = mergedElements[lastTableIndex];
                const prevCols = prevTable.rows[0].length;
                const currCols = clonedEl.rows[0].length;

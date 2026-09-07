@@ -38,6 +38,10 @@ export interface PresentationRow {
   cells: PresentationCell[];
 }
 
+export function hasAdjacentPreviousTable(lastTableIndex: number, elementCount: number): boolean {
+  return lastTableIndex >= 0 && lastTableIndex === elementCount - 1;
+}
+
 export function normalizedPresentationRows(element: PresentationTableElement): PresentationRow[] {
   if (element.headers?.length && element.normalized_rows?.length) {
     const headers = [...element.headers].sort((left, right) => left.column - right.column);

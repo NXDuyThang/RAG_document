@@ -1,12 +1,18 @@
 # Current State
 
-- Cập nhật: 2026-09-07.
+- Cập nhật: 2026-09-08.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F03 — tìm kiếm và lọc danh sách tài liệu.
+- Feature hiện tại: F03 — sửa lỗi hiển thị XLSX.
 
 ## Đã hoàn thành
+
+### F03 — Sửa lỗi hiển thị XLSX — 2026-09-08
+
+- Trang chi tiết User/Admin không còn truy cập bảng trước khi bảng đầu tiên của workbook được thêm vào danh sách trình bày; XLSX bắt đầu bằng phần tử bảng không còn gây client-side exception.
+- Thêm regression test cho trạng thái chưa có bảng trước và các trạng thái ghép/không ghép hợp lệ.
+- Validation toàn repository: lint, typecheck, 192 unit tests, 77 integration tests và production build PASS.
 
 ### F01 — Căn phải định danh tài khoản — 2026-09-08
 

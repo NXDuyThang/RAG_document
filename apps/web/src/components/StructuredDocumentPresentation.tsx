@@ -5,7 +5,7 @@ import type { StructuredElementDto, StructuredElementStyleDto } from "@document-
 import { normalizedPresentationRows } from "./structuredTablePresentation";
 import { forceLeftAlignedStyle } from "./documentPresentation";
 import { classifyExtractedTable, extractedBlockStyle, extractedSourceStyle, type ExtractedTableRole } from "./extractedContentPresentation";
-export { normalizedPresentationRows } from "./structuredTablePresentation";
+export { hasAdjacentPreviousTable, normalizedPresentationRows } from "./structuredTablePresentation";
 export { forceLeftAlignedStyle, usesLeftAlignedDocumentPresentation } from "./documentPresentation";
 
 interface TableProps {

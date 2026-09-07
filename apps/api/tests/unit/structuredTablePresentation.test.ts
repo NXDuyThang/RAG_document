@@ -1,4 +1,10 @@
-import { normalizedPresentationRows } from "../../../web/src/components/structuredTablePresentation";
+import { hasAdjacentPreviousTable, normalizedPresentationRows } from "../../../web/src/components/structuredTablePresentation";
+
+test("does not merge the first spreadsheet table with a missing predecessor", () => {
+  expect(hasAdjacentPreviousTable(-1, 0)).toBe(false);
+  expect(hasAdjacentPreviousTable(0, 1)).toBe(true);
+  expect(hasAdjacentPreviousTable(0, 2)).toBe(false);
+});
 
 test("trims legacy trailing empty spreadsheet columns and restores merged header coverage", () => {
   const title = "NGÂN HÀNG ĐỀ DỰ ÁN";
