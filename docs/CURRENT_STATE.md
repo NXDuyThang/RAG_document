@@ -8,6 +8,11 @@
 
 ## Đã hoàn thành
 
+### F01 — Căn phải định danh tài khoản — 2026-09-08
+
+- Avatar và tên hiển thị của tài khoản được căn về mép phải header trên cả giao diện User và Admin, kể cả khi header không có nội dung tìm kiếm.
+- Validation toàn repository: lint, typecheck, 191 unit tests, 77 integration tests và production build PASS.
+
 ### F01 — Driver xác thực Admin NKS — 2026-09-03
 
 - `ADMIN_AUTH_DRIVER=local` giữ đăng nhập MongoDB/bcrypt cũ; `nks` ánh xạ Admin allowlist và xác thực ngoài qua endpoint cấu hình bằng multipart form-data. Tài khoản `ACTIVE` khác dùng bcrypt trước và thử NKS bằng username/email nếu mật khẩu local không khớp; response NKS phải có `access_token` mới được chấp nhận. Kiểm tra trực tiếp ngày 2026-09-03 xác nhận `/api/nks/user/login` trả đăng nhập hợp lệ, còn `/api/user/login` trong DOCX trả 404.
