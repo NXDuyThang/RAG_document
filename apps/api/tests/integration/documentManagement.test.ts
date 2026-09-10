@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import fs from "fs/promises";
 import JSZip from "jszip";
 import { createApp } from "../../src/app";
-import type { DocumentListFilter, DocumentRecord, DocumentRepository } from "../../src/domain/documents/types";
+import type { DocumentListFilter, DocumentRecord, DocumentRepository, RecentlyOpenedRepository } from "../../src/domain/documents/types";
 import type { UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
@@ -22,11 +22,19 @@ class Documents implements DocumentRepository {
     if (filter.department_id) records = records.filter((item) => item.department_id === filter.department_id);
     if (filter.category_id) records = records.filter((item) => item.category_id === filter.category_id);
     if (filter.status) records = records.filter((item) => item.status === filter.status);
-    if (filter.file_type) records = records.filter((item) => item.file_type === filter.file_type);
+    const fileTypes = filter.file_types ?? (filter.file_type ? [filter.file_type] : []);
+    if (fileTypes.length > 0) records = records.filter((item) => fileTypes.includes(item.file_type));
     if (filter.access_level) records = records.filter((item) => item.access_level === filter.access_level);
     if (filter.created_from) records = records.filter((item) => item.created_at >= filter.created_from!);
     if (filter.created_to) records = records.filter((item) => item.created_at <= filter.created_to!);
-    records.sort((left, right) => right.created_at.getTime() - left.created_at.getTime());
+    const sortBy = filter.sort_by ?? "created_at";
+    const direction = filter.sort_order === "asc" ? 1 : -1;
+    records.sort((left, right) => {
+      const compared = sortBy === "title"
+        ? left.title.localeCompare(right.title, "vi", { sensitivity: "base", numeric: true })
+        : left.created_at.getTime() - right.created_at.getTime();
+      return compared === 0 ? left.id.localeCompare(right.id) : compared * direction;
+    });
     const total = records.length; const start = (filter.page - 1) * filter.limit;
     return { documents: records.slice(start, start + filter.limit), total };
   }
@@ -41,16 +49,58 @@ class Documents implements DocumentRepository {
   async failCleanup(id: string, error: { code: string; message: string }) { const record = await this.findById(id); if (record) { record.cleanup_pending = true; record.cleanup_error = error; } }
 }
 class Storage { files = new Map<string, Buffer>(); failDelete = false; async save(input: { content?: Buffer; temporaryPath?: string }) { const key = new ObjectId().toHexString(); const content = input.content ?? await fs.readFile(input.temporaryPath!); this.files.set(key, content); return key; } async read(key: string) { const file = this.files.get(key); if (!file) throw new Error("missing"); return file; } async delete(key: string) { if (this.failDelete) throw new Error("cleanup"); this.files.delete(key); } }
+class RecentDocuments implements RecentlyOpenedRepository {
+  private readonly opened = new Map<string, Date>(); private clock = Date.now();
+  constructor(private readonly documents: Documents) {}
+  async ensureIndexes() {}
+  async recordOpen(userId: string, documentId: string) { this.opened.set(`${userId}:${documentId}`, new Date(++this.clock)); }
+  async listRecent(userId: string, limit: number, access: Record<string, unknown>) {
+    let records = [...this.opened.entries()].filter(([key]) => key.startsWith(`${userId}:`)).map(([key, opened_at]) => ({ document: this.documents.records.find((item) => item.id === key.slice(userId.length + 1)), opened_at })).filter((row): row is { document: DocumentRecord; opened_at: Date } => Boolean(row.document) && !row.document!.deleted_at);
+    if (access.status === "READY") records = records.filter((row) => row.document.status === "READY");
+    if (Array.isArray(access.$or)) records = records.filter((row) => (access.$or as Array<Record<string, unknown>>).some((clause) => clause.access_level === row.document.access_level && (clause.department_id === undefined || String(clause.department_id) === row.document.department_id) && (clause.allowed_department_ids === undefined || row.document.allowed_department_ids.includes(String(clause.allowed_department_ids))) && (clause.allowed_user_ids === undefined || row.document.allowed_user_ids.includes(String(clause.allowed_user_ids)))));
+    return records.sort((left, right) => right.opened_at.getTime() - left.opened_at.getTime()).slice(0, limit);
+  }
+}
 
 const secret = "document-integration-secret-long-enough";
 const departmentId = "64b000000000000000000001";
 const otherDepartmentId = "64b000000000000000000099";
 const categoryId = "64c000000000000000000001";
-async function fixture() { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const previewConverter = { convert: jest.fn(async () => Buffer.from("%PDF-1.7 office rendition")) }; const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, storage, previewConverter, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, previewConverter, adminToken: await login("admin"), userToken: await login("user") }; }
+async function fixture() { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const recentlyOpened = new RecentDocuments(documents); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const previewConverter = { convert: jest.fn(async () => Buffer.from("%PDF-1.7 office rendition")) }; const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, recentlyOpened, storage, previewConverter, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, previewConverter, adminToken: await login("admin"), userToken: await login("user") }; }
 
 describe("F03 document lifecycle API", () => {
   let logSpy: jest.SpyInstance; beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); }); afterEach(() => logSpy.mockRestore());
   it("uploads a valid PDF as PENDING and rejects invalid metadata or role", async () => { const { app, adminToken, userToken } = await fixture(); const valid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Quy trình").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "demo.pdf", contentType: "application/pdf" }); expect(valid.status).toBe(201); expect(valid.body.data.status).toBe("PENDING"); const userUpload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${userToken}`).field("title", "X").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(userUpload.status).toBe(403); const invalid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "X").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "INVALID").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(invalid.status).toBe(400); });
+  it("records recently opened documents idempotently and reapplies current access", async () => {
+    const { app, documents, userToken } = await fixture();
+    const now = new Date(); const base = { original_file_name: "recent.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, category_id: categoryId, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now };
+    const first = await documents.create({ ...base, title: "Tài liệu đầu", checksum_sha256: "recent-1", department_id: departmentId, access_level: "PUBLIC" });
+    const second = await documents.create({ ...base, title: "Tài liệu sau", checksum_sha256: "recent-2", department_id: departmentId, access_level: "PUBLIC" });
+    const hidden = await documents.create({ ...base, title: "Ngoài quyền", checksum_sha256: "recent-hidden", department_id: otherDepartmentId, access_level: "DEPARTMENT" });
+    const auth = { Authorization: `Bearer ${userToken}` };
+    expect((await request(app).post(`/api/v1/documents/${first.id}/open`).set(auth)).status).toBe(204);
+    expect((await request(app).post(`/api/v1/documents/${second.id}/open`).set(auth)).status).toBe(204);
+    expect((await request(app).post(`/api/v1/documents/${first.id}/open`).set(auth)).status).toBe(204);
+    const recent = await request(app).get("/api/v1/documents/recent?limit=2").set(auth);
+    expect(recent.status).toBe(200); expect(recent.body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]); expect(recent.body.data[0]).toEqual(expect.objectContaining({ recently_opened_at: expect.any(String) }));
+    expect((await request(app).post(`/api/v1/documents/${hidden.id}/open`).set(auth)).status).toBe(404);
+    expect((await request(app).post("/api/v1/documents/64b000000000000000000099/open").set(auth)).status).toBe(404);
+    expect((await request(app).post("/api/v1/documents/not-an-id/open").set(auth)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/recent?limit=0").set(auth)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/recent")).status).toBe(401);
+    first.access_level = "RESTRICTED"; first.allowed_user_ids = [];
+    expect((await request(app).get("/api/v1/documents/recent").set(auth)).body.data.map((item: { id: string }) => item.id)).toEqual([second.id]);
+  });
+  it("returns AI summary only through an authorized document DTO", async () => {
+    const { app, documents, userToken } = await fixture(); const now = new Date("2026-09-10T10:00:00.000Z");
+    const record = await documents.create({ title: "Tài liệu có tóm tắt", original_file_name: "summary.pdf", storage_key: "key", file_type: "PDF", mime_type: "application/pdf", file_size: 12, checksum_sha256: "summary-ready", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, ai_summary: "Đây là bản tóm tắt được phép xem.", ai_summary_status: "READY", ai_summary_model: "chat-model", ai_summary_content_revision: 0, ai_summary_updated_at: now, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+    const authorized = await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`);
+    expect(authorized.status).toBe(200); expect(authorized.body.data).toEqual(expect.objectContaining({ ai_summary: "Đây là bản tóm tắt được phép xem.", ai_summary_status: "READY", ai_summary_model: "chat-model", ai_summary_content_revision: 0, ai_summary_updated_at: now.toISOString() }));
+    record.access_level = "RESTRICTED";
+    const denied = await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`);
+    expect(denied.status).toBe(404); expect(JSON.stringify(denied.body)).not.toContain("bản tóm tắt");
+    expect((await request(app).get(`/api/v1/documents/${record.id}`)).status).toBe(401);
+  });
   it("preserves a Vietnamese UTF-8 filename received through multipart", async () => { const { app, adminToken } = await fixture(); const response = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Người lái đò Sông Đà").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf", contentType: "application/pdf" }); expect(response.status).toBe(201); expect(response.body.data.original_file_name).toBe("NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf"); });
   it("searches and filters document metadata without expanding document access", async () => {
     const { app, documents, userToken } = await fixture();
@@ -70,6 +120,47 @@ describe("F03 document lifecycle API", () => {
     expect((await request(app).get("/api/v1/documents?created_from=2026-09-01T00:00:00.000Z&created_to=2026-08-01T00:00:00.000Z").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
     expect((await request(app).get("/api/v1/documents?department_id=invalid").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
     expect((await request(app).get("/api/v1/documents")).status).toBe(401);
+  });
+  it("sorts the authorized result set by Vietnamese title before pagination", async () => {
+    const { app, documents, userToken } = await fixture();
+    const now = new Date("2026-09-01T00:00:00.000Z");
+    const base = { original_file_name: "sort.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, category_id: categoryId, department_id: departmentId, access_level: "PUBLIC" as const, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now };
+    await documents.create({ ...base, title: "Báo cáo 10", checksum_sha256: "sort-b10" });
+    const first = await documents.create({ ...base, title: "Báo cáo 2", checksum_sha256: "sort-b2" });
+    const second = await documents.create({ ...base, title: "Áp dụng", checksum_sha256: "sort-a" });
+    await documents.create({ ...base, title: "Bí mật", checksum_sha256: "sort-hidden", department_id: otherDepartmentId, access_level: "DEPARTMENT" });
+
+    const ascending = await request(app).get("/api/v1/documents?sort_by=title&sort_order=asc&page=1&limit=2").set("Authorization", `Bearer ${userToken}`);
+    const descending = await request(app).get("/api/v1/documents?sort_by=title&sort_order=desc").set("Authorization", `Bearer ${userToken}`);
+    expect(ascending.status).toBe(200);
+    expect(ascending.body.data.map((item: { id: string }) => item.id)).toEqual([second.id, first.id]);
+    expect(ascending.body.meta).toEqual({ page: 1, limit: 2, total: 3, total_pages: 2 });
+    expect(descending.body.data.map((item: { title: string }) => item.title)).toEqual(["Báo cáo 10", "Báo cáo 2", "Áp dụng"]);
+    expect((await request(app).get("/api/v1/documents?sort_by=updated_at").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents?sort_by=title&sort_order=sideways").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+  });
+  it("ANDs filter dimensions while ORing equivalent file types inside one group", async () => {
+    const { app, documents, userToken } = await fixture();
+    const now = new Date("2026-09-02T00:00:00.000Z");
+    const base = { original_file_name: "sheet.xls", storage_key: "key", mime_type: "application/vnd.ms-excel", file_size: 12, category_id: categoryId, department_id: departmentId, access_level: "PUBLIC" as const, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now };
+    const xls = await documents.create({ ...base, title: "Bảng tính cũ", file_type: "XLS", checksum_sha256: "filter-xls" });
+    const xlsx = await documents.create({ ...base, title: "Bảng tính mới", file_type: "XLSX", original_file_name: "sheet.xlsx", mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", checksum_sha256: "filter-xlsx" });
+    await documents.create({ ...base, title: "Văn bản Word", file_type: "DOCX", original_file_name: "doc.docx", mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", checksum_sha256: "filter-docx" });
+    await documents.create({ ...base, title: "Bảng tính không có quyền", file_type: "XLSX", checksum_sha256: "filter-hidden", access_level: "RESTRICTED" });
+    await documents.create({ ...base, title: "Bảng tính khác phòng", file_type: "XLSX", checksum_sha256: "filter-other-department", department_id: otherDepartmentId });
+
+    const url = `/api/v1/documents?department_id=${departmentId}&category_id=${categoryId}&status=READY&file_types=XLS&file_types=XLSX&sort_by=title&sort_order=asc`;
+    const grouped = await request(app).get(url).set("Authorization", `Bearer ${userToken}`);
+    expect(grouped.status).toBe(200);
+    expect(grouped.body.data.map((item: { id: string }) => item.id).sort()).toEqual([xls.id, xlsx.id].sort());
+    expect(grouped.body.meta.total).toBe(2);
+
+    const legacy = await request(app).get("/api/v1/documents?file_type=XLS").set("Authorization", `Bearer ${userToken}`);
+    expect(legacy.status).toBe(200);
+    expect(legacy.body.data.map((item: { id: string }) => item.id)).toEqual([xls.id]);
+    expect((await request(app).get("/api/v1/documents?file_types=XLS&file_types=EXE").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents?file_type=XLS&file_types=XLSX").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents?file_types=XLS")).status).toBe(401);
   });
   it("hides non-ready documents, then permits download after READY", async () => { const { app, documents, storage, userToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Public", original_file_name: "public.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "x", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "PENDING", processing_attempts: 0, chunk_count: 0, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404); record.status = "READY"; const download = await request(app).get(`/api/v1/documents/${record.id}/download`).set("Authorization", `Bearer ${userToken}`); expect(download.status).toBe(200); expect(download.headers["content-disposition"]).toContain("public.pdf"); });
   it("applies an access change on the next request with the same token", async () => { const { app, documents, storage, adminToken, userToken } = await fixture(); const now = new Date(); const record = await documents.create({ title: "Restricted", original_file_name: "restricted.pdf", storage_key: await storage.save({ content: Buffer.from("%PDF-1.7") }), file_type: "PDF", mime_type: "application/pdf", file_size: 8, checksum_sha256: "z", category_id: categoryId, department_id: otherDepartmentId, access_level: "DEPARTMENT", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now }); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404); expect((await request(app).patch(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${adminToken}`).send({ access_level: "PUBLIC" })).status).toBe(200); expect((await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(200); });

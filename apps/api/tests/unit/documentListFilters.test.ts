@@ -1,24 +1,54 @@
-import { buildDocumentListQuery, emptyDocumentListFilters } from "../../../web/src/components/documentListFilters";
+import { buildDocumentListQuery, buildDocumentSearchQuery, countActiveDocumentFilters, emptyDocumentListFilters, isDefaultDocumentListFilters } from "../../../web/src/components/documentListFilters";
 import { buildDocumentSearchSources, documentHighlightQuery, searchDocumentSources } from "../../../web/src/components/documentSearchQuery";
+import { FILE_TYPE_FILTER_GROUPS, FILE_TYPES } from "@document-rag/contracts";
 
 describe("document list filter query", () => {
+  it("covers every supported file type exactly once in the shared filter catalog", () => {
+    const groupedTypes = FILE_TYPE_FILTER_GROUPS.flatMap((group) => [...group.fileTypes]);
+    expect([...groupedTypes].sort()).toEqual([...FILE_TYPES].sort());
+    expect(new Set(groupedTypes).size).toBe(groupedTypes.length);
+  });
+
   it("omits empty filters and always sends pagination", () => {
-    expect(buildDocumentListQuery(emptyDocumentListFilters, 2, 10)).toBe("page=2&limit=10");
+    expect(buildDocumentListQuery(emptyDocumentListFilters, 2, 10)).toBe("page=2&limit=10&sort_by=created_at&sort_order=desc");
+    expect(countActiveDocumentFilters(emptyDocumentListFilters)).toBe(0);
+    expect(isDefaultDocumentListFilters(emptyDocumentListFilters)).toBe(true);
+  });
+
+  it("counts active filter dimensions and treats a date range as one condition", () => {
+    const filters = { ...emptyDocumentListFilters, query: "   ", departmentId: "department", fileTypeGroup: "WORD" as const, createdFrom: "2026-09-01", createdTo: "2026-09-10" };
+    expect(countActiveDocumentFilters(filters)).toBe(3);
+    expect(isDefaultDocumentListFilters(filters)).toBe(false);
+    expect(isDefaultDocumentListFilters({ ...emptyDocumentListFilters, sortBy: "title", sortOrder: "asc" })).toBe(false);
   });
 
   it("serializes metadata filters and full local date boundaries", () => {
     const query = new URLSearchParams(buildDocumentListQuery({
       ...emptyDocumentListFilters,
       query: "  quy trình  ", departmentId: "department", categoryId: "category",
-      status: "READY", fileType: "PDF", accessLevel: "PUBLIC",
-      createdFrom: "2026-08-01", createdTo: "2026-08-31"
+      status: "READY", fileTypeGroup: "SPREADSHEET", accessLevel: "PUBLIC",
+      createdFrom: "2026-08-01", createdTo: "2026-08-31", sortBy: "title", sortOrder: "asc"
     }, 1));
     expect(Object.fromEntries(query)).toEqual(expect.objectContaining({
       page: "1", limit: "20", query: "quy trình", department_id: "department",
-      category_id: "category", status: "READY", file_type: "PDF", access_level: "PUBLIC"
+      category_id: "category", status: "READY", access_level: "PUBLIC",
+      sort_by: "title", sort_order: "asc"
     }));
+    expect(query.getAll("file_types")).toEqual(["XLS", "XLSX"]);
     expect(new Date(query.get("created_from")!).getTime()).toBe(new Date("2026-08-01T00:00:00").getTime());
     expect(new Date(query.get("created_to")!).getTime()).toBe(new Date("2026-08-31T23:59:59.999").getTime());
+  });
+
+  it("builds keyword search over document names and content with supported filters", () => {
+    const query = new URLSearchParams(buildDocumentSearchQuery({
+      ...emptyDocumentListFilters,
+      query: "  quy trình nghỉ phép  ", departmentId: "department", categoryId: "category", fileTypeGroup: "SPREADSHEET",
+    }, 2, 10));
+    expect(Object.fromEntries(query)).toEqual(expect.objectContaining({
+      query: "quy trình nghỉ phép", mode: "KEYWORD", page: "2", limit: "10", department_id: "department", category_id: "category",
+    }));
+    expect(query.getAll("file_types")).toEqual(["XLS", "XLSX"]);
+    expect(query.has("sort_by")).toBe(false);
   });
 });
 

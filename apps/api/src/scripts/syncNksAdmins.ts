@@ -32,9 +32,9 @@ async function sync(): Promise<void> {
   for (const identifier of identifiers) {
     const existing = await users.findByLogin(identifier);
     if (existing) {
-      const needsUpdate = existing.role !== "ADMIN" || existing.status !== "ACTIVE" || existing.department_id !== undefined;
+      const needsUpdate = existing.role !== "ADMIN" || existing.status !== "ACTIVE" || existing.department_id !== undefined || existing.auth_source !== "NKS";
       if (!needsUpdate) { unchanged += 1; continue; }
-      const values: Partial<UserRecord> = { role: "ADMIN", status: "ACTIVE", department_id: undefined, token_version: existing.token_version + 1, updated_at: new Date() };
+      const values: Partial<UserRecord> = { role: "ADMIN", status: "ACTIVE", auth_source: "NKS", department_id: undefined, token_version: existing.token_version + 1, updated_at: new Date() };
       await users.update(existing.id, values);
       updated += 1;
       continue;
@@ -48,6 +48,7 @@ async function sync(): Promise<void> {
       display_name: identifier,
       role: "ADMIN",
       status: "ACTIVE",
+      auth_source: "NKS",
       token_version: 0,
       created_by: primaryAdmin.id,
       created_at: now,

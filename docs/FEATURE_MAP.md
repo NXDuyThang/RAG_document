@@ -17,6 +17,8 @@
 | F08 | Lịch sử, phản hồi và số liệu | F07 | SPEC_READY | `features/F08-history-feedback.md` |
 | F09 | Dữ liệu, seed và kịch bản demo | F03–F08 | SPEC_READY | `features/F09-demo-data.md` |
 
+`AI_ROLE.md` là chính sách sản phẩm xuyên F02/F04/F06/F07/F08, không phải feature runtime độc lập và không thay đổi dependency hoặc trạng thái trong bảng.
+
 ## Nguyên tắc chia nhỏ
 
 - Feature dự kiến sửa quá khoảng 8–12 file hoặc gồm nhiều API độc lập phải chia sub-feature.

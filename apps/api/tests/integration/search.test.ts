@@ -18,9 +18,9 @@ class SearchFixtureRepository implements SearchRepository {
   readonly candidateDocumentIdCalls: string[][] = [];
   constructor(readonly documents: FixtureDocument[], readonly keyword: SearchCandidate[], readonly vector: SearchCandidate[]) {}
   async ensureIndexes() {}
-  async findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type">): Promise<SearchDocument[]> {
+  async findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type" | "file_types">): Promise<SearchDocument[]> {
     const access = new DocumentAccessService();
-    return this.documents.filter((document) => access.canReadDocument(user, document) && document.status === "READY" && !document.deleted_at && (!filters.department_id || document.department_id === filters.department_id) && (!filters.category_id || document.category_id === filters.category_id) && (!filters.file_type || document.file_type === filters.file_type));
+    return this.documents.filter((document) => access.canReadDocument(user, document) && document.status === "READY" && !document.deleted_at && (!filters.department_id || document.department_id === filters.department_id) && (!filters.category_id || document.category_id === filters.category_id) && (!filters.file_type || document.file_type === filters.file_type) && (!filters.file_types || filters.file_types.includes(document.file_type)));
   }
   async keywordCandidates(_query: string, documentIds: string[]): Promise<SearchCandidate[]> { this.candidateDocumentIdCalls.push(documentIds); return this.keyword.filter((candidate) => documentIds.includes(candidate.document_id)); }
   async vectorCandidates(_vector: readonly number[], documentIds: string[]): Promise<SearchCandidate[]> { this.candidateDocumentIdCalls.push(documentIds); return this.vector.filter((candidate) => documentIds.includes(candidate.document_id)); }
@@ -99,6 +99,16 @@ test("file type filter narrows results without widening access", async () => {
   expect(response.body.data.map((item: { document_id: string }) => item.document_id)).toEqual(["64c000000000000000000002"]);
 });
 
+test("equivalent file type group uses OR within the group", async () => {
+  const { app, userAToken } = await fixture();
+  const response = await request(app).get("/api/v1/search?query=quy%20trình&mode=KEYWORD&file_types=PDF&file_types=DOCX").set("authorization", `Bearer ${userAToken}`);
+  expect(response.status).toBe(200);
+  expect(response.body.data.map((item: { document_id: string }) => item.document_id)).toEqual([
+    "64c000000000000000000001",
+    "64c000000000000000000002",
+  ]);
+});
+
 test.each(["SEMANTIC", "HYBRID"])("%s search returns safe contract fields", async (mode) => {
   const { app, userAToken } = await fixture();
   const response = await request(app).get(`/api/v1/search?query=quy%20trình&mode=${mode}`).set("authorization", `Bearer ${userAToken}`);
@@ -118,7 +128,7 @@ test("different departments cannot infer hidden names, counts or excerpts", asyn
   expect(JSON.stringify(response.body)).not.toContain("Nội bộ phòng A");
 });
 
-test.each(["query=", "query=x&mode=UNKNOWN", "query=x&page=0", "query=x&limit=101", "query=x&department_id=bad", "query=x&extra=true"])("rejects invalid query: %s", async (query) => {
+test.each(["query=", "query=x&mode=UNKNOWN", "query=x&page=0", "query=x&limit=101", "query=x&department_id=bad", "query=x&file_types=TXT", "query=x&file_type=PDF&file_types=DOCX", "query=x&extra=true"])("rejects invalid query: %s", async (query) => {
   const { app, userAToken } = await fixture();
   expect((await request(app).get(`/api/v1/search?${query}`).set("authorization", `Bearer ${userAToken}`)).status).toBe(400);
 });

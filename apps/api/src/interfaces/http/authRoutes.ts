@@ -2,12 +2,13 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import type { LoginResponse } from "@document-rag/contracts";
 import { AuthService, CreateUserInput, UpdateUserInput } from "../../domain/auth/AuthService";
-import { toUserDto, UserListFilter } from "../../domain/auth/types";
+import { toAccountProfile, toUserDto, UserListFilter } from "../../domain/auth/types";
 import { getRequestId } from "../../common/middleware/requestLogger";
 import { NotFoundError } from "../../common/errors/AppError";
 import { TooManyRequestsError, UnauthenticatedError } from "../../common/errors/httpErrors";
 import { authenticate, requireAdmin } from "./authMiddleware";
 import { schemas, validate } from "./validation";
+import type { ExternalCccdUpdate, ExternalProfileUpdate } from "../../domain/auth/types";
 
 export function createAuthRouter(service: AuthService, loginLimit: number): Router {
   const router = Router();
@@ -16,11 +17,26 @@ export function createAuthRouter(service: AuthService, loginLimit: number): Rout
     try {
       const input = req.validated as { username: string; password: string };
       const result = await service.login(input.username, input.password, getRequestId(req));
-      const response: LoginResponse = { data: { access_token: result.token, token_type: "Bearer", expires_in: result.expiresIn, user: toUserDto(result.user), account_profile: { display_name: result.externalProfile?.displayName ?? result.user.display_name, avatar_url: result.externalProfile?.avatarUrl ?? null } } };
+      const response: LoginResponse = { data: { access_token: result.token, token_type: "Bearer", expires_in: result.expiresIn, user: toUserDto(result.user), account_profile: toAccountProfile(result.externalProfile, result.user) } };
       res.json(response);
     } catch (error) { next(error); }
   });
   router.get("/auth/me", authenticate(service), (req, res, next) => { if (!req.currentUser) return next(new UnauthenticatedError()); res.json({ data: toUserDto(req.currentUser) }); });
+  router.get("/auth/profile", authenticate(service), async (req, res, next) => {
+    try { const profile = await service.getNksProfile(req.currentUser!); res.json({ data: toAccountProfile(profile, req.currentUser!, true) }); } catch (error) { next(error); }
+  });
+  router.patch("/auth/profile", authenticate(service), validate("body", schemas.nksProfileUpdate), async (req, res, next) => {
+    try { const profile = await service.updateNksProfile(req.currentUser!, req.validated as ExternalProfileUpdate, getRequestId(req)); res.json({ data: toAccountProfile(profile, req.currentUser!, true) }); } catch (error) { next(error); }
+  });
+  router.patch("/auth/profile/password", authenticate(service), validate("body", schemas.nksPasswordUpdate), async (req, res, next) => {
+    try { const input = req.validated as { old_password: string; password: string }; await service.updateNksPassword(req.currentUser!, input.old_password, input.password, getRequestId(req)); res.status(204).send(); } catch (error) { next(error); }
+  });
+  router.patch("/auth/profile/avatar", authenticate(service), validate("body", schemas.nksAvatarUpdate), async (req, res, next) => {
+    try { const { avatar } = req.validated as { avatar: string }; const profile = await service.updateNksAvatar(req.currentUser!, avatar, getRequestId(req)); res.json({ data: toAccountProfile(profile, req.currentUser!, true) }); } catch (error) { next(error); }
+  });
+  router.patch("/auth/profile/cccd", authenticate(service), validate("body", schemas.nksCccdUpdate), async (req, res, next) => {
+    try { const profile = await service.updateNksCccd(req.currentUser!, req.validated as ExternalCccdUpdate, getRequestId(req)); res.json({ data: toAccountProfile(profile, req.currentUser!, true) }); } catch (error) { next(error); }
+  });
 
   const admin = [authenticate(service), requireAdmin(service)];
   router.get("/users", ...admin, validate("query", schemas.listUsers), async (req, res, next) => {

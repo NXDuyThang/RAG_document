@@ -32,6 +32,7 @@
 - Chia đoạn có overlap; tạo embedding bằng Ollama.
 - Lưu chunk và embedding trong MongoDB Atlas; dùng Atlas Vector Search.
 - Tìm kiếm từ khóa, ngữ nghĩa và kết hợp; lọc theo metadata và quyền.
+- Sau xử lý, tạo AI Summary ngắn từ canonical semantic content như dữ liệu dẫn xuất; lỗi summary không chặn tài liệu đạt `READY`.
 
 ### 1.5 RAG
 
@@ -68,3 +69,5 @@
 ## 4. Điều kiện nghiệm thu phạm vi
 
 Demo 1 chỉ được xem là hoàn thành khi người không có quyền không thể phát hiện tài liệu qua mọi API, search, relation, RAG và trích dẫn; đồng thời ba luồng demo trong `docs/DEMO_DATASET.md` chạy lại được từ dữ liệu seed.
+
+Vai trò, trạng thái triển khai và ranh giới của từng capability AI được định nghĩa tại `docs/AI_ROLE.md`; tài liệu này không mở rộng các mục ngoài phạm vi nêu trên.

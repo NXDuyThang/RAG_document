@@ -1,9 +1,17 @@
-import { DependencyUnavailableError } from "../../common/errors/httpErrors";
-import type { AdminAuthProvider } from "../../domain/auth/types";
+import { DependencyUnavailableError, UnauthenticatedError } from "../../common/errors/httpErrors";
+import { ValidationError } from "../../common/errors/AppError";
+import type { AdminAuthProvider, ExternalAccountProfile, ExternalCccdUpdate, ExternalProfileUpdate } from "../../domain/auth/types";
 
 export interface NksAdminAuthProviderConfig {
   loginUrl: string;
+  profileUrl: string;
+  updateProfileUrl: string;
+  updatePasswordUrl: string;
+  updateAvatarUrl: string;
+  updateCccdUrl: string;
+  mediaBaseUrl: string;
   timeoutMs: number;
+  uploadTimeoutMs: number;
   primaryIdentifier: string;
   allowedIdentifiers: string[];
   localAdminUsername: string;
@@ -24,7 +32,7 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
     return this.config.allowedIdentifiers.some((allowed) => allowed.trim().toLowerCase() === normalized);
   }
 
-  async authenticate(username: string, password: string): Promise<{ displayName?: string; avatarUrl?: string } | null> {
+  async authenticate(username: string, password: string): Promise<ExternalAccountProfile | null> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
     try {
@@ -45,8 +53,21 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
       if (response.ok) {
         let responseBody: unknown;
         try { responseBody = await response.json(); } catch { return null; }
-        if (!this.hasAccessToken(responseBody)) return null;
-        return this.readProfile(responseBody);
+        const accessToken = this.readAccessToken(responseBody);
+        if (!accessToken) return null;
+        const profileResponse = await fetch(this.config.profileUrl, {
+          method: "POST",
+          headers: { accept: "application/json", "content-type": "application/json" },
+          body: JSON.stringify({ access_token: accessToken }),
+          signal: controller.signal,
+        });
+        if ([400, 401, 403].includes(profileResponse.status)) return null;
+        if (!profileResponse.ok) throw new DependencyUnavailableError("Dịch vụ hồ sơ NKS đang tạm thời không khả dụng");
+        let profileBody: unknown;
+        try { profileBody = await profileResponse.json(); }
+        catch { throw new DependencyUnavailableError("Phản hồi hồ sơ NKS không hợp lệ"); }
+        if (this.isRejectedResponse(profileBody)) return null;
+        return { ...this.readProfile(profileBody, responseBody), accessToken };
       }
       if ([400, 401, 403].includes(response.status)) return null;
       throw new DependencyUnavailableError("Dịch vụ xác thực NKS đang tạm thời không khả dụng");
@@ -58,19 +79,100 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
     }
   }
 
-  private hasAccessToken(body: unknown): boolean {
-    const record = (value: unknown): Record<string, unknown> | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-    const root = record(body);
-    if (!root || root.success === false) return false;
-    const data = record(root.data);
-    return [root.access_token, data?.access_token].some((value) => typeof value === "string" && value.trim().length > 0);
+  async getProfile(accessToken: string): Promise<ExternalAccountProfile> {
+    const body = await this.post(this.config.profileUrl, { access_token: accessToken });
+    if (this.isRejectedResponse(body)) throw new UnauthenticatedError("Phiên NKS đã hết hạn");
+    return this.readProfile(body);
   }
 
-  private readProfile(body: unknown): { displayName?: string; avatarUrl?: string } {
+  async updateProfile(accessToken: string, input: ExternalProfileUpdate): Promise<ExternalAccountProfile> {
+    await this.acceptUpdate(this.config.updateProfileUrl, { ...input, access_token: accessToken });
+    return this.getProfile(accessToken);
+  }
+
+  async updatePassword(accessToken: string, oldPassword: string, password: string): Promise<void> {
+    await this.acceptUpdate(this.config.updatePasswordUrl, { access_token: accessToken, old_password: oldPassword, password });
+  }
+
+  async updateAvatar(accessToken: string, avatar: string): Promise<ExternalAccountProfile> {
+    await this.acceptUpdate(this.config.updateAvatarUrl, { access_token: accessToken, avatar }, true, this.config.uploadTimeoutMs);
+    return this.getProfile(accessToken);
+  }
+
+  async updateCccd(accessToken: string, input: ExternalCccdUpdate): Promise<ExternalAccountProfile> {
+    await this.acceptUpdate(this.config.updateCccdUrl, { ...input, access_token: accessToken }, true, this.config.uploadTimeoutMs);
+    return this.getProfile(accessToken);
+  }
+
+  private async acceptUpdate(url: string, data: Record<string, string | undefined>, asForm = false, timeoutMs = this.config.timeoutMs): Promise<void> {
+    const body = await this.post(url, data, asForm, true, timeoutMs);
+    if (this.isRejectedResponse(body)) throw new ValidationError("NKS từ chối cập nhật hồ sơ");
+  }
+
+  private async post(url: string, data: Record<string, string | undefined>, asForm = false, allowEmptyResponse = false, timeoutMs = this.config.timeoutMs): Promise<unknown> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const filtered = Object.fromEntries(Object.entries(data).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+      const response = await fetch(url, {
+        method: "POST",
+        headers: asForm ? { accept: "application/json", "content-type": "application/x-www-form-urlencoded" } : { accept: "application/json", "content-type": "application/json" },
+        body: asForm ? new URLSearchParams(filtered) : JSON.stringify(filtered),
+        signal: controller.signal,
+      });
+      if (response.status === 204) return { success: true };
+      let responseBody: unknown;
+      try { responseBody = await response.json(); }
+      catch { responseBody = undefined; }
+      if ([401, 403].includes(response.status) || this.isTokenError(responseBody)) {
+        throw new UnauthenticatedError("Phiên NKS đã hết hạn. Vui lòng đăng nhập lại");
+      }
+      if (response.status === 413) throw new ValidationError("Ảnh vượt quá giới hạn mà NKS cho phép");
+      if ([400, 415, 422].includes(response.status)) throw new ValidationError("NKS từ chối dữ liệu hồ sơ");
+      if (!response.ok) throw new DependencyUnavailableError("Dịch vụ tài khoản NKS đang tạm thời không khả dụng");
+      if (responseBody !== undefined) return responseBody;
+      if (allowEmptyResponse) return { success: true };
+      throw new DependencyUnavailableError("Phản hồi NKS không hợp lệ");
+    } catch (error) {
+      if (error instanceof DependencyUnavailableError || error instanceof ValidationError || error instanceof UnauthenticatedError) throw error;
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new DependencyUnavailableError("NKS phản hồi quá thời gian cho phép. Vui lòng thử lại");
+      }
+      throw new DependencyUnavailableError("Dịch vụ tài khoản NKS đang tạm thời không khả dụng");
+    } finally { clearTimeout(timeout); }
+  }
+
+  private readAccessToken(body: unknown): string | undefined {
+    const record = (value: unknown): Record<string, unknown> | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+    const root = record(body);
+    if (!root || root.success === false) return undefined;
+    const data = record(root.data);
+    return [root.access_token, data?.access_token].find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim();
+  }
+
+  private isRejectedResponse(body: unknown): boolean {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return true;
+    const root = body as Record<string, unknown>;
+    return root.success === false || (typeof root.status === "string" && root.status.toLowerCase() === "error");
+  }
+
+  private isTokenError(body: unknown): boolean {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return false;
+    const root = body as Record<string, unknown>;
+    const details = [root.error, root.message]
+      .filter((value): value is string => typeof value === "string")
+      .join(" ")
+      .toLowerCase();
+    return details.includes("token") && ["invalid", "not found", "expired", "hết hạn"].some((marker) => details.includes(marker));
+  }
+
+  private readProfile(body: unknown, loginBody?: unknown): ExternalAccountProfile {
     const record = (value: unknown): Record<string, unknown> | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
     const root = record(body);
     const data = record(root?.data);
-    const candidates = [record(data?.user), record(data?.profile), data, record(root?.user), record(root?.profile), record(root?.result), root].filter((value): value is Record<string, unknown> => value !== undefined);
+    const loginRoot = record(loginBody);
+    const loginData = record(loginRoot?.data);
+    const candidates = [record(root?.["User Info"]), record(data?.["User Info"]), record(data?.user), record(data?.profile), data, record(root?.user), record(root?.profile), record(root?.result), root, record(loginData?.user), record(loginData?.profile), loginData, loginRoot].filter((value): value is Record<string, unknown> => value !== undefined);
     const stringValue = (keys: string[]) => {
       for (const candidate of candidates) for (const key of keys) {
         const value = candidate[key];
@@ -79,11 +181,40 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
       return undefined;
     };
     const displayName = stringValue(["display_name", "displayName", "full_name", "fullName", "fullname", "name", "user_name", "userName"]);
-    const avatarCandidate = stringValue(["avatar_url", "avatarUrl", "avatar", "avatar_path", "photo_url", "photoUrl", "photo", "image_url", "imageUrl"]);
-    let avatarUrl: string | undefined;
-    if (avatarCandidate) {
-      try { const parsed = new URL(avatarCandidate, this.config.loginUrl); if (["http:", "https:"].includes(parsed.protocol)) avatarUrl = parsed.toString(); } catch { avatarUrl = undefined; }
-    }
-    return { ...(displayName ? { displayName } : {}), ...(avatarUrl ? { avatarUrl } : {}) };
+    const firstName = stringValue(["firstname", "first_name"]);
+    const lastName = stringValue(["lastname", "last_name"]);
+    const avatarUrl = this.resolveMediaUrl(stringValue(["avatar_url", "avatarUrl", "avatar", "avatar_path", "photo_url", "photoUrl", "photo", "image_url", "imageUrl"]));
+    const cccdFrontUrl = this.resolveMediaUrl(stringValue(["cccd_front", "cccdFront", "cccd_front_url", "front"]));
+    const cccdBackUrl = this.resolveMediaUrl(stringValue(["cccd_back", "cccdBack", "cccd_back_url", "back"]));
+    const resolvedName = [firstName, lastName].filter(Boolean).join(" ") || displayName;
+    const optional = (property: keyof ExternalAccountProfile, keys: string[]) => {
+      const value = stringValue(keys);
+      return value ? { [property]: value } : {};
+    };
+    return {
+      ...(resolvedName ? { displayName: resolvedName } : {}),
+      ...(avatarUrl ? { avatarUrl } : {}),
+      ...(firstName ? { firstname: firstName } : {}),
+      ...(lastName ? { lastname: lastName } : {}),
+      ...optional("email", ["email"]),
+      ...optional("phone", ["phone", "phone_number"]),
+      ...optional("intro", ["intro", "bio"]),
+      ...optional("gender", ["gender"]),
+      ...optional("dob", ["dob", "date_of_birth"]),
+      ...optional("pob", ["pob", "place_of_birth"]),
+      ...optional("idNumber", ["id_number", "idNumber", "cccd_number"]),
+      ...optional("idDate", ["id_date", "idDate", "cccd_date"]),
+      ...optional("idPlace", ["id_place", "idPlace", "cccd_place"]),
+      ...(cccdFrontUrl ? { cccdFrontUrl } : {}),
+      ...(cccdBackUrl ? { cccdBackUrl } : {}),
+    };
+  }
+
+  private resolveMediaUrl(value: string | undefined): string | undefined {
+    if (!value) return undefined;
+    try {
+      const parsed = new URL(value, this.config.mediaBaseUrl);
+      return ["http:", "https:"].includes(parsed.protocol) ? parsed.toString() : undefined;
+    } catch { return undefined; }
   }
 }

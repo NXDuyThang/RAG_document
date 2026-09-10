@@ -1,10 +1,14 @@
 "use client";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
+import DocumentViewToggle from "../../../components/DocumentViewToggle";
+import RecentlyOpenedDocuments from "../../../components/RecentlyOpenedDocuments";
 import { buildDocumentListQuery, DocumentListFilterValues, emptyDocumentListFilters } from "../../../components/documentListFilters";
+import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../../components/documentView";
+import { documentFileTypePresentation } from "../../../components/documentPresentation";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { id: string; title: string; status: string; document_code: string | null; original_file_name: string; }
+interface Document { id: string; title: string; status: string; document_code: string | null; original_file_name: string; file_type: string; file_size: number; updated_at: string }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 
 function MultiSelect({ name, options, disabled }: { name: string, options: {id: string, label: string}[], disabled: boolean }) {
@@ -77,6 +81,7 @@ export default function AdminDocumentsPage() {
   const [departments, setDepartments] = useState<Option[]>([]); 
   const [categories, setCategories] = useState<Option[]>([]); 
   const [documents, setDocuments] = useState<Document[]>([]); 
+  const [viewMode, setViewMode] = useState<DocumentViewMode>("grid");
   const [users, setUsers] = useState<{id: string, display_name: string, username: string}[]>([]);
   const [error, setError] = useState(""); 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -127,6 +132,7 @@ export default function AdminDocumentsPage() {
   // Initial load
   useEffect(() => { void loadReferenceData(); }, [loadReferenceData]);
   useEffect(() => { void loadDocuments(); }, [loadDocuments]);
+  useEffect(() => { setViewMode(readDocumentViewPreference(window.localStorage)); }, []);
 
   // Auto reload for processing documents
   useEffect(() => {
@@ -224,6 +230,7 @@ export default function AdminDocumentsPage() {
 
   const departmentOptions = departments.map(d => ({ id: d.id, label: `${d.code} — ${d.name}` }));
   const userOptions = users.map(u => ({ id: u.id, label: `${u.display_name} (@${u.username})` }));
+  const changeView = (mode: DocumentViewMode) => { setViewMode(mode); storeDocumentViewPreference(mode, window.localStorage); };
 
   return (
     <AdminLayout
@@ -238,16 +245,14 @@ export default function AdminDocumentsPage() {
       }
     >
       <div className="document-list-page">
+        <RecentlyOpenedDocuments admin />
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && !isUploadOpen && <p className="error">{error}</p>}
         {!listBusy && documents.length === 0 && !error && <p className="document-empty">Không có tài liệu phù hợp với bộ lọc.</p>}
-        <div className="grid-view">
+        <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
+        {viewMode === "grid" && <div className="grid-view">
           {documents.map((item) => {
-          const ext = item.original_file_name?.split('.').pop()?.toLowerCase();
-          let iconClass = "doc";
-          let iconText = "DOC";
-          if (ext === "pdf") { iconClass = "pdf"; iconText = "PDF"; }
-          else if (ext === "xls" || ext === "xlsx") { iconClass = "xls"; iconText = "XLS"; }
+          const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);
           
           return (
             <div className="card" key={item.id}>
@@ -261,7 +266,7 @@ export default function AdminDocumentsPage() {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 </button>
               </div>
-              <div className={`card-icon ${iconClass}`}>{iconText}</div>
+              <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/admin/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <div className="card-meta">
                 <span>{item.document_code || "Không có mã"}</span>
@@ -270,7 +275,23 @@ export default function AdminDocumentsPage() {
             </div>
           );
           })}
-        </div>
+        </div>}
+        {viewMode === "list" && documents.length > 0 && <div className="document-list-view">
+          <table>
+            <thead><tr><th>Tên tài liệu</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Trạng thái</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
+            <tbody>{documents.map((item) => <tr key={item.id}>
+              <td><a href={`/admin/documents/${item.id}`}>{item.title}</a><small>{item.document_code || "Không có mã"}</small></td>
+              <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
+              <td>{formatDocumentFileSize(item.file_size)}</td>
+              <td>{formatDocumentDate(item.updated_at)}</td>
+              <td><span className={`badge ${item.status === "READY" ? "active" : item.status === "FAILED" ? "locked" : "inactive"}`}>{item.status}</span></td>
+              <td><div className="document-list-actions">
+                {item.status === "FAILED" && <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại" aria-label={`Xử lý lại ${item.title}`}>↻</button>}
+                <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa" aria-label={`Xóa ${item.title}`}>×</button>
+              </div></td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
         <div className="document-pagination"><button className="secondary" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {meta.page} / {Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><button className="secondary" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
       </div>
 

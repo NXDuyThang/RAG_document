@@ -4,11 +4,12 @@ import type { FormEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { documentHighlightQuery, searchDocumentSources, type DocumentKeywordMatch, type DocumentSearchResult, type DocumentSearchSource } from "./documentSearchQuery";
 
-export default function DocumentContentSearch({ contentReady, documentTitle, sources, onSearch, children }: {
+export default function DocumentContentSearch({ contentReady, documentTitle, sources, onSearch, allowResultExpansion = true, children }: {
   contentReady: boolean;
   documentTitle: string;
   sources: DocumentSearchSource[];
   onSearch: (highlightQuery: string) => void;
+  allowResultExpansion?: boolean;
   children: ReactNode;
 }) {
   const [query, setQuery] = useState("");
@@ -90,11 +91,11 @@ export default function DocumentContentSearch({ contentReady, documentTitle, sou
                   </span>
                   <span className="document-search-result-excerpt">“{expanded ? result.text : result.excerpt}”</span>
                 </button>
-                <button type="button" className="document-search-result-expand" aria-expanded={expanded} onClick={() => setExpandedResults((current) => {
+                {allowResultExpansion && <button type="button" className="document-search-result-expand" aria-expanded={expanded} onClick={() => setExpandedResults((current) => {
                   const next = new Set(current);
                   if (next.has(index)) next.delete(index); else next.add(index);
                   return next;
-                })}>{expanded ? "Thu gọn" : "Mở rộng"}</button>
+                })}>{expanded ? "Thu gọn" : "Mở rộng"}</button>}
               </article>;
             })}
           </div>

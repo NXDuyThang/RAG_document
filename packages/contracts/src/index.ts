@@ -10,10 +10,19 @@ export interface ErrorResponse {
 
 export type Role = "ADMIN" | "USER";
 export type UserStatus = "ACTIVE" | "LOCKED";
+export type AuthSource = "LOCAL" | "NKS";
 export type MasterStatus = "ACTIVE" | "INACTIVE";
 export type AccessLevel = "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
 export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
-export type FileType = "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
+export const FILE_TYPES = ["PDF", "DOCX", "DOC", "XLS", "XLSX"] as const;
+export const DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+export type FileType = typeof FILE_TYPES[number];
+export const FILE_TYPE_FILTER_GROUPS = [
+  { id: "PDF", fileTypes: ["PDF"] },
+  { id: "WORD", fileTypes: ["DOC", "DOCX"] },
+  { id: "SPREADSHEET", fileTypes: ["XLS", "XLSX"] },
+] as const satisfies readonly { id: string; fileTypes: readonly FileType[] }[];
+export type FileTypeFilterGroupId = typeof FILE_TYPE_FILTER_GROUPS[number]["id"];
 
 export interface StructuredElementStyleDto {
   bold?: boolean;
@@ -143,9 +152,28 @@ export interface UserDto {
   role: Role;
   department_id: string | null;
   status: UserStatus;
+  auth_source: AuthSource;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AccountProfileDto {
+  display_name: string;
+  avatar_url: string | null;
+  firstname?: string | null;
+  lastname?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  intro?: string | null;
+  gender?: string | null;
+  dob?: string | null;
+  pob?: string | null;
+  id_number?: string | null;
+  id_date?: string | null;
+  id_place?: string | null;
+  cccd_front_url?: string | null;
+  cccd_back_url?: string | null;
 }
 
 export interface LoginResponse {
@@ -154,10 +182,7 @@ export interface LoginResponse {
     token_type: "Bearer";
     expires_in: number;
     user: UserDto;
-    account_profile: {
-      display_name: string;
-      avatar_url: string | null;
-    };
+    account_profile: AccountProfileDto;
   };
 }
 
@@ -201,9 +226,19 @@ export interface DocumentDto {
   processing_attempts?: number;
   processing_error?: { code: string; message: string } | null;
   chunk_count: number;
+  ai_summary: string | null;
+  ai_summary_status: "PENDING" | "READY" | "FAILED" | "DISABLED";
+  ai_summary_model: string | null;
+  ai_summary_content_revision: number | null;
+  ai_summary_updated_at: string | null;
+  ai_summary_error?: { code: string; message: string } | null;
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface RecentlyOpenedDocumentDto extends DocumentDto {
+  recently_opened_at: string;
 }
 
 export type RelationType = "REFERENCES" | "ATTACHMENT" | "REPLACES" | "RELATED";

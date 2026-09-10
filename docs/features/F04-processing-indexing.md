@@ -30,7 +30,8 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 10. Gọi Ollama embedding theo batch có timeout và retry hữu hạn.
 11. Ghi chunk; unique index và attempt guard ngăn worker cũ ghi đè job mới.
 12. Kiểm tra đủ chunk và đúng số chiều.
-13. Đặt tài liệu `READY`; khi lỗi xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
+13. Nếu `AI_SUMMARY_ENABLED=true`, lấy canonical semantic blocks trong giới hạn cấu hình và gọi `LlmProvider` để tạo tóm tắt nhanh; prompt coi nội dung tài liệu là dữ liệu không đáng tin cậy. Tóm tắt là dữ liệu dẫn xuất riêng, không sửa raw/canonical/chunk. Lỗi tóm tắt được lưu an toàn ở trạng thái `FAILED` nhưng không chặn tài liệu đạt `READY`.
+14. Đặt tài liệu `READY`; khi lỗi pipeline chính, xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
 
 ## 4. Làm sạch được phép
 
@@ -42,7 +43,7 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 - Header/footer chỉ bị loại khỏi bản cleaned khi cùng mẫu lặp trên đủ nhiều trang; bản raw vẫn giữ được để kiểm chứng.
 - Loại ký tự điều khiển không in được, trừ tab/newline có ý nghĩa.
 
-Không sửa chính tả, không thay từ, không tóm tắt, không dịch, không viết lại câu và không để LLM “làm sạch” tài liệu.
+Không sửa chính tả, không thay từ, không dịch, không viết lại câu và không để LLM “làm sạch” raw/canonical/chunk. AI Summary ở bước riêng chỉ tạo trường dẫn xuất, không được dùng ngược làm source cho Search/RAG.
 
 ## 5. Chunk và provenance
 
@@ -71,6 +72,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 - Retry chỉ cho timeout/5xx/connection reset, có backoff và giới hạn; lỗi validation không retry.
 - Không gửi metadata quyền, secret hoặc tệp nguyên bản nếu adapter chỉ cần nội dung batch.
 - Log model/version, latency, batch size và error code; không log toàn bộ chunk.
+- Summary dùng `OLLAMA_CHAT_MODEL` qua `LlmProvider`; input/output/timeout lấy từ `AI_SUMMARY_*`, không log prompt hay kết quả. Nội dung được gửi chỉ sau extraction trong worker và summary chỉ được trả qua DTO tài liệu đã kiểm tra ACL.
 
 ## 7. Idempotency và phục hồi
 
@@ -89,6 +91,7 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 - Chunk overlap, chunk index, provenance và content hash.
 - Embedding sai số chiều/số lượng/NaN bị từ chối.
 - Timeout Ollama, retry thành công, retry cạn và trạng thái FAILED.
+- Summary hợp lệ, input/output bounded, disabled, không có nội dung, timeout/5xx/malformed response, prompt injection trong tài liệu và lỗi summary không chặn trạng thái READY.
 - Chạy cùng job hai lần không tạo chunk trùng.
 - Retry sau lỗi xóa dữ liệu dở dang và không nhận kết quả muộn từ attempt cũ.
 - Tài liệu ngoài quyền chưa liên quan ở worker, nhưng chunk phải mang đủ khóa để F06 lọc bằng document.
@@ -97,6 +100,6 @@ Không sửa chính tả, không thay từ, không tóm tắt, không dịch, kh
 
 - Một PDF, một DOCX tiếng Việt (và tùy chọn DOC, XLSX) từ manifest đạt `READY` với chunk truy vết được về nguồn.
 - Atlas vector index được mô tả trong hướng dẫn cài đặt, đúng dimensions.
-- Không có bước dùng LLM để viết lại nội dung.
+- Không có bước dùng LLM để viết lại nội dung canonical; tóm tắt AI chỉ là trường dẫn xuất có model/revision/status riêng.
 - `document_contents` lưu canonical normalized table; semantic/chunk không đọc trực tiếp raw `string[][]` khi normalized rows có mặt.
 - Metrics tối thiểu: queue depth, processing duration, success/failure count và embedding latency.

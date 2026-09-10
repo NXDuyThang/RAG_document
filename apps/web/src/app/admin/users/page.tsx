@@ -1,7 +1,7 @@
 "use client";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
-interface User { id: string; username: string; display_name: string; role: "ADMIN" | "USER"; status: "ACTIVE" | "LOCKED"; department_id: string | null }
+interface User { id: string; username: string; display_name: string; role: "ADMIN" | "USER"; status: "ACTIVE" | "LOCKED"; auth_source: "LOCAL" | "NKS"; department_id: string | null }
 interface Option { id: string; name: string; code: string }
 interface ApiErrorBody { error?: { code?: string; message?: string; details?: Array<{ path?: unknown; message?: unknown }> } }
 
@@ -84,6 +84,7 @@ export default function UsersPage() {
   }
 
   async function toggle(user: User) { 
+    if (user.auth_source === "NKS") { setError("Trạng thái tài khoản NKS được quản lý tại hệ thống nguồn."); return; }
     try { 
       await request(`/users/${user.id}/status`, { method: "PATCH", body: JSON.stringify({ status: user.status === "ACTIVE" ? "LOCKED" : "ACTIVE" }) }); 
       load(); 
@@ -132,10 +133,10 @@ export default function UsersPage() {
                   <span className={`badge ${user.role.toLowerCase()}`}>{user.role}</span>
                 </td>
                 <td>
-                  <span className={`badge ${user.status.toLowerCase()}`}>{user.status === "ACTIVE" ? "HOẠT ĐỘNG" : "BỊ KHÓA"}</span>
+                  <span className={`badge ${user.status.toLowerCase()}`}>{user.auth_source === "NKS" ? "NKS QUẢN LÝ" : user.status === "ACTIVE" ? "HOẠT ĐỘNG" : "BỊ KHÓA"}</span>
                 </td>
                 <td style={{ textAlign: "center" }}>
-                  <button className="icon-btn" onClick={() => toggle(user)} title={user.status === "ACTIVE" ? "Khóa" : "Mở khóa"}>
+                  <button className="icon-btn" disabled={user.auth_source === "NKS"} onClick={() => toggle(user)} title={user.auth_source === "NKS" ? "Trạng thái do NKS quản lý" : user.status === "ACTIVE" ? "Khóa" : "Mở khóa"}>
                     {user.status === "ACTIVE" ? (
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                     ) : (

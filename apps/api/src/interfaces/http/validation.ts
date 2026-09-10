@@ -1,20 +1,37 @@
 import { RequestHandler } from "express";
 import { z, ZodType } from "zod";
+import { FILE_TYPES } from "@document-rag/contracts";
 import { ValidationError } from "../../common/errors/AppError";
+import { env } from "../../config/env";
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid ObjectId");
 const username = z.string().trim().toLowerCase().min(3).max(64).regex(/^[a-z0-9._-]+$/);
 const password = z.string().min(8).max(128);
 const loginIdentifier = z.string().trim().toLowerCase().min(3).max(254).regex(/^\S+$/);
 const loginPassword = z.string().min(1).max(128);
+const currentProfilePassword = z.string().max(128).transform((value) => value.trim()).pipe(z.string().min(1).max(128));
+const newProfilePassword = z.string().max(128).transform((value) => value.replace(/\s/gu, "")).pipe(z.string().min(6).max(128));
 const email = z.string().trim().email();
 const role = z.enum(["ADMIN", "USER"]);
 const masterStatus = z.enum(["ACTIVE", "INACTIVE"]);
 const departmentCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,30}$/);
 const categoryCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,50}$/);
 const documentStatus = z.enum(["PENDING", "PROCESSING", "READY", "FAILED"]);
-const fileType = z.enum(["PDF", "DOCX", "DOC", "XLS", "XLSX"]);
+const fileType = z.enum(FILE_TYPES);
+const queryFileTypes = z.preprocess(
+  (value) => value === undefined ? undefined : (Array.isArray(value) ? value : String(value).split(",")),
+  z.array(fileType).min(1).max(FILE_TYPES.length).transform((values) => [...new Set(values)]).optional(),
+);
 const accessLevel = z.enum(["PUBLIC", "DEPARTMENT", "RESTRICTED"]);
+const optionalProfileText = (max: number) => z.string().trim().max(max).optional().transform((value) => value === "" ? undefined : value);
+const profileImage = z.string()
+  .max(Math.ceil(env.NKS_PROFILE_IMAGE_MAX_BYTES * 4 / 3) + 128)
+  .regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/u, "Invalid profile image")
+  .refine((value) => {
+    const encoded = value.slice(value.indexOf(",") + 1);
+    const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+    return Math.floor(encoded.length * 3 / 4) - padding <= env.NKS_PROFILE_IMAGE_MAX_BYTES;
+  }, "Profile image exceeds configured size limit");
 const multipartIdList = z.preprocess((value) => value === undefined ? [] : (Array.isArray(value) ? value : String(value).split(",")).filter(Boolean), z.array(objectId).max(100));
 const structuredElementStyle = z.strictObject({
   bold: z.boolean().optional(),
@@ -97,6 +114,10 @@ const structuredDocument = z.strictObject({
 export const schemas = {
   emptyQuery: z.strictObject({}),
   login: z.strictObject({ username: loginIdentifier, password: loginPassword }),
+  nksProfileUpdate: z.strictObject({ firstname: optionalProfileText(100), lastname: optionalProfileText(100), intro: optionalProfileText(2000), phone: optionalProfileText(30), gender: optionalProfileText(30), website: optionalProfileText(500), dob: optionalProfileText(30), pob: optionalProfileText(300), id_number: optionalProfileText(50), id_date: optionalProfileText(30), id_place: optionalProfileText(300), province: optionalProfileText(100), administrative: optionalProfileText(100) }).refine((value) => Object.values(value).some((item) => item !== undefined), "At least one field is required"),
+  nksPasswordUpdate: z.strictObject({ old_password: currentProfilePassword, password: newProfilePassword, password_confirmation: newProfilePassword }).refine((value) => value.password === value.password_confirmation, { path: ["password_confirmation"], message: "Passwords do not match" }),
+  nksAvatarUpdate: z.strictObject({ avatar: profileImage }),
+  nksCccdUpdate: z.strictObject({ front: profileImage, back: profileImage, number: optionalProfileText(50), date: optionalProfileText(30), place: optionalProfileText(300) }),
   createUser: z.strictObject({ username, password, display_name: z.string().trim().min(1).max(200), email: email.optional(), role, department_id: objectId.optional() }),
   updateUser: z.strictObject({ display_name: z.string().trim().min(1).max(200).optional(), email: email.nullable().optional(), role: role.optional(), department_id: objectId.nullable().optional(), password: password.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   status: z.strictObject({ status: z.enum(["ACTIVE", "LOCKED"]) }),
@@ -112,8 +133,12 @@ export const schemas = {
   updateCategory: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), description: z.string().trim().max(1000).nullable().optional(), status: masterStatus.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   documentId: z.object({ documentId: objectId }),
   documentMedia: z.object({ documentId: objectId, mediaRef: z.string().regex(/^(?:docx-[A-Za-z0-9_-]+|pdf-page-[1-9]\d{0,5})$/u).max(500) }),
-  listDocuments: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional(), access_level: accessLevel.optional(), created_from: z.coerce.date().optional(), created_to: z.coerce.date().optional() }).refine((value) => !value.created_from || !value.created_to || value.created_from <= value.created_to, { path: ["created_to"], message: "created_to must be on or after created_from" }),
-  search: z.strictObject({ query: z.string().trim().min(1).max(1000), mode: z.enum(["KEYWORD", "SEMANTIC", "HYBRID"]).default("HYBRID"), department_id: objectId.optional(), category_id: objectId.optional(), file_type: fileType.optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) }),
+  listDocuments: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional(), file_types: queryFileTypes, access_level: accessLevel.optional(), created_from: z.coerce.date().optional(), created_to: z.coerce.date().optional(), sort_by: z.enum(["created_at", "title"]).default("created_at"), sort_order: z.enum(["asc", "desc"]).default("desc") })
+    .refine((value) => !value.created_from || !value.created_to || value.created_from <= value.created_to, { path: ["created_to"], message: "created_to must be on or after created_from" })
+    .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
+  recentlyOpened: z.strictObject({ limit: z.coerce.number().int().min(1).max(20).default(8) }),
+  search: z.strictObject({ query: z.string().trim().min(1).max(1000), mode: z.enum(["KEYWORD", "SEMANTIC", "HYBRID"]).default("HYBRID"), department_id: objectId.optional(), category_id: objectId.optional(), file_type: fileType.optional(), file_types: queryFileTypes, page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) })
+    .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
   uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
   updateDocument: z.strictObject({ document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), title: z.string().trim().min(1).max(300).optional(), description: z.string().trim().max(2000).nullable().optional().transform(v => v === "" ? undefined : v), category_id: objectId.optional(), department_id: objectId.optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional(), version: z.string().trim().max(50).nullable().optional().transform(v => v === "" ? undefined : v) }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   updateStructuredDocument: z.strictObject({ expected_revision: z.number().int().min(0), structured_document: structuredDocument }),

@@ -10,6 +10,7 @@ export interface SearchInput {
   department_id?: string;
   category_id?: string;
   file_type?: FileType;
+  file_types?: FileType[];
   page: number;
   limit: number;
 }
@@ -87,7 +88,7 @@ export interface SearchResult {
 
 export interface SearchRepository {
   ensureIndexes(): Promise<void>;
-  findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type">): Promise<SearchDocument[]>;
+  findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type" | "file_types">): Promise<SearchDocument[]>;
   keywordCandidates(query: string, documentIds: string[], limit: number): Promise<SearchCandidate[]>;
   vectorCandidates(vector: readonly number[], documentIds: string[], limit: number, embeddingModel: string): Promise<SearchCandidate[]>;
   countIdentifierOccurrences(query: string, documentIds: string[]): Promise<number>;

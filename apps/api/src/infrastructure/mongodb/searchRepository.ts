@@ -58,7 +58,7 @@ export class MongoSearchRepository implements SearchRepository {
     await this.chunks.createIndex({ content: "text" }, { name: "chunks_content_text", default_language: "none" });
   }
 
-  async findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type">): Promise<SearchDocument[]> {
+  async findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type" | "file_types">): Promise<SearchDocument[]> {
     const query: Filter<SearchDocumentDb> = {
       ...buildMongoReadableDocumentFilter(this.access, user, "CONSUME"),
       status: "READY",
@@ -67,6 +67,7 @@ export class MongoSearchRepository implements SearchRepository {
     if (filters.department_id) query.department_id = new ObjectId(filters.department_id);
     if (filters.category_id) query.category_id = new ObjectId(filters.category_id);
     if (filters.file_type) query.file_type = filters.file_type;
+    if (filters.file_types) query.file_type = { $in: filters.file_types };
     const documents = await this.documents.find(query, { projection: { document_code: 1, title: 1, description: 1, version: 1 } }).sort({ _id: 1 }).toArray();
     return documents.map((document) => ({ id: document._id.toHexString(), document_code: document.document_code, title: document.title, description: document.description, version: document.version }));
   }

@@ -41,6 +41,7 @@ Chỉ mục:
   role: "ADMIN" | "USER";
   department_id?: ObjectId;     // bắt buộc đối với USER
   status: "ACTIVE" | "LOCKED";
+  auth_source: "LOCAL" | "NKS"; // bản ghi cũ thiếu field được đọc như LOCAL
   token_version: number;        // tăng khi khóa/mở khóa hoặc thu hồi phiên
   created_by?: ObjectId;
   last_login_at?: Date;
@@ -55,7 +56,9 @@ Chỉ mục:
 - Sparse unique `{ email: 1 }` nếu sử dụng email.
 - `{ department_id: 1, status: 1 }`.
 
-Không bao giờ trả `password_hash` hoặc thông tin bí mật qua API.
+Không bao giờ trả `password_hash` hoặc thông tin bí mật qua API. Với `auth_source=NKS`, đăng nhập và khả năng sử dụng tài khoản được NKS quyết định; thao tác khóa/mở local bị từ chối để tránh hai trạng thái độc lập.
+
+Hồ sơ mở rộng NKS, gồm số/ngày/nơi cấp và URL ảnh CCCD, không được lưu vào collection `users`. Backend chỉ giữ snapshot trong phiên NKS ở RAM và trả các trường CCCD qua `/auth/profile*` đã xác thực; login response và browser storage chỉ giữ định danh hiển thị an toàn.
 
 ## 4. categories
 
@@ -106,6 +109,15 @@ Chỉ mục: unique `{ code: 1 }`.
   processing_source?: "ORIGINAL" | "CONTENT";
   content_revision?: number;
   indexed_content_revision?: number;
+  ai_summary?: string;            // dữ liệu dẫn xuất, không phải canonical content
+  ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED"; // thiếu được đọc như PENDING
+  ai_summary_model?: string;
+  ai_summary_content_revision?: number;
+  ai_summary_updated_at?: Date;
+  ai_summary_error?: {             // lỗi an toàn, chỉ Admin nhận qua API
+    code: string;
+    message: string;
+  };
   embedding_model?: string;
   processing_fingerprint?: string; // SHA-256 của content hash + version/revision + model + cấu hình chunk
   chunk_count: number;
@@ -136,6 +148,25 @@ Chỉ mục:
 - `{ status: 1, access_level: 1, department_id: 1 }`.
 - `{ category_id: 1, created_at: -1 }`.
 - Text index cho `document_code`, `title`, `description` nếu phù hợp cách triển khai keyword search.
+
+## 5.1. recently_opened_documents
+
+```ts
+{
+  _id: ObjectId;
+  user_id: ObjectId;
+  document_id: ObjectId;
+  opened_at: Date;
+  created_at: Date;
+}
+```
+
+Mỗi cặp `user_id`/`document_id` chỉ có một bản ghi; mở lại chỉ cập nhật `opened_at`. Collection không phải snapshot quyền: khi đọc lịch sử, backend luôn join với `documents`, áp ACL/trạng thái hiện tại và loại tài liệu đã soft-delete trước khi trả metadata. Cleanup tài liệu xóa cả các bản ghi mở liên quan.
+
+Chỉ mục:
+
+- Unique `{ user_id: 1, document_id: 1 }`.
+- `{ user_id: 1, opened_at: -1 }`.
 
 ## 6. document_chunks
 

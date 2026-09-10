@@ -18,6 +18,8 @@ F01 và F02. Nghiệp vụ chỉ dùng `StorageService`; adapter `StorageProvide
 - `GET /documents/{documentId}/text`
 - `PATCH /documents/{documentId}/structured-document` (Admin)
 - `GET /documents/{documentId}/preview` (PDF gốc hoặc PDF rendition của DOC/DOCX/XLS/XLSX)
+- `POST /documents/{documentId}/open`
+- `GET /documents/recent`
 
 Upload dùng `multipart/form-data`; metadata phải validate cùng tệp như một transaction nghiệp vụ bù trừ được.
 
@@ -63,7 +65,11 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 ## 7. List/detail/delete
 
 - List luôn ghép filter quyền trước phân trang và count; User chỉ thấy `READY`, Admin có thể lọc mọi trạng thái chưa xóa.
-- Ô tìm mặc định chỉ khớp tương đối, không phân biệt hoa thường trên `title`; không tìm `document_code`, mô tả hay nội dung. Nút `Thêm` chỉ mở department, category, file type và status dành cho Admin; UI không hiển thị access level hoặc khoảng ngày. Mọi điều kiện được AND với ACL trước count/phân trang; User không thể dùng filter để mở rộng quyền hoặc lấy tài liệu chưa `READY`.
+- Ô tìm mặc định chỉ khớp tương đối, không phân biệt hoa thường trên `title`; không tìm `document_code`, mô tả hay nội dung. Nút `Thêm` chỉ mở department, category, nhóm file type và status dành cho Admin; UI không hiển thị access level hoặc khoảng ngày. Các chiều filter được AND với nhau và ACL trước count/phân trang; nhiều định dạng tương đương trong `file_types` được OR nội bộ, ví dụ `XLS|XLSX` cho nhóm bảng tính và `DOC|DOCX` cho nhóm Word. Catalog nhóm lấy từ package contract dùng chung, không lặp danh sách riêng tại UI. `file_type` đơn vẫn được nhận để tương thích client cũ nhưng không được gửi cùng `file_types`. User không thể dùng filter để mở rộng quyền hoặc lấy tài liệu chưa `READY`.
+- Danh sách hỗ trợ sắp xếp phía server bằng `sort_by`/`sort_order`; UI có tên A→Z, Z→A và mặc định tài liệu mới tạo trước. Sắp xếp title dùng collation tiếng Việt và tie-break theo ID để phân trang ổn định; cấu trúc tham số cho phép bổ sung trường ngày cập nhật mà không đổi hợp đồng chiều sắp xếp.
+- Bộ lọc UI giữ ô tìm và sort luôn hiển thị, phần metadata có thể đóng/mở mà không mất draft. Toolbar luôn có `Bộ lọc`, `Xóa bộ lọc` và `Áp dụng`, hiển thị số chiều đang áp dụng; reset đưa cả filter và sort về mặc định rồi thu gọn metadata. Toolbar được phép xuống hàng theo breakpoint có kiểm soát, không ép control vượt chiều rộng panel.
+- Kho tài liệu User/Admin cho phép đổi giữa Grid và List như Google Drive và nhớ lựa chọn trong localStorage. List hiển thị tên/mã, loại tệp, kích thước, ngày cập nhật và các thao tác được phép; đổi chế độ chỉ thay cách trình bày, không thay query, ACL, filter, sort hoặc phân trang.
+- Khi trang chi tiết tải thành công, UI gửi một sự kiện mở idempotent. Backend kiểm tra lại quyền rồi upsert theo cặp user/document; danh sách gần đây riêng cho từng người được sắp theo `opened_at`, join với document và áp lại ACL/trạng thái hiện tại trước khi trả. Lịch sử không giữ quyền vĩnh viễn và không lộ tài liệu đã xóa/mất quyền.
 - Detail User chỉ áp dụng cho `READY`; Admin xem được metadata, trạng thái và thông tin lỗi đã làm sạch. Không trả `storage_key`.
 - Delete mềm đặt `deleted_at/deleted_by/cleanup_pending`, loại khỏi mọi API/search/RAG ngay, hủy job chờ nếu có rồi enqueue cleanup tệp/chunk/relation. Cleanup thất bại giữ cờ để retry; response 204 chỉ xác nhận logical delete.
 - Quan hệ/chunk không được cascade xóa cứng ngoài quy tắc `DATA_MODEL.md`.
@@ -80,6 +86,8 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - Thay quyền có tác dụng trên token đang còn hạn ở request tiếp theo.
 - Chỉnh sửa văn bản có cấu trúc: payload hợp lệ, payload sai, chưa đăng nhập, sai role, không tìm thấy và xung đột revision.
 - Preview: PDF gốc, Office rendition hợp lệ, tham số sai, chưa xác thực, ngoài quyền, không tìm thấy, tài liệu chưa `READY`, request lặp lại và lỗi converter.
+- Grid/List: parse giá trị lưu hợp lệ, fallback khi giá trị sai, format kích thước/ngày và giữ nguyên dữ liệu/thao tác giữa hai chế độ.
+- Recently opened: ghi hợp lệ, request lặp không tạo trùng, input sai, chưa xác thực, tài liệu không tồn tại/không đủ quyền và quyền bị thu hồi sau khi đã mở.
 
 ## 8.1 Chỉnh sửa bản văn bản trên web
 

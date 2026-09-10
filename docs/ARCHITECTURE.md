@@ -54,9 +54,11 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 ### 2.5 Ollama
 
 - `OllamaEmbeddingProvider` tạo embedding cho chunk và câu hỏi.
-- `OllamaLlmProvider` sinh câu trả lời RAG.
+- `OcrProvider` chép lại text từ trang/ảnh khi OCR cơ bản được bật.
+- `OllamaLlmProvider` hiện tạo AI Summary; F07 sẽ dùng cùng boundary `LlmProvider` cho câu trả lời RAG khi được triển khai.
 - Model, base URL, timeout và Top K lấy từ biến môi trường.
 - Controller không được gọi Ollama trực tiếp.
+- `AI_ROLE.md` là bản đồ capability xuyên suốt: phân biệt rõ chức năng đã có, chức năng mới ở mức đặc tả và nghiệp vụ không giao cho AI.
 
 ### 2.6 Xử lý nền
 
@@ -72,7 +74,8 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 3. Lưu tệp gốc, tạo Document `PENDING` và đưa job vào queue.
 4. Worker chuyển `PROCESSING`, trích xuất, chuẩn hóa tối thiểu và chia đoạn.
 5. Tạo embedding bằng Ollama; lưu chunk và embedding trong MongoDB.
-6. Thành công: chuyển `READY`. Thất bại: xóa dữ liệu xử lý dở dang, chuyển `FAILED` và lưu mã lỗi an toàn.
+6. Thử tạo AI Summary từ canonical semantic content; lỗi summary không chặn ingestion.
+7. Thành công pipeline chính: chuyển `READY`. Thất bại: xóa dữ liệu xử lý dở dang, chuyển `FAILED` và lưu mã lỗi an toàn.
 
 ## 4. Luồng tìm kiếm và RAG
 

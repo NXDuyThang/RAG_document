@@ -75,6 +75,63 @@ describe("F01 authentication and user management", () => {
     expect(authenticate).toHaveBeenCalledTimes(1);
   });
 
+  it("lets NKS reactivate an externally managed local record and blocks local status changes afterward", async () => {
+    const authenticate = jest.fn().mockResolvedValue({ displayName: "Active at NKS", email: "admin@example.com" });
+    const provider: AdminAuthProvider = { resolveLocalUsername: () => "admin", requiresExternalAuth: () => true, authenticate };
+    const { app, users } = await fixture(20, provider);
+    users.records[0]!.status = "LOCKED";
+    users.records[0]!.token_version = 1;
+    const response = await login(app, "admin@example.com", "NksPassword");
+    expect(response.status).toBe(200);
+    expect(response.body.data.user).toMatchObject({ status: "ACTIVE", auth_source: "NKS", display_name: "Active at NKS" });
+    const token = response.body.data.access_token as string;
+    expect((await request(app).patch(`/api/v1/users/${adminId}/status`).set("Authorization", `Bearer ${token}`).send({ status: "LOCKED" })).status).toBe(409);
+  });
+
+  it("proxies all NKS profile operations and revokes the session after password change", async () => {
+    const profile = { displayName: "NKS User", email: "admin@example.com", phone: "0900", idNumber: "001", idDate: "2024-01-01", idPlace: "Cục CSQLHC", cccdFrontUrl: "https://data.nks.vn/storage/front.jpg", cccdBackUrl: "https://data.nks.vn/storage/back.jpg" };
+    const updatePassword = jest.fn().mockResolvedValue(undefined);
+    const provider: AdminAuthProvider = {
+      resolveLocalUsername: () => "admin", requiresExternalAuth: () => true,
+      authenticate: jest.fn().mockResolvedValue({ ...profile, accessToken: "upstream-secret" }),
+      getProfile: jest.fn().mockResolvedValue(profile),
+      updateProfile: jest.fn().mockResolvedValue({ ...profile, displayName: "Tên mới" }),
+      updatePassword,
+      updateAvatar: jest.fn().mockResolvedValue({ ...profile, avatarUrl: "https://account.nks.vn/avatar/new.png" }),
+      updateCccd: jest.fn().mockResolvedValue(profile),
+    };
+    const { app } = await fixture(20, provider);
+    const loginResponse = await login(app, "admin@example.com", "NksPassword");
+    const token = loginResponse.body.data.access_token as string;
+    expect(loginResponse.body.data.account_profile).not.toHaveProperty("id_number");
+    expect(loginResponse.body.data.account_profile).not.toHaveProperty("cccd_front_url");
+    const headers = { Authorization: `Bearer ${token}` };
+    const current = await request(app).get("/api/v1/auth/profile").set(headers);
+    expect(current.status).toBe(200); expect(current.body.data).toMatchObject({ display_name: "NKS User", phone: "0900", id_number: "001", id_date: "2024-01-01", id_place: "Cục CSQLHC", cccd_front_url: "https://data.nks.vn/storage/front.jpg", cccd_back_url: "https://data.nks.vn/storage/back.jpg" });
+    expect(JSON.stringify(current.body)).not.toContain("upstream-secret");
+
+    const updated = await request(app).patch("/api/v1/auth/profile").set(headers).send({ firstname: "Tên", lastname: "Mới" });
+    expect(updated.status).toBe(200); expect(updated.body.data.display_name).toBe("Tên mới");
+    const avatar = await request(app).patch("/api/v1/auth/profile/avatar").set(headers).send({ avatar: "data:image/png;base64,YQ==" });
+    expect(avatar.status).toBe(200); expect(avatar.body.data.avatar_url).toContain("/avatar/new.png");
+    expect((await request(app).patch("/api/v1/auth/profile/cccd").set(headers).send({ front: "data:image/png;base64,YQ==", back: "data:image/png;base64,Yg==", number: "001" })).status).toBe(200);
+    expect((await request(app).patch("/api/v1/auth/profile/password").set(headers).send({ old_password: "  old  ", password: " new - pass ", password_confirmation: "new-pass" })).status).toBe(204);
+    expect(updatePassword).toHaveBeenCalledWith("upstream-secret", "old", "new-pass");
+    expect((await request(app).get("/api/v1/auth/me").set(headers)).status).toBe(401);
+  });
+
+  it("validates profile mutations, requires authentication and rejects LOCAL accounts", async () => {
+    const { app } = await fixture();
+    expect((await request(app).get("/api/v1/auth/profile")).status).toBe(401);
+    expect((await request(app).patch("/api/v1/auth/profile").send({ firstname: "An" })).status).toBe(401);
+    const localToken = (await login(app)).body.data.access_token as string;
+    expect((await request(app).get("/api/v1/auth/profile").set("Authorization", `Bearer ${localToken}`)).status).toBe(409);
+    expect((await request(app).patch("/api/v1/auth/profile").set("Authorization", `Bearer ${localToken}`).send({ firstname: "An" })).status).toBe(409);
+    expect((await request(app).patch("/api/v1/auth/profile/avatar").set("Authorization", `Bearer ${localToken}`).send({ avatar: "data:text/html;base64,YQ==" })).status).toBe(400);
+    expect((await request(app).patch("/api/v1/auth/profile/password").set("Authorization", `Bearer ${localToken}`).send({ old_password: "old", password: "abcdef", password_confirmation: "different" })).status).toBe(400);
+    expect((await request(app).patch("/api/v1/auth/profile/password").set("Authorization", `Bearer ${localToken}`).send({ old_password: "old", password: " a b ", password_confirmation: "ab" })).status).toBe(400);
+  });
+
   it("rejects invalid NKS credentials and reports an unavailable NKS dependency", async () => {
     const invalid = await fixture(20, { resolveLocalUsername: () => "admin", requiresExternalAuth: () => true, authenticate: jest.fn().mockResolvedValue(null) });
     expect((await login(invalid.app, "admin", "WrongPass123!")).status).toBe(401);

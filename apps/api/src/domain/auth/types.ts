@@ -1,4 +1,4 @@
-import type { Role, UserDto, UserStatus } from "@document-rag/contracts";
+import type { AccountProfileDto, AuthSource, Role, UserDto, UserStatus } from "@document-rag/contracts";
 
 export interface UserRecord {
   id: string;
@@ -9,6 +9,7 @@ export interface UserRecord {
   role: Role;
   department_id?: string;
   status: UserStatus;
+  auth_source?: AuthSource;
   token_version: number;
   created_by?: string;
   last_login_at?: Date;
@@ -38,8 +39,40 @@ export interface UserRepository {
 export interface AdminAuthProvider {
   resolveLocalUsername(identifier: string): string;
   requiresExternalAuth(identifier: string): boolean;
-  authenticate(username: string, password: string): Promise<{ displayName?: string; avatarUrl?: string } | null>;
+  authenticate(username: string, password: string): Promise<ExternalAccountProfile | null>;
+  getProfile?(accessToken: string): Promise<ExternalAccountProfile>;
+  updateProfile?(accessToken: string, input: ExternalProfileUpdate): Promise<ExternalAccountProfile>;
+  updatePassword?(accessToken: string, oldPassword: string, password: string): Promise<void>;
+  updateAvatar?(accessToken: string, avatar: string): Promise<ExternalAccountProfile>;
+  updateCccd?(accessToken: string, input: ExternalCccdUpdate): Promise<ExternalAccountProfile>;
 }
+
+export interface ExternalAccountProfile {
+  displayName?: string;
+  avatarUrl?: string;
+  firstname?: string;
+  lastname?: string;
+  email?: string;
+  phone?: string;
+  intro?: string;
+  gender?: string;
+  dob?: string;
+  pob?: string;
+  idNumber?: string;
+  idDate?: string;
+  idPlace?: string;
+  cccdFrontUrl?: string;
+  cccdBackUrl?: string;
+  accessToken?: string;
+}
+
+export interface ExternalProfileUpdate {
+  firstname?: string; lastname?: string; intro?: string; phone?: string; gender?: string;
+  website?: string; dob?: string; pob?: string; id_number?: string; id_date?: string;
+  id_place?: string; province?: string; administrative?: string;
+}
+
+export interface ExternalCccdUpdate { front: string; back: string; number?: string; date?: string; place?: string }
 
 export interface DepartmentRepository {
   isActive(id: string): Promise<boolean>;
@@ -69,8 +102,29 @@ export function toUserDto(user: UserRecord): UserDto {
     role: user.role,
     department_id: user.department_id ?? null,
     status: user.status,
+    auth_source: user.auth_source ?? "LOCAL",
     last_login_at: user.last_login_at?.toISOString() ?? null,
     created_at: user.created_at.toISOString(),
     updated_at: user.updated_at.toISOString(),
+  };
+}
+
+export function toAccountProfile(profile: ExternalAccountProfile | undefined, user: UserRecord, includeIdentityDocument = false): AccountProfileDto {
+  return {
+    display_name: profile?.displayName ?? user.display_name,
+    avatar_url: profile?.avatarUrl ?? null,
+    ...(profile?.firstname ? { firstname: profile.firstname } : {}),
+    ...(profile?.lastname ? { lastname: profile.lastname } : {}),
+    ...(profile?.email ? { email: profile.email } : {}),
+    ...(profile?.phone ? { phone: profile.phone } : {}),
+    ...(profile?.intro ? { intro: profile.intro } : {}),
+    ...(profile?.gender ? { gender: profile.gender } : {}),
+    ...(profile?.dob ? { dob: profile.dob } : {}),
+    ...(profile?.pob ? { pob: profile.pob } : {}),
+    ...(includeIdentityDocument && profile?.idNumber ? { id_number: profile.idNumber } : {}),
+    ...(includeIdentityDocument && profile?.idDate ? { id_date: profile.idDate } : {}),
+    ...(includeIdentityDocument && profile?.idPlace ? { id_place: profile.idPlace } : {}),
+    ...(includeIdentityDocument && profile?.cccdFrontUrl ? { cccd_front_url: profile.cccdFrontUrl } : {}),
+    ...(includeIdentityDocument && profile?.cccdBackUrl ? { cccd_back_url: profile.cccdBackUrl } : {}),
   };
 }

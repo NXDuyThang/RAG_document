@@ -7,12 +7,13 @@ import { ProcessingMetrics } from "./ProcessingMetrics";
 import { SemanticConverter } from "./SemanticConverter";
 import { StructureNormalizer } from "./StructureNormalizer";
 import { TableNormalizer } from "./TableNormalizer";
+import type { DocumentSummaryGenerator } from "./DocumentSummaryGenerator";
 
 export class ProcessingService {
   private semanticConverter = new SemanticConverter();
   private structureNormalizer = new StructureNormalizer();
   private tableNormalizer = new TableNormalizer();
-  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
+  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined, private readonly summaryGenerator?: DocumentSummaryGenerator) {}
   async process(documentId: string): Promise<void> {
     const leaseId = crypto.randomUUID();
     const claim = await this.repository.claim(documentId, leaseId, new Date(Date.now() + this.config.leaseMs));
@@ -88,8 +89,12 @@ export class ProcessingService {
       this.validateVectors(vectors, drafts.length);
       const now = new Date();
       await this.repository.replaceChunks(claim, drafts.map((chunk, index) => ({ ...chunk, document_id: documentId, document_version: claim.document.version ?? null, content_revision: contentRevision, embedding: [...vectors[index]!], embedding_model: this.config.model, processing_attempt: claim.attempt, created_at: now })));
+      const summary = this.summaryGenerator
+        ? await this.summaryGenerator.generate(claim.document.title, semanticChunks.map((chunk) => chunk.text), contentRevision)
+        : { status: "DISABLED" as const, updatedAt: new Date() };
+      this.log({ event: "document_summary_completed", document_id: documentId, processing_attempt: claim.attempt, summary_status: summary.status, ...(summary.status === "READY" ? { model: summary.model } : {}), ...(summary.status === "FAILED" ? { error_code: summary.error.code } : {}) });
       const fingerprint = crypto.createHash("sha256").update([canonicalHash, claim.document.version ?? "", contentRevision, this.config.model, this.config.chunkSize, this.config.overlap].join(":"), "utf8").digest("hex");
-      if (!(await this.repository.complete(claim, drafts.length, this.config.model, fingerprint, contentRevision))) throw new ProcessingError("LEASE_LOST", "Processing lease is no longer valid");
+      if (!(await this.repository.complete(claim, drafts.length, this.config.model, fingerprint, contentRevision, summary))) throw new ProcessingError("LEASE_LOST", "Processing lease is no longer valid");
       this.metrics.recordSuccess(Date.now() - startedAt);
       this.log({ event: "document_processing_completed", document_id: documentId, processing_attempt: claim.attempt, chunk_count: drafts.length, duration_ms: Date.now() - startedAt });
     } catch (error) {

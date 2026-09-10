@@ -8,12 +8,14 @@ import StructuredDocumentEditor, { StructuredDocument } from "../../../../compon
 import OriginalDocumentViewer from "../../../../components/OriginalDocumentViewer";
 import DocumentContentSearch from "../../../../components/DocumentContentSearch";
 import { buildDocumentSearchSources } from "../../../../components/documentSearchQuery";
+import { isSpreadsheetDocumentType } from "../../../../components/documentPresentation";
+import DocumentAiSummary from "../../../../components/DocumentAiSummary";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
 const STRUCTURED_EDITING_ENABLED = false;
 
-interface Document { id: string; title: string; document_code: string | null; status: string; access_level: string; original_file_name: string; file_type: string; }
+interface Document { id: string; title: string; document_code: string | null; status: string; access_level: string; original_file_name: string; file_type: string; ai_summary?: string | null; ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED"; }
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
 
 function safeExternalUrl(value: string | null) {
@@ -59,16 +61,19 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   async function load() {
     try {
-      const [docRes, relRes] = await Promise.all([
+      const [docRes, listRes, relRes] = await Promise.all([
+        fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } }),
         fetch(`${apiBase}/documents`, { headers: { authorization: `Bearer ${token}` } }),
         fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } })
       ]);
       
-      const docBody = await docRes.json();
-      setAllDocs(docBody.data || []);
-      const document = (docBody.data || []).find((d: Document) => d.id === documentId);
+      if (!docRes.ok) throw new Error("Tài liệu không tồn tại hoặc không đủ quyền truy cập.");
+      const [docBody, listBody] = await Promise.all([docRes.json(), listRes.ok ? listRes.json() : Promise.resolve({ data: [] })]);
+      setAllDocs(listBody.data || []);
+      const document = docBody.data as Document | undefined;
       if (document) {
         setDoc(document);
+        void fetch(`${apiBase}/documents/${documentId}/open`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => undefined);
         if (document.status === "READY") {
             try {
               const textRes = await fetch(`${apiBase}/documents/${documentId}/text`, { headers: { authorization: `Bearer ${token}` } });
@@ -375,6 +380,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
               </div>
 
+              <DocumentAiSummary document={doc} />
+
               <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
                 {doc.status === "READY" && (
                   <>
@@ -405,7 +412,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                  viewMode === "ORIGINAL" ? (
                      <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
                  ) : (
-                     <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight}>
+                     <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight} allowResultExpansion={!isSpreadsheetDocumentType(doc.file_type)}>
                        {renderStructuredContent()}
                      </DocumentContentSearch>
                  )

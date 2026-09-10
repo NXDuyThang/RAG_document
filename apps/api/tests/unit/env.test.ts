@@ -27,6 +27,10 @@ function validEnvironment(): NodeJS.ProcessEnv {
     OLLAMA_EMBEDDING_MODEL: "test-embedding-model",
     EMBEDDING_DIMENSIONS: "768",
     OLLAMA_TIMEOUT_MS: "30000",
+    AI_SUMMARY_ENABLED: "true",
+    AI_SUMMARY_TIMEOUT_MS: "60000",
+    AI_SUMMARY_MAX_INPUT_CHARS: "24000",
+    AI_SUMMARY_MAX_OUTPUT_CHARS: "2000",
     OCR_ENABLED: "true",
     OLLAMA_OCR_MODEL: "test-vision-model",
     OCR_MAX_PAGES: "20",
@@ -72,6 +76,19 @@ describe("environment configuration", () => {
 
     expect(() => validateEnv(source)).toThrow(
       "Invalid environment variables: RAG_TOP_K",
+    );
+  });
+
+  it.each([
+    "AI_SUMMARY_TIMEOUT_MS",
+    "AI_SUMMARY_MAX_INPUT_CHARS",
+    "AI_SUMMARY_MAX_OUTPUT_CHARS",
+  ])("rejects an invalid AI Summary limit in %s", (variable) => {
+    const source = validEnvironment();
+    source[variable] = "0";
+
+    expect(() => validateEnv(source)).toThrow(
+      `Invalid environment variables: ${variable}`,
     );
   });
 
@@ -163,7 +180,9 @@ describe("environment configuration", () => {
     Object.assign(source, {
       ADMIN_AUTH_DRIVER: "nks",
       NKS_ACCOUNT_LOGIN_URL: "https://account.nks.vn/api/nks/user/login",
+      NKS_ACCOUNT_MEDIA_BASE_URL: "https://data.nks.vn/storage/",
       NKS_ACCOUNT_API_TIMEOUT_MS: "10000",
+      NKS_ACCOUNT_UPLOAD_TIMEOUT_MS: "60000",
       NKS_ADMIN_IDENTIFIER: "admin@example.com",
       NKS_ADMIN_IDENTIFIERS: " second@example.com, ADMIN@example.com ",
       NKS_LOCAL_ADMIN_USERNAME: "admin",
@@ -171,6 +190,8 @@ describe("environment configuration", () => {
     const validated = validateEnv(source);
     expect(validated.ADMIN_AUTH_DRIVER).toBe("nks");
     expect(validated.NKS_ACCOUNT_API_TIMEOUT_MS).toBe(10000);
+    expect(validated.NKS_ACCOUNT_UPLOAD_TIMEOUT_MS).toBe(60000);
+    expect(validated.NKS_ACCOUNT_MEDIA_BASE_URL).toBe("https://data.nks.vn/storage/");
     expect(parseNksAdminIdentifiers(validated.NKS_ADMIN_IDENTIFIER, validated.NKS_ADMIN_IDENTIFIERS)).toEqual(["admin@example.com", "second@example.com"]);
   });
 

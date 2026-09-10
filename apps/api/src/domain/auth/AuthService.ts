@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "../../common/errors/httpErrors";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { Role, UserStatus } from "@document-rag/contracts";
-import type { AdminAuthProvider, AuditRepository, DepartmentRepository, UserListFilter, UserRecord, UserRepository } from "./types";
+import type { AdminAuthProvider, AuditRepository, DepartmentRepository, ExternalAccountProfile, ExternalCccdUpdate, ExternalProfileUpdate, UserListFilter, UserRecord, UserRepository } from "./types";
 
 export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number }
 export interface CreateUserInput { username: string; password: string; display_name: string; email?: string; role: Role; department_id?: string }
@@ -12,43 +12,62 @@ export interface UpdateUserInput { display_name?: string; email?: string | null;
 
 export class AuthService {
   private readonly dummyHash: string;
+  private readonly externalSessions = new Map<string, { accessToken: string; profile: ExternalAccountProfile; expiresAt: number }>();
   constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig, private readonly adminAuthProvider?: AdminAuthProvider) {
     this.dummyHash = bcrypt.hashSync("timing-only-password", config.bcryptRounds);
   }
 
-  async login(username: string, password: string, requestId: string): Promise<{ token: string; expiresIn: number; user: UserRecord; externalProfile?: { displayName?: string; avatarUrl?: string } }> {
+  async login(username: string, password: string, requestId: string): Promise<{ token: string; expiresIn: number; user: UserRecord; externalProfile?: ExternalAccountProfile }> {
     const normalized = username.trim().toLowerCase();
     const resolvedLocalUsername = this.adminAuthProvider?.resolveLocalUsername(normalized);
     const localUsername = resolvedLocalUsername ?? normalized;
     const user = await this.users.findByLogin(localUsername);
     let passwordMatches: boolean;
-    let externalProfile: { displayName?: string; avatarUrl?: string } | undefined;
+    let externalProfile: ExternalAccountProfile | undefined;
     if (this.adminAuthProvider) {
-      if (!user || user.status !== "ACTIVE") {
+      if (!user) {
         await bcrypt.compare(password, this.dummyHash);
         passwordMatches = false;
       }
-      else if (this.adminAuthProvider.requiresExternalAuth(normalized)) {
+      else if (user.auth_source === "NKS" || this.adminAuthProvider.requiresExternalAuth(normalized)) {
         const authenticated = await this.adminAuthProvider.authenticate(normalized, password);
         passwordMatches = authenticated !== null;
         externalProfile = authenticated ?? undefined;
       }
-      else {
+      else if (user.status === "ACTIVE") {
         passwordMatches = await bcrypt.compare(password, user.password_hash);
         if (!passwordMatches) {
           const authenticated = await this.adminAuthProvider.authenticate(normalized, password);
           passwordMatches = authenticated !== null;
           externalProfile = authenticated ?? undefined;
         }
-      }
+      } else { await bcrypt.compare(password, this.dummyHash); passwordMatches = false; }
     } else passwordMatches = await bcrypt.compare(password, user?.password_hash ?? this.dummyHash);
-    if (!user || !passwordMatches || user.status !== "ACTIVE") {
+    if (!user || !passwordMatches) {
       await this.audits.write({ action: "LOGIN_FAILED", resource_type: "USER", resource_id: user?.id, request_id: requestId, outcome: "FAILURE", metadata: { username: normalized }, created_at: new Date() });
       throw new UnauthenticatedError("Invalid username or password");
     }
     const now = new Date();
-    const updated = await this.users.update(user.id, { last_login_at: now, updated_at: now });
+    if (!externalProfile && user.status !== "ACTIVE") {
+      await this.audits.write({ action: "LOGIN_FAILED", resource_type: "USER", resource_id: user.id, request_id: requestId, outcome: "FAILURE", metadata: { username: normalized }, created_at: now });
+      throw new UnauthenticatedError("Invalid username or password");
+    }
+    const updated = await this.users.update(user.id, {
+      last_login_at: now,
+      updated_at: now,
+      ...(externalProfile ? {
+        auth_source: "NKS" as const,
+        status: "ACTIVE" as const,
+        ...(externalProfile.displayName ? { display_name: externalProfile.displayName } : {}),
+        ...(user.status !== "ACTIVE" ? { token_version: user.token_version + 1 } : {}),
+      } : {}),
+    });
     const current = updated ?? { ...user, last_login_at: now, updated_at: now };
+    if (externalProfile?.accessToken) {
+      const { accessToken, ...safeProfile } = externalProfile;
+      this.externalSessions.set(current.id, { accessToken, profile: safeProfile, expiresAt: now.getTime() + this.config.jwtTtlSeconds * 1000 });
+      externalProfile = safeProfile;
+    }
     const token = jwt.sign({ role: current.role, token_version: current.token_version, ...(current.department_id ? { department_id: current.department_id } : {}) }, this.config.jwtSecret, { subject: current.id, expiresIn: this.config.jwtTtl as jwt.SignOptions["expiresIn"], jwtid: randomUUID() });
     await this.audits.write({ actor_user_id: current.id, action: "LOGIN_SUCCESS", resource_type: "USER", resource_id: current.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
     return { token, expiresIn: this.config.jwtTtlSeconds, user: current, externalProfile };
@@ -68,12 +87,53 @@ export class AuthService {
   findUser(id: string): Promise<UserRecord | null> { return this.users.findById(id); }
   listUsers(filter: UserListFilter) { return this.users.list(filter); }
 
+  async getNksProfile(user: UserRecord): Promise<ExternalAccountProfile> {
+    const session = this.requireExternalSession(user);
+    const profile = await this.adminAuthProvider!.getProfile!(session.accessToken);
+    this.externalSessions.set(user.id, { ...session, profile });
+    return profile;
+  }
+
+  async updateNksProfile(user: UserRecord, input: ExternalProfileUpdate, requestId: string): Promise<ExternalAccountProfile> {
+    const session = this.requireExternalSession(user);
+    const profile = await this.adminAuthProvider!.updateProfile!(session.accessToken, input);
+    await this.syncExternalProfile(user, profile);
+    this.externalSessions.set(user.id, { ...session, profile });
+    await this.writeProfileAudit(user.id, "NKS_PROFILE_UPDATED", requestId);
+    return profile;
+  }
+
+  async updateNksPassword(user: UserRecord, oldPassword: string, password: string, requestId: string): Promise<void> {
+    const session = this.requireExternalSession(user);
+    await this.adminAuthProvider!.updatePassword!(session.accessToken, oldPassword, password);
+    this.externalSessions.delete(user.id);
+    await this.users.update(user.id, { token_version: user.token_version + 1, updated_at: new Date() });
+    await this.writeProfileAudit(user.id, "NKS_PASSWORD_UPDATED", requestId);
+  }
+
+  async updateNksAvatar(user: UserRecord, avatar: string, requestId: string): Promise<ExternalAccountProfile> {
+    const session = this.requireExternalSession(user);
+    const profile = await this.adminAuthProvider!.updateAvatar!(session.accessToken, avatar);
+    await this.syncExternalProfile(user, profile);
+    this.externalSessions.set(user.id, { ...session, profile });
+    await this.writeProfileAudit(user.id, "NKS_AVATAR_UPDATED", requestId);
+    return profile;
+  }
+
+  async updateNksCccd(user: UserRecord, input: ExternalCccdUpdate, requestId: string): Promise<ExternalAccountProfile> {
+    const session = this.requireExternalSession(user);
+    const profile = await this.adminAuthProvider!.updateCccd!(session.accessToken, input);
+    this.externalSessions.set(user.id, { ...session, profile });
+    await this.writeProfileAudit(user.id, "NKS_CCCD_UPDATED", requestId);
+    return profile;
+  }
+
   async createUser(input: CreateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {
     await this.validateDepartment(input.role, input.department_id);
     if (await this.users.findByUsername(input.username)) throw new ConflictError("Tên đăng nhập đã tồn tại");
     const now = new Date();
     const { password, ...safeInput } = input;
-    const created = await this.users.create({ ...safeInput, password_hash: await bcrypt.hash(password, this.config.bcryptRounds), status: "ACTIVE", token_version: 0, created_by: actor.id, created_at: now, updated_at: now });
+    const created = await this.users.create({ ...safeInput, password_hash: await bcrypt.hash(password, this.config.bcryptRounds), status: "ACTIVE", auth_source: "LOCAL", token_version: 0, created_by: actor.id, created_at: now, updated_at: now });
     await this.audits.write({ actor_user_id: actor.id, action: "USER_CREATED", resource_type: "USER", resource_id: created.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
     return created;
   }
@@ -100,6 +160,7 @@ export class AuthService {
 
   async changeStatus(id: string, status: UserStatus, actor: UserRecord, requestId: string): Promise<UserRecord> {
     const existing = await this.users.findById(id); if (!existing) throw new NotFoundError("Không tìm thấy người dùng");
+    if (existing.auth_source === "NKS") throw new ConflictError("Trạng thái tài khoản NKS do hệ thống nguồn quản lý");
     if (existing.role === "ADMIN" && existing.status === "ACTIVE" && status === "LOCKED" && await this.users.countActiveAdmins() <= 1) throw new ConflictError("The last active admin cannot be locked");
     const now = new Date();
     const updated = await this.users.update(id, { status, token_version: existing.token_version + 1, updated_at: now });
@@ -111,5 +172,20 @@ export class AuthService {
   private async validateDepartment(role: Role, departmentId?: string): Promise<void> {
     if (role === "USER" && !departmentId) throw new ValidationError("Mã phòng ban là bắt buộc đối với người dùng (USER)");
     if (departmentId && !(await this.departments.isActive(departmentId))) throw new ValidationError("Phòng ban phải tồn tại và đang hoạt động");
+  }
+
+  private requireExternalSession(user: UserRecord) {
+    if (user.auth_source !== "NKS" || !this.adminAuthProvider?.getProfile || !this.adminAuthProvider.updateProfile || !this.adminAuthProvider.updatePassword || !this.adminAuthProvider.updateAvatar || !this.adminAuthProvider.updateCccd) throw new ConflictError("Hồ sơ này không được NKS quản lý");
+    const session = this.externalSessions.get(user.id);
+    if (!session || session.expiresAt <= Date.now()) { this.externalSessions.delete(user.id); throw new UnauthenticatedError("Vui lòng đăng nhập lại để cập nhật hồ sơ NKS"); }
+    return session;
+  }
+
+  private async syncExternalProfile(user: UserRecord, profile: ExternalAccountProfile): Promise<void> {
+    if (profile.displayName && profile.displayName !== user.display_name) await this.users.update(user.id, { display_name: profile.displayName, updated_at: new Date() });
+  }
+
+  private writeProfileAudit(userId: string, action: string, requestId: string) {
+    return this.audits.write({ actor_user_id: userId, action, resource_type: "USER", resource_id: userId, request_id: requestId, outcome: "SUCCESS", created_at: new Date() });
   }
 }

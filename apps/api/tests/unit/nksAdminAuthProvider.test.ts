@@ -2,7 +2,12 @@ import { NksAdminAuthProvider } from "../../src/infrastructure/nks/NksAdminAuthP
 
 describe("NksAdminAuthProvider", () => {
   const originalFetch = global.fetch;
-  const config = { loginUrl: "https://account.nks.vn/api/nks/user/login", timeoutMs: 1000, primaryIdentifier: "admin@example.com", allowedIdentifiers: ["admin@example.com", "second@example.com"], localAdminUsername: "admin" };
+  const config = {
+    loginUrl: "https://account.nks.vn/api/nks/user/login", profileUrl: "https://account.nks.vn/api/nks/user",
+    updateProfileUrl: "https://account.nks.vn/api/nks/user/updateInfo", updatePasswordUrl: "https://account.nks.vn/api/nks/user/updatePass",
+    updateAvatarUrl: "https://account.nks.vn/api/nks/user/updateAvatar", updateCccdUrl: "https://account.nks.vn/api/nks/user/updateCccd", mediaBaseUrl: "https://data.nks.vn/storage/",
+    timeoutMs: 1000, uploadTimeoutMs: 60000, primaryIdentifier: "admin@example.com", allowedIdentifiers: ["admin@example.com", "second@example.com"], localAdminUsername: "admin",
+  };
 
   afterEach(() => {
     global.fetch = originalFetch;
@@ -15,7 +20,7 @@ describe("NksAdminAuthProvider", () => {
     global.fetch = fetchMock as typeof fetch;
     const provider = new NksAdminAuthProvider(config);
 
-    await expect(provider.authenticate("admin@example.com", "Secret123!")).resolves.toEqual({ displayName: "NKS Admin", avatarUrl: "https://account.nks.vn/avatar/admin.png" });
+    await expect(provider.authenticate("admin@example.com", "Secret123!")).resolves.toEqual({ displayName: "NKS Admin", avatarUrl: "https://account.nks.vn/avatar/admin.png", accessToken: "upstream-token" });
     expect(fetchMock).toHaveBeenCalledWith("https://account.nks.vn/api/nks/user/login", expect.objectContaining({
       method: "POST",
       headers: { accept: "application/json" },
@@ -24,6 +29,39 @@ describe("NksAdminAuthProvider", () => {
     }));
     const body = fetchMock.mock.calls[0]![1]!.body as FormData;
     expect(Object.fromEntries(body.entries())).toEqual({ username: "admin@example.com", password: "Secret123!", fbtoken: "", system: "NKS", device: "Web", ip_address: "", location: "" });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "https://account.nks.vn/api/nks/user", expect.objectContaining({
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ access_token: "upstream-token" }),
+    }));
+  });
+
+  it("prefers the current User Info profile returned by NKS", async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: { access_token: "upstream-token", user: { name: "Stale name" } } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ "User Info": { firstname: "An", lastname: "Nguyễn", email: "an@example.com", phone: "0900000000", intro: "Xin chào", gender: "male", dob: "2000-01-02", pob: "Hà Nội", avatar: "https://account.nks.vn/avatar/an.png", id_number: "001", id_date: "2024-01-01", id_place: "Cục CSQLHC", cccd_front: "profiles/front.jpg", back: "https://data.nks.vn/storage/profiles/back.jpg" } }) }) as typeof fetch;
+    await expect(new NksAdminAuthProvider(config).authenticate("an@example.com", "secret")).resolves.toEqual({
+      displayName: "An Nguyễn", firstname: "An", lastname: "Nguyễn", avatarUrl: "https://account.nks.vn/avatar/an.png", email: "an@example.com", phone: "0900000000", intro: "Xin chào", gender: "male", dob: "2000-01-02", pob: "Hà Nội", idNumber: "001", idDate: "2024-01-01", idPlace: "Cục CSQLHC", cccdFrontUrl: "https://data.nks.vn/storage/profiles/front.jpg", cccdBackUrl: "https://data.nks.vn/storage/profiles/back.jpg", accessToken: "upstream-token",
+    });
+  });
+
+  it("drops non-HTTP profile and identity image URLs", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ "User Info": { avatar: "javascript:alert(1)", cccd_front: "data:text/html;base64,YQ==", cccd_back: "file:///secret" } }) }) as typeof fetch;
+    await expect(new NksAdminAuthProvider(config).getProfile("token")).resolves.toEqual({});
+  });
+
+  it.each([401, 403])("rejects login when the profile token is refused with %s", async (status) => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: "upstream-token" }) })
+      .mockResolvedValueOnce({ ok: false, status }) as typeof fetch;
+    await expect(new NksAdminAuthProvider(config).authenticate("admin@example.com", "secret")).resolves.toBeNull();
+  });
+
+  it("rejects a 2xx profile response that reports an application error", async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: "upstream-token" }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: "error", message: "Account unavailable" }) }) as typeof fetch;
+    await expect(new NksAdminAuthProvider(config).authenticate("admin@example.com", "secret")).resolves.toBeNull();
   });
 
   it.each([
@@ -48,6 +86,30 @@ describe("NksAdminAuthProvider", () => {
     await expect(provider.authenticate("admin@example.com", "Secret123!")).rejects.toMatchObject({ statusCode: 503, code: "DEPENDENCY_UNAVAILABLE" });
   });
 
+  it("proxies profile, password, avatar and CCCD updates with the NKS token", async () => {
+    const profileBody = { "User Info": { name: "Updated User", avatar: "https://account.nks.vn/avatar/new.png" } };
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => profileBody })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => profileBody })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => profileBody });
+    global.fetch = fetchMock as typeof fetch;
+    const provider = new NksAdminAuthProvider(config);
+    await expect(provider.updateProfile("token", { firstname: "An", phone: "0900" })).resolves.toMatchObject({ displayName: "Updated User" });
+    await expect(provider.updatePassword("token", "old", "new-pass")).resolves.toBeUndefined();
+    await expect(provider.updateAvatar("token", "data:image/png;base64,YQ==")).resolves.toMatchObject({ avatarUrl: "https://account.nks.vn/avatar/new.png" });
+    await expect(provider.updateCccd("token", { front: "front", back: "back", number: "001" })).resolves.toMatchObject({ displayName: "Updated User" });
+    expect(fetchMock.mock.calls[0]![0]).toBe(config.updateProfileUrl);
+    expect(fetchMock.mock.calls[2]![0]).toBe(config.updatePasswordUrl);
+    expect(fetchMock.mock.calls[3]![0]).toBe(config.updateAvatarUrl);
+    expect(fetchMock.mock.calls[5]![0]).toBe(config.updateCccdUrl);
+    expect(fetchMock.mock.calls[3]![1]!.body).toBeInstanceOf(URLSearchParams);
+    expect(String(fetchMock.mock.calls[3]![1]!.body)).toContain("access_token=token");
+  });
+
   it("aborts a request that exceeds the configured timeout", async () => {
     jest.useFakeTimers();
     global.fetch = jest.fn((_url, init) => new Promise((_resolve, reject) => {
@@ -58,6 +120,28 @@ describe("NksAdminAuthProvider", () => {
     const assertion = expect(verification).rejects.toMatchObject({ statusCode: 503, code: "DEPENDENCY_UNAVAILABLE" });
     await jest.advanceTimersByTimeAsync(50);
     await assertion;
+  });
+
+  it("accepts an empty successful response from an NKS update endpoint", async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 204, json: async () => { throw new Error("empty"); } })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ "User Info": { name: "Updated User" } }) });
+    global.fetch = fetchMock as typeof fetch;
+    const provider = new NksAdminAuthProvider(config);
+    await expect(provider.updateCccd("token", { front: "front", back: "back" })).resolves.toMatchObject({ displayName: "Updated User" });
+  });
+
+  it("maps the NKS HTTP 500 token error to an expired login session", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ success: false, code: 500, error: "Token is invalid", message: "Token" }),
+    }) as typeof fetch;
+    const provider = new NksAdminAuthProvider(config);
+    await expect(provider.updateCccd("expired-token", { front: "front", back: "back" })).rejects.toMatchObject({
+      statusCode: 401,
+      code: "UNAUTHENTICATED",
+    });
   });
 
   it("maps the configured NKS Admin and preserves other identifiers for local lookup", () => {

@@ -7,6 +7,7 @@ async function start(): Promise<void> {
   await defaultRepositories.users.ensureIndexes();
   await defaultRepositories.masterData.ensureIndexes();
   await defaultRepositories.documents.ensureIndexes();
+  await defaultRepositories.recentlyOpened.ensureIndexes();
   await defaultRepositories.processingRepository.ensureIndexes();
   await defaultRepositories.relations.ensureIndexes();
   await defaultRepositories.searchRepository.ensureIndexes();

@@ -1,28 +1,59 @@
+import { FILE_TYPE_FILTER_GROUPS, FileTypeFilterGroupId } from "@document-rag/contracts";
+
 export interface DocumentListFilterValues {
   query: string;
   departmentId: string;
   categoryId: string;
   status: string;
-  fileType: string;
+  fileTypeGroup: FileTypeFilterGroupId | "";
   accessLevel: string;
   createdFrom: string;
   createdTo: string;
+  sortBy: "created_at" | "title";
+  sortOrder: "asc" | "desc";
 }
 
 export const emptyDocumentListFilters: DocumentListFilterValues = {
   query: "", departmentId: "", categoryId: "", status: "",
-  fileType: "", accessLevel: "", createdFrom: "", createdTo: ""
+  fileTypeGroup: "", accessLevel: "", createdFrom: "", createdTo: "",
+  sortBy: "created_at", sortOrder: "desc"
 };
+
+export function countActiveDocumentFilters(filters: DocumentListFilterValues): number {
+  return [
+    filters.query.trim(), filters.departmentId, filters.categoryId, filters.status,
+    filters.fileTypeGroup, filters.accessLevel, filters.createdFrom || filters.createdTo,
+  ].filter(Boolean).length;
+}
+
+export function isDefaultDocumentListFilters(filters: DocumentListFilterValues): boolean {
+  return countActiveDocumentFilters(filters) === 0
+    && filters.sortBy === emptyDocumentListFilters.sortBy
+    && filters.sortOrder === emptyDocumentListFilters.sortOrder;
+}
 
 export function buildDocumentListQuery(filters: DocumentListFilterValues, page: number, limit = 20): string {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  params.set("sort_by", filters.sortBy);
+  params.set("sort_order", filters.sortOrder);
   const values: Array<[string, string]> = [
     ["query", filters.query.trim()], ["department_id", filters.departmentId],
     ["category_id", filters.categoryId], ["status", filters.status],
-    ["file_type", filters.fileType], ["access_level", filters.accessLevel]
+    ["access_level", filters.accessLevel]
   ];
   for (const [key, value] of values) if (value) params.set(key, value);
+  const fileTypeGroup = FILE_TYPE_FILTER_GROUPS.find((group) => group.id === filters.fileTypeGroup);
+  for (const fileType of fileTypeGroup?.fileTypes ?? []) params.append("file_types", fileType);
   if (filters.createdFrom) params.set("created_from", new Date(`${filters.createdFrom}T00:00:00`).toISOString());
   if (filters.createdTo) params.set("created_to", new Date(`${filters.createdTo}T23:59:59.999`).toISOString());
+  return params.toString();
+}
+
+export function buildDocumentSearchQuery(filters: DocumentListFilterValues, page: number, limit = 20): string {
+  const params = new URLSearchParams({ query: filters.query.trim(), mode: "KEYWORD", page: String(page), limit: String(limit) });
+  if (filters.departmentId) params.set("department_id", filters.departmentId);
+  if (filters.categoryId) params.set("category_id", filters.categoryId);
+  const fileTypeGroup = FILE_TYPE_FILTER_GROUPS.find((group) => group.id === filters.fileTypeGroup);
+  for (const fileType of fileTypeGroup?.fileTypes ?? []) params.append("file_types", fileType);
   return params.toString();
 }

@@ -18,10 +18,11 @@ Không tự thay thế các lựa chọn trên bằng Python, FastAPI, PostgreSQ
 1. `AGENTS.md`.
 2. `docs/PROJECT_BRIEF.md`.
 3. `docs/SCOPE_DEMO_1.md`.
-4. `docs/CURRENT_STATE.md`.
-5. Đặc tả feature đang thực hiện trong `docs/features/`.
-6. Phần liên quan trong `docs/API_CONTRACT.yaml`, `docs/DATA_MODEL.md` và `docs/SECURITY_RULES.md`.
-7. Chỉ đọc các file mã nguồn được chỉ ra trong `docs/CODEBASE_MAP.md` và `docs/CURRENT_STATE.md`.
+4. `docs/AI_ROLE.md` nếu công việc liên quan tới AI.
+5. `docs/CURRENT_STATE.md`.
+6. Đặc tả feature đang thực hiện trong `docs/features/`.
+7. Phần liên quan trong `docs/API_CONTRACT.yaml`, `docs/DATA_MODEL.md` và `docs/SECURITY_RULES.md`.
+8. Chỉ đọc các file mã nguồn được chỉ ra trong `docs/CODEBASE_MAP.md` và `docs/CURRENT_STATE.md`.
 
 ## Thứ tự triển khai
 

@@ -8,6 +8,7 @@ const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/a
 export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");
@@ -109,6 +110,31 @@ export default function LoginPage() {
           box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
           background: rgba(15, 23, 42, 0.8);
         }
+        .password-input-wrap {
+          position: relative;
+        }
+        .password-input-wrap input {
+          padding-right: 56px;
+        }
+        .password-visibility-btn {
+          position: absolute;
+          top: 0;
+          right: 8px;
+          bottom: 0;
+          display: grid;
+          place-items: center;
+          width: 40px;
+          height: 40px;
+          margin: auto 0;
+          padding: 0;
+          color: #93c5fd;
+          border: 0;
+          background: transparent;
+          cursor: pointer;
+        }
+        .password-visibility-btn svg { display: block; width: 21px; height: 21px; }
+        .password-visibility-btn:hover { color: #dbeafe; }
+        .password-visibility-btn:focus-visible { outline: 2px solid #60a5fa; border-radius: 6px; }
         .login-btn {
           width: 100%;
           padding: 14px;
@@ -156,7 +182,10 @@ export default function LoginPage() {
             
             <div className="input-group">
               <label>Mật khẩu</label>
-              <input name="password" type="password" minLength={1} maxLength={128} required autoComplete="current-password" placeholder="••••••••" />
+              <div className="password-input-wrap"><input name="password" type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder="••••••••" /><button type="button" className="password-visibility-btn" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible
+                ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 4.2A10.7 10.7 0 0112 4c5 0 9 5 9 8a10.2 10.2 0 01-2 3.5"/><path d="M6.6 6.6C4.4 8 3 10.3 3 12c0 3 4 8 9 8a9.8 9.8 0 004.1-.9"/></svg>
+                : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>}
+              </button></div>
             </div>
             
             <button className="login-btn" disabled={busy}>

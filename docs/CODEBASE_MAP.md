@@ -1,6 +1,8 @@
 # Codebase Map
 
-Cấu trúc thực tế sau phần triển khai F06:
+Tài liệu `docs/AI_ROLE.md` ánh xạ các capability AI theo hành trình người dùng, trạng thái triển khai, ranh giới dữ liệu và fallback. Đây là chính sách xuyên feature; không phải module runtime hay API mới.
+
+Cấu trúc thực tế hiện tại:
 
 ```text
 package.json                       # Quality gate và script dev toàn monorepo
@@ -40,6 +42,7 @@ apps/
         SemanticConverter.ts       # Chuyển đổi element cấu trúc thành text semantic cho nhúng
         Chunker.ts                 # Chunk overlap, provenance, bảo toàn table structure
         ProcessingService.ts       # Pipeline, lưu cấu trúc, trích xuất References
+        DocumentSummaryGenerator.ts # Prompt an toàn, giới hạn input/output và kết quả summary dẫn xuất
         ProcessingMetrics.ts       # Metrics tiến trình/embedding trong process
         types.ts                   # Contract extraction/chunk/repository
       domain/relations/
@@ -63,7 +66,7 @@ apps/
           authRepositories.ts      # users/departments/audit_logs và index
           masterDataRepository.ts  # CRUD departments/categories và kiểm tra usage
           documentAccessFilters.ts # Adapter ACL filter dùng BSON ObjectId
-          documentRepository.ts    # Mongo documents collection và index
+          documentRepository.ts    # Mongo documents/index và recently-opened đã lọc ACL
           processingRepository.ts  # Lease, raw extraction, chunk/index và stale recovery
           searchRepository.ts      # ACL-first IDs, text/literal search và Atlas Vector Search
         storage/
@@ -74,7 +77,7 @@ apps/
         nks/NksAdminAuthProvider.ts # Adapter xác thực credential Admin qua API account.nks.vn
         ollama/EmbeddingProvider.ts
         ollama/OcrProvider.ts       # OCR ảnh qua Ollama vision, timeout/retry hữu hạn
-        ollama/LlmProvider.ts
+        ollama/LlmProvider.ts      # Ollama chat adapter timeout/retry cho AI Summary/RAG
         queue/ProcessingQueue.ts
         queue/InMemoryProcessingQueue.ts # Queue dedupe và worker handler trong process
       scripts/
@@ -103,6 +106,9 @@ apps/
       unit/pdfLayout.test.ts       # Hai cột/cùng baseline, region boundary, reading order và alignment
       unit/tableNormalizer.test.ts # Repair/header/merged/continuation/Unicode/row chunk
       unit/processingService.test.ts # Pipeline, validation, idempotency và recovery
+      unit/documentSummaryGenerator.test.ts # Summary bounded, disabled/failure và prompt injection
+      unit/ollamaLlmProvider.test.ts # Chat request, timeout/retry và response sai
+      unit/processingSummaryIntegration.test.ts # Canonical content -> summary -> READY commit
       unit/ollamaEmbeddingProvider.test.ts # Timeout/retry/batch Ollama
       unit/processingQueue.test.ts # Dedupe và queue depth
       integration/documentManagement.test.ts # API multipart/lifecycle/quyền F03
@@ -116,6 +122,7 @@ apps/
   web/
     src/app/layout.tsx              # Next.js root layout
     src/app/page.tsx                # Login F01
+    src/app/profile/page.tsx        # Xem/cập nhật hồ sơ, avatar, mật khẩu và CCCD qua phiên NKS backend
     src/app/admin/users/page.tsx    # Quản trị tài khoản tối thiểu
     src/app/admin/master-data-page.tsx # UI master data dùng chung, ẩn write action theo role
     src/app/admin/departments/page.tsx # Quản trị phòng ban
@@ -127,10 +134,18 @@ apps/
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
     src/app/search/page.tsx            # Redirect route Search cũ về kho tài liệu User
     src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
+    src/components/DocumentViewToggle.tsx # Chuyển Grid/List dùng chung cho kho User/Admin
+    src/components/documentView.ts # Lưu lựa chọn view và format metadata list
+    src/components/RecentlyOpenedDocuments.tsx # Dải tài liệu mở gần đây của tài khoản hiện tại
+    src/components/DocumentAiSummary.tsx # Summary READY/PENDING/FAILED trong trang chi tiết
+    src/components/ProfileImageEditor.tsx # Crop/pan/zoom/rotate/flip avatar trước khi gửi NKS
+    src/components/ProfileImageUpload.tsx # Chọn và xem trước ảnh CCCD gốc, không crop
+    src/components/passwordGenerator.ts # Sinh mật khẩu Web Crypto và chuẩn hóa khoảng trắng
+    src/components/profileImageGeometry.ts # Hình học editor ảnh dùng chung và kiểm thử độc lập
     src/components/documentListFilters.ts # Kiểu, giá trị rỗng và serializer query list tài liệu
     src/components/DocumentContentSearch.tsx # Tìm keyword tương đối/tuyệt đối và điều hướng match trong tài liệu đang mở
     src/components/documentSearchQuery.ts # Chuẩn hóa query tương đối/tuyệt đối, tách khỏi UI để unit test
-    src/components/AccountIdentity.tsx # Tên/avatar tài khoản lấy từ profile đăng nhập theo session
+    src/components/AccountIdentity.tsx # Tên/avatar tài khoản lấy từ profile đăng nhập; mở trang hồ sơ
     src/components/HighlightedText.tsx # Tô nổi bật literal query an toàn trong excerpt F06
     src/components/SearchDocumentNavigation.tsx # Context Search tạm, highlight và cuộn tới provenance trong viewer
     src/components/StructuredDocumentEditor.tsx # Trình soạn thảo nhiều trang và định dạng block cho Admin

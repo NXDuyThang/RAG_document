@@ -1,12 +1,105 @@
 # Current State
 
-- Cập nhật: 2026-09-08.
+- Cập nhật: 2026-09-11.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F03 — sửa lỗi hiển thị XLSX.
+- Feature hiện tại: Backlog P0–P2 đã hoàn tất ở mức source/test; còn các acceptance vận hành nêu trong phần Blocker.
+
+## Backlog P0–P2 đã bàn giao
+
+| Ưu tiên | Hạng mục | Bằng chứng hiện hành |
+|---|---|---|
+| P0 | Tài khoản lấy trạng thái/hồ sơ từ NKS | NKS login + profile sync; account `auth_source=NKS` không cho khóa/mở local; không giả lập bulk sync khi upstream chưa có contract |
+| P0 | Sort tài liệu | API sort `title` asc/desc trước phân trang; UI có A→Z/Z→A và contract tách field/order để mở rộng |
+| P0 | Multi-filter AND và nhóm định dạng | Các chiều filter dùng AND; DOC/DOCX và XLS/XLSX dùng catalog nhóm chung, OR trong nhóm |
+| P1 | UX Filter | Panel đóng/mở, đếm điều kiện, áp dụng và reset/clear responsive |
+| P1 | Search tên + nội dung | Keyword Search hợp nhất metadata và chunk sau ACL/READY; semantic/hybrid vẫn có ở API |
+| P1 | Grid/List | User/Admin chuyển view; lưới hiện đúng PDF/DOC/DOCX/XLS/XLSX; list có loại, kích thước và ngày cập nhật |
+| P1 | Recently opened | Ghi idempotent theo user/document và lọc lại ACL hiện tại trước khi trả |
+| P2 | AI Summary khi upload | Summary dẫn xuất từ canonical content, trạng thái/fallback riêng và hiển thị sau ACL |
+| P2 | Vai trò AI toàn hệ thống | `AI_ROLE.md` chốt hành trình, ranh giới, trạng thái thật, UX, fallback và tiêu chí đo lường |
 
 ## Đã hoàn thành
+
+### F01 — Chỉnh ảnh hồ sơ và hiển thị CCCD — 2026-09-11
+
+- Khối tóm tắt hồ sơ có nút `Đổi mật khẩu` và nút chỉnh trực tiếp trên avatar. Hai form tương ứng được ẩn khỏi luồng trang, chỉ mở trong hộp thao tác khi người dùng bấm nút và chỉ đóng sau khi cập nhật thành công; form mật khẩu có thanh kéo chọn độ dài 8–32 ký tự cho mật khẩu tự tạo. Nhãn `Thông tin nhạy cảm` ở khối CCCD đã được bỏ theo yêu cầu giao diện.
+- Popup ảnh/mật khẩu có nút đóng rõ ràng và vùng chọn ảnh đại diện được căn giữa. File picker CCCD kiểm MIME, dung lượng cấu hình và khả năng giải mã ảnh trước khi đưa dữ liệu vào state; preview dùng Object URL có thu hồi để tránh treo hoặc vỡ trang với tệp lớn/hỏng.
+- Form thông tin và CCCD được cố định toàn chiều rộng sau khi tách hai popup, nên preview không làm co trang khi xuất hiện. Lỗi cập nhật CCCD hiển thị ngay trong form, nút có trạng thái đang gửi; proxy NKS coi phản hồi cập nhật HTTP 204 hoặc 2xx không có JSON là thành công rồi tải lại hồ sơ thay vì báo nhầm dependency lỗi.
+- Luồng CCCD chỉ giữ `File` và Object URL nhẹ khi chọn; base64 chỉ được tạo lúc người dùng bấm cập nhật, tránh re-render trang với hai chuỗi ảnh lớn. Canvas avatar dùng revision sau `image.onload` và trạng thái popup để vẽ đúng thời điểm, tránh lớp nền tối xuất hiện nhưng ảnh chưa được vẽ.
+- Khối CCCD hiện tại có nút `Thay đổi thông tin CCCD`; form ảnh và metadata được chuyển hoàn toàn vào popup rộng, có nút đóng và tự đóng sau khi cập nhật thành công.
+- Upload avatar/CCCD dùng timeout NKS riêng `NKS_ACCOUNT_UPLOAD_TIMEOUT_MS` (mặc định 60 giây). Provider đọc lỗi JSON trước khi phân loại HTTP, nên lỗi token mà NKS trả sai dưới HTTP 500 được ánh xạ thành phiên hết hạn/yêu cầu đăng nhập lại; HTTP 413 được trả thành lỗi giới hạn ảnh thay vì báo dịch vụ không khả dụng.
+- Giao diện hồ sơ rút gọn nhãn/hướng dẫn thừa trong popup avatar; nút bỏ/chọn lại ảnh CCCD nằm cùng hàng; nút lưu thông tin nằm cùng hàng tiêu đề; giới tính dùng radio Nam/Nữ. Trang đăng nhập có icon con mắt hiện/ẩn mật khẩu được căn giữa trong ô nhập và không lưu giá trị mật khẩu.
+- Mật khẩu do công cụ tự tạo phải được copy thành công trước khi nút đổi mật khẩu được bật; mật khẩu người dùng tự nhập hoặc chỉnh sửa không chịu điều kiện copy. Hàm submit kiểm tra lại cùng quy tắc để không thể bỏ qua bằng phím Enter.
+- Trang hồ sơ NKS có editor Canvas không thêm dependency cho avatar: kéo vị trí, zoom, xoay trái/phải 90°, lật ngang, reset và crop vuông. Hai mặt CCCD dùng file picker thông thường và gửi ảnh gốc qua API hiện có.
+- Provider ánh xạ số/ngày/nơi cấp và ảnh `cccd_front|front`, `cccd_back|back`; URL tương đối dùng `NKS_ACCOUNT_MEDIA_BASE_URL`, scheme ngoài HTTP(S) bị loại. Trang hồ sơ hiển thị metadata và hai mặt CCCD hiện tại.
+- Dữ liệu CCCD chỉ có trong response `/auth/profile*` đã xác thực, bị loại khỏi login response và không lưu `sessionStorage`; backend vẫn kiểm MIME/decoded-size.
+- Profile rộng tối đa 1240px, chuyển một cột ở tablet và đổi sidebar thành thanh điều hướng ngang trên mobile. Form mật khẩu có sinh an toàn, tạo lại, copy và chuẩn hóa khoảng trắng nhưng không lưu credential trong browser storage. Validation toàn repository: lint, typecheck, 245 unit tests, 87 integration tests và production build PASS. Browser runtime không có instance trong phiên nên responsive đã được audit bằng CSS/build nhưng chưa thể visual smoke test tự động.
+- Profile dùng duy nhất vùng `.content` để cuộn trong viewport; `body` và shell không còn tạo scroll lồng nhau hoặc lộ nền sáng sau form CCCD. Mobile dùng `100dvh`, khóa overflow ở shell và chặn overscroll cuối danh sách.
+
+### P2 — Vai trò AI toàn hệ thống — 2026-09-10
+
+- `docs/AI_ROLE.md` xác định chuỗi giá trị AI từ OCR, embedding, semantic/hybrid retrieval, AI Summary đến RAG có nguồn và feedback; mỗi bước nêu lợi ích người dùng, output kiểm chứng, fallback và trạng thái triển khai thật.
+- Ranh giới được chốt rõ: NKS/JWT, ACL, validation, trạng thái xử lý, sort/filter, RRF, relation chính thức và canonical content không do AI quyết định. RAG/F08 vẫn được ghi là đặc tả chưa triển khai, không mô tả như capability đang chạy.
+- ADR-017 và các tài liệu phạm vi/kiến trúc/bảo mật/bàn giao dẫn chiếu cùng chính sách. Sub-feature chỉ thay đổi tài liệu, không đổi API/data model/runtime. Validation toàn repository: source/status audit, lint, typecheck, 223 unit tests, 87 integration tests và production build PASS.
+
+### F04 — AI Summary sau upload — 2026-09-10
+
+- Worker tạo tóm tắt tiếng Việt từ canonical semantic blocks sau extraction/chunking, dùng `LlmProvider` và model/timeout/giới hạn input-output từ environment. Prompt coi nội dung tài liệu là dữ liệu không đáng tin cậy và không đưa metadata quyền, tệp gốc hoặc secret vào model.
+- Summary lưu như dữ liệu dẫn xuất cùng model/content revision/status; không sửa raw extraction, canonical content hoặc chunk và không trở thành nguồn Search/RAG. Lỗi chat model được làm sạch, đặt summary `FAILED` nhưng không chặn document `READY`; reindex/reextract thử lại.
+- Trang chi tiết User/Admin hiển thị trạng thái hoặc bản tóm tắt sau khi API đã kiểm tra ACL; API không trả nội dung summary cũ khi tài liệu đang xử lý lại. Validation toàn repository: lint, typecheck, 223 unit tests, 87 integration tests và production build PASS.
+
+### F03 — Tài liệu mở gần đây — 2026-09-10
+
+- Trang chi tiết User/Admin ghi nhận lần mở bằng endpoint idempotent; collection chỉ có một bản ghi cho mỗi cặp user/document và cập nhật `opened_at` khi mở lại.
+- Kho tài liệu hiển thị tối đa 8 tài liệu gần đây theo tài khoản. MongoDB join lại document và áp ACL/trạng thái hiện tại trước khi trả nên tài liệu đã xóa hoặc bị thu hồi quyền không bị lộ; link Admin/User giữ đúng không gian điều hướng.
+- Trang chi tiết nay tải trực tiếp `GET /documents/{id}` thay vì tìm trong trang đầu của danh sách, tránh lỗi không mở được tài liệu ở trang phân trang sau. Validation toàn repository: lint, typecheck, 210 unit tests, 86 integration tests và production build PASS.
+
+### F01 — NKS là nguồn đăng nhập và hồ sơ — 2026-09-10
+
+- Đối chiếu code tham chiếu `bansaoprofile`: sau login, backend dùng access token NKS gọi `POST /api/nks/user`, ưu tiên payload `User Info` và trả snapshot đã lọc gồm tên/avatar/email/điện thoại/giới thiệu/giới tính/ngày sinh/nơi sinh. Token NKS không đi xuống frontend, không lưu MongoDB và không ghi log.
+- Login NKS thành công đánh dấu record `auth_source=NKS`, đồng bộ tên và phục hồi `ACTIVE` nếu trạng thái local cũ mâu thuẫn. Từ đó tài khoản không fallback mật khẩu local; Admin API/UI không cho khóa/mở riêng mà hiển thị `NKS quản lý` (`409` nếu gọi trực tiếp).
+- Header mở trang `/profile` responsive. Người dùng NKS có thể làm mới/cập nhật thông tin, avatar, CCCD và đổi mật khẩu qua proxy backend theo bốn endpoint của code tham chiếu; tài khoản LOCAL nhận `409`. Ảnh được giới hạn MIME và decoded bytes, còn đổi mật khẩu thu hồi JWT và buộc đăng nhập lại.
+- Access token NKS không đi xuống frontend, không lưu MongoDB hoặc log; nó chỉ nằm trong RAM backend với TTL bằng JWT. Sau API restart hoặc khi request sang instance không giữ phiên, người dùng phải đăng nhập lại. Dự án tham chiếu vẫn không cung cấp contract quản trị tài khoản hàng loạt nên không giả lập đồng bộ danh sách.
+- Bổ sung toàn bộ config URL profile/update và giới hạn ảnh, field dữ liệu/API `auth_source`, unit test mapping/proxy/token/failure và integration test đủ luồng profile cùng thu hồi phiên. Validation toàn repository: lint, typecheck, 210 unit tests, 85 integration tests và production build PASS.
+
+### F03 — Grid/List cho kho tài liệu — 2026-09-10
+
+- Kho tài liệu User và Admin có nút chuyển Grid/List, lưu lựa chọn trong localStorage. List hiển thị tên/mã, loại tệp, kích thước, ngày cập nhật và đúng thao tác theo vai trò; không thay đổi ACL, filter, sort hoặc phân trang.
+- Bổ sung helper/test độc lập cho parse lựa chọn, format kích thước và ngày. Validation toàn repository: lint, typecheck, 210 unit tests, 85 integration tests và production build PASS.
+
+### F06 — Tìm theo tên và nội dung tài liệu — 2026-09-10
+
+- Ô tìm kiếm tại Kho tài liệu chuyển sang Search keyword khi có truy vấn: tìm `document_code`/`title`/`description` và chunk nội dung, hiển thị excerpt cùng mục/trang/loại match; khi xóa truy vấn, trang trở lại danh sách tài liệu và sort tên/ngày hiện có.
+- Search tiếp tục lấy tập document `READY` trong quyền trước candidate retrieval. Bộ lọc phòng ban/danh mục/loại tệp chỉ thu hẹp tập này; nhóm `DOC/DOCX` và `XLS/XLSX` dùng `file_types` với OR trong nhóm, AND với các chiều còn lại. `file_type` cũ vẫn tương thích và xung đột hai kiểu tham số trả `400`.
+- Unit test bao phủ query UI keyword và nhóm spreadsheet; integration test bao phủ nhóm định dạng, ACL/READY, input sai, unauthenticated, dependency failure và rate limit. Validation toàn repository: lint, typecheck, 206 unit tests, 83 integration tests và production build PASS.
+
+### F03 — Làm lại UX bộ lọc — 2026-09-10
+
+- Filter User/Admin giữ tìm kiếm và sort ở hàng chính; filter metadata đóng/mở không làm mất draft, badge hiển thị số chiều đang áp dụng và thông báo trạng thái dùng `aria-live`.
+- Các thao tác `Bộ lọc`, `Xóa bộ lọc`, `Áp dụng` luôn truy cập được; reset xóa cả filter/sort và thu gọn panel. Toolbar có breakpoint desktop/tablet/mobile riêng, wrap theo grid có kiểm soát nên không còn dựa vào số cột ít hơn số control.
+- Unit test bao phủ đếm điều kiện, bỏ qua query chỉ có khoảng trắng, gộp khoảng ngày thành một chiều và nhận biết sort khác mặc định.
+- Validation toàn repository: lint, typecheck, 201 unit tests, 79 integration tests và production build PASS. Browser tích hợp không có instance trong phiên nên chưa chụp visual regression tự động; cần smoke test desktop/mobile khi có browser runtime.
+
+### F03 — AND filter và nhóm định dạng tương đương — 2026-09-10
+
+- List tài liệu AND các chiều query/phòng ban/danh mục/trạng thái/nhóm loại tệp/quyền/khoảng ngày với ACL trước count và phân trang; các định dạng trong cùng `file_types` dùng OR bằng truy vấn MongoDB `$in`.
+- UI User/Admin dùng catalog chung từ `@document-rag/contracts`: `PDF`, `DOC/DOCX`, `XLS/XLSX`; không còn lặp danh sách extension riêng trong component. Client cũ dùng `file_type` đơn vẫn tương thích, còn gửi đồng thời `file_type` và `file_types` bị từ chối `400` để tránh semantics mơ hồ.
+- OpenAPI và đặc tả F03 đã cập nhật; integration test bao phủ XLS/XLSX, AND giữa nhiều chiều, ACL, client cũ, input sai và unauthenticated.
+- Validation toàn repository: lint, typecheck, 200 unit tests, 79 integration tests và production build PASS.
+
+### F03 — Sắp xếp danh sách tài liệu — 2026-09-10
+
+- API danh sách tài liệu nhận `sort_by=created_at|title` và `sort_order=asc|desc`, validate strict và giữ mặc định tài liệu mới tạo trước để tương thích client cũ.
+- Trang tài liệu User/Admin có lựa chọn `Tên A → Z` và `Tên Z → A`; việc sắp xếp chạy tại MongoDB trước phân trang, sau ACL/filter, dùng collation tiếng Việt, numeric ordering và tie-break `_id` ổn định.
+- OpenAPI và đặc tả F03 đã được cập nhật theo hợp đồng mới; cấu trúc field/order cho phép bổ sung `updated_at` sau này mà không đổi cách biểu diễn chiều sắp xếp.
+- Validation toàn repository: lint, typecheck, 199 unit tests, 78 integration tests và production build PASS.
+
+### F03 — Thu gọn kết quả tìm trong XLS/XLSX — 2026-09-08
+
+- Kết quả tìm trong tài liệu XLS/XLSX ở trang chi tiết User/Admin luôn dùng đoạn trích thu gọn và không còn hiển thị nút `Mở rộng`/`Thu gọn`; PDF/DOC/DOCX giữ nguyên khả năng mở rộng toàn đoạn.
+- Validation toàn repository: lint, typecheck, 199 unit tests, 77 integration tests và production build PASS.
 
 ### F03 — Sửa lỗi hiển thị XLSX — 2026-09-08
 

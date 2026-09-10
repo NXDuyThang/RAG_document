@@ -49,6 +49,7 @@ Doanh nghiệp thường lưu quy định, quy trình, hướng dẫn, biểu m�
 - Tài liệu không đủ quyền không được xuất hiện ở bất kỳ giai đoạn nào của search/RAG.
 - Câu trả lời RAG không thay thế tài liệu nguồn và phải cho phép người dùng kiểm chứng.
 - AI chỉ hỗ trợ khai thác dữ liệu; không tự phê duyệt nội dung hoặc quan hệ tài liệu.
+- Vai trò AI xuyên suốt hành trình, trạng thái triển khai và fallback được chốt tại `AI_ROLE.md`; mọi capability mới phải giữ tài liệu nguồn và quyết định có kiểm soát của backend/con người làm nguồn sự thật.
 
 ## 7. Tiêu chí thành công
 

@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import { cleanEnv, EnvError, makeValidator, port, str, url } from "envalid";
 import { isIP } from "net";
 import path from "path";
+import { DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES } from "@document-rag/contracts";
 
 if (process.env.NODE_ENV !== "production") {
   dotenv.config({ path: path.resolve(__dirname, "../../../../.env") });
@@ -72,7 +73,15 @@ const environmentSchema = {
   BCRYPT_ROUNDS: positiveInteger(),
   ADMIN_AUTH_DRIVER: str({ choices: ["local", "nks"], default: "local" }),
   NKS_ACCOUNT_LOGIN_URL: url({ default: "https://account.nks.vn/api/nks/user/login" }),
+  NKS_ACCOUNT_PROFILE_URL: url({ default: "https://account.nks.vn/api/nks/user" }),
+  NKS_ACCOUNT_UPDATE_PROFILE_URL: url({ default: "https://account.nks.vn/api/nks/user/updateInfo" }),
+  NKS_ACCOUNT_UPDATE_PASSWORD_URL: url({ default: "https://account.nks.vn/api/nks/user/updatePass" }),
+  NKS_ACCOUNT_UPDATE_AVATAR_URL: url({ default: "https://account.nks.vn/api/nks/user/updateAvatar" }),
+  NKS_ACCOUNT_UPDATE_CCCD_URL: url({ default: "https://account.nks.vn/api/nks/user/updateCccd" }),
+  NKS_ACCOUNT_MEDIA_BASE_URL: url({ default: "https://data.nks.vn/storage/" }),
+  NKS_PROFILE_IMAGE_MAX_BYTES: positiveInteger({ default: DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES }),
   NKS_ACCOUNT_API_TIMEOUT_MS: positiveInteger({ default: 10000 }),
+  NKS_ACCOUNT_UPLOAD_TIMEOUT_MS: positiveInteger({ default: 60000 }),
   NKS_ADMIN_IDENTIFIER: str({ default: "" }),
   NKS_ADMIN_IDENTIFIERS: str({ default: "" }),
   NKS_LOCAL_ADMIN_USERNAME: str({ default: "admin" }),
@@ -99,6 +108,10 @@ const environmentSchema = {
   OLLAMA_EMBEDDING_MODEL: str(),
   EMBEDDING_DIMENSIONS: positiveInteger(),
   OLLAMA_TIMEOUT_MS: positiveInteger(),
+  AI_SUMMARY_ENABLED: booleanFlag({ default: true }),
+  AI_SUMMARY_TIMEOUT_MS: positiveInteger({ default: 60000 }),
+  AI_SUMMARY_MAX_INPUT_CHARS: positiveInteger({ default: 24000 }),
+  AI_SUMMARY_MAX_OUTPUT_CHARS: positiveInteger({ default: 2000 }),
   EMBEDDING_ENABLED: booleanFlag({ default: true }),
   OCR_ENABLED: booleanFlag({ default: false }),
   OLLAMA_OCR_MODEL: str({ default: "" }),

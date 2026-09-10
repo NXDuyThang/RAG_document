@@ -18,10 +18,11 @@
 1. `AGENTS.md`.
 2. `docs/PROJECT_BRIEF.md`.
 3. `docs/SCOPE_DEMO_1.md`.
-4. `docs/CURRENT_STATE.md`.
-5. Feature đang thực hiện.
-6. Phần API, Data Model và Security liên quan.
-7. Các file mã nguồn được `docs/CODEBASE_MAP.md` chỉ ra.
+4. `docs/AI_ROLE.md` khi feature dùng OCR, embedding, semantic retrieval, summary hoặc RAG.
+5. `docs/CURRENT_STATE.md`.
+6. Feature đang thực hiện.
+7. Phần API, Data Model và Security liên quan.
+8. Các file mã nguồn được `docs/CODEBASE_MAP.md` chỉ ra.
 
 Không cần đọc toàn bộ repository trước khi bắt đầu một feature.
 
@@ -61,7 +62,8 @@ F00 chỉ validate cấu hình MongoDB/Ollama khi API khởi động, chưa kế
 - F01 không có public registration. Tài khoản Admin đầu tiên phải được nạp bởi dữ liệu quản trị/seed được kiểm soát; bộ seed Demo chính thức thuộc F09 và mật khẩu không được đặt trong source.
 - Production phải đi qua HTTPS. API tin một reverse proxy (`trust proxy = 1`) và từ chối endpoint nhận password nếu request không được đánh dấu secure.
 - Web giữ access token trong `sessionStorage` và gửi Bearer token; trang `/admin/users` là UI quản trị tối thiểu, còn quyền thật luôn được kiểm tra ở API.
-- Mặc định `ADMIN_AUTH_DRIVER=local` giữ đăng nhập bcrypt hiện tại. Để bật NKS trên Render, đặt `ADMIN_AUTH_DRIVER=nks`, `NKS_ACCOUNT_LOGIN_URL=https://account.nks.vn/api/nks/user/login`, `NKS_ACCOUNT_API_TIMEOUT_MS=10000`, `NKS_ADMIN_IDENTIFIER=<Admin NKS chính>`, `NKS_ADMIN_IDENTIFIERS=<danh sách Admin NKS phân tách bằng dấu phẩy>` và `NKS_LOCAL_ADMIN_USERNAME=admin`. Chạy `npm run sync:nks-admins` sau khi đổi danh sách để tạo/nâng quyền các record `ACTIVE/ADMIN`; lệnh idempotent và không lưu mật khẩu NKS. Không đặt password hoặc access token NKS trong environment.
+- Mặc định `ADMIN_AUTH_DRIVER=local` giữ đăng nhập bcrypt hiện tại. Để bật NKS trên Render, đặt `ADMIN_AUTH_DRIVER=nks`, các URL `NKS_ACCOUNT_LOGIN_URL`, `NKS_ACCOUNT_PROFILE_URL`, `NKS_ACCOUNT_UPDATE_PROFILE_URL`, `NKS_ACCOUNT_UPDATE_PASSWORD_URL`, `NKS_ACCOUNT_UPDATE_AVATAR_URL`, `NKS_ACCOUNT_UPDATE_CCCD_URL`, `NKS_ACCOUNT_MEDIA_BASE_URL`, cùng `NKS_ACCOUNT_API_TIMEOUT_MS`, `NKS_ACCOUNT_UPLOAD_TIMEOUT_MS`, `NKS_PROFILE_IMAGE_MAX_BYTES`, `NEXT_PUBLIC_NKS_PROFILE_IMAGE_MAX_BYTES`, `NKS_ADMIN_IDENTIFIER`, `NKS_ADMIN_IDENTIFIERS` và `NKS_LOCAL_ADMIN_USERNAME` theo `.env.example`. Hai biến giới hạn ảnh phải cùng giá trị để frontend chặn tệp quá lớn trước khi giải mã và backend tiếp tục kiểm tra tại ranh giới API. Timeout upload mặc định 60 giây, tách khỏi timeout 10 giây của request hồ sơ thông thường. Media base cần trỏ tới thư mục public HTTPS mà NKS dùng cho avatar/CCCD tương đối. Chạy `npm run sync:nks-admins` sau khi đổi danh sách để tạo/nâng quyền và gắn `auth_source=NKS`; lệnh idempotent và không lưu mật khẩu/access token NKS. Backend cần outbound HTTPS tới các endpoint trên.
+- Phiên access token NKS chỉ nằm trong RAM của process API và hết hạn cùng JWT nội bộ; đổi mật khẩu xóa phiên và thu hồi JWT. Sau restart/deploy, người dùng phải đăng nhập lại. Không triển khai nhiều instance nếu chưa có sticky session hoặc thiết kế session store dùng mã hóa/TTL; tuyệt đối không chuyển token NKS xuống browser hay lưu plaintext trong MongoDB.
 
 #### Nạp hai tài khoản đăng nhập demo
 
@@ -78,6 +80,7 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 - API khởi động sẽ bảo đảm index `departments.code`, `departments(status,name)` và `categories.code`; lỗi tạo index làm startup thất bại.
 - Trang `/admin/departments` và `/admin/categories` dùng cùng JWT trong `sessionStorage`. UI chỉ hiện thao tác ghi sau khi xác nhận role qua `/auth/me`; API vẫn là lớp phân quyền quyết định.
 - F03 DONE: upload `multipart/form-data` dùng Multer stream vào tệp tạm có giới hạn; file được chuyển vào local private storage ngoài static path với key sinh phía server. UI tài liệu có tại `/admin/documents` và `/documents`; worker nội dung đã được triển khai trong phần mã nguồn F04.
+- Startup tạo unique index cho `recently_opened_documents(user_id, document_id)` và index timeline `(user_id, opened_at)`. `POST /documents/{id}/open` chỉ chạy sau khi trang chi tiết tải được; `GET /documents/recent` luôn lọc lại ACL hiện tại, vì vậy không dùng collection này như bằng chứng quyền truy cập.
 - F02 đã DONE: mọi list/count tài liệu production dùng ACL filter BSON `ObjectId`; upload/update từ F03 cũng bắt buộc master data active và allowlist tồn tại, khử trùng đúng access level.
 - Khi triển khai F03/F05/F06/F07, mọi MongoDB query tài liệu và relation target phải dùng `DocumentAccessService` qua `documentAccessFilters.ts`; không sao chép biểu thức ACL vào repository/controller mới.
 - F05 cho phép relation tới URL HTTP(S). Khi API khởi động, repository tạo index `relations_unique_v2` gồm source/target document/target URL/type rồi bỏ index cũ `relations_unique`; tài khoản MongoDB cần quyền quản lý index. URL ngoài chỉ được lưu và mở, không được backend tải hoặc lập chỉ mục.
@@ -89,6 +92,7 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 - OCR mặc định tắt. Để bật OCR cơ bản, đặt `OCR_ENABLED=true`, cài model ảnh đúng `OLLAMA_OCR_MODEL`, rồi cấu hình `OCR_MAX_PAGES`, `OCR_MIN_TEXT_CHARACTERS`, `OCR_TIMEOUT_MS` và `OCR_MAX_IMAGE_BYTES`. Model phải hỗ trợ trường `images` của Ollama `/api/chat`; OCR không dùng `OLLAMA_CHAT_MODEL` hay embedding model thay thế ngầm.
 - PDF/DOCX đã xử lý trước khi có OCR/media reference phải dùng `process/reextract`; `reindex` không thể dựng ảnh hoặc text OCR từ canonical cũ. Endpoint `GET /documents/{id}/media/{mediaRef}` kiểm tra ACL trước khi đọc tệp gốc và không chấp nhận raw storage path.
 - Ollama phải có model đúng `OLLAMA_EMBEDDING_MODEL`; vector trả về phải đúng `EMBEDDING_DIMENSIONS`. Pipeline chỉ gửi nội dung chunk theo batch, không gửi metadata quyền hay tệp gốc.
+- AI Summary dùng `OLLAMA_CHAT_MODEL`. Cấu hình `AI_SUMMARY_ENABLED`, `AI_SUMMARY_TIMEOUT_MS`, `AI_SUMMARY_MAX_INPUT_CHARS` và `AI_SUMMARY_MAX_OUTPUT_CHARS`; input là canonical semantic content đã cắt giới hạn, không phải tệp gốc. Khi Ollama chat lỗi, document vẫn `READY` với `ai_summary_status=FAILED`; reindex/reextract sẽ thử lại. Không log prompt hoặc summary.
 - Tạo Atlas Vector Search index tên bằng `MONGODB_VECTOR_INDEX` trên collection `document_chunks`. Với cấu hình mẫu `EMBEDDING_DIMENSIONS=768`, dùng definition:
 
 ```json

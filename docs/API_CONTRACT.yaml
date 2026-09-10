@@ -43,7 +43,7 @@ paths:
       tags: [Auth]
       operationId: login
       summary: Đăng nhập tài khoản nội bộ
-      description: Khi ADMIN_AUTH_DRIVER=nks, mọi identifier Admin trong NKS_ADMIN_IDENTIFIER/NKS_ADMIN_IDENTIFIERS bắt buộc xác thực qua NKS và ánh xạ tới record ACTIVE/ADMIN đã đồng bộ. Tài khoản ACTIVE khác đã có trong MongoDB xác thực bcrypt trước và thử NKS bằng username/email nếu mật khẩu local không khớp. Adapter gọi endpoint NKS đã cấu hình bằng multipart form-data và chỉ chấp nhận response có access_token; frontend chỉ nhận JWT nội bộ.
+      description: Khi ADMIN_AUTH_DRIVER=nks, identifier Admin cấu hình và mọi record auth_source=NKS bắt buộc xác thực qua NKS. Sau login multipart có access_token, backend lấy hồ sơ hiện hành từ endpoint NKS profile; token ngoài không được trả cho frontend. Tài khoản LOCAL đang ACTIVE dùng bcrypt trước và có thể chuyển sang NKS nếu fallback ngoài thành công.
       security: []
       requestBody:
         required: true
@@ -85,6 +85,100 @@ paths:
                     $ref: '#/components/schemas/User'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+
+  /auth/profile:
+    get:
+      tags: [Auth]
+      operationId: getNksProfile
+      summary: Làm mới hồ sơ của phiên NKS hiện tại
+      description: Access token NKS chỉ tồn tại trong phiên backend và không được trả cho client. Tài khoản LOCAL hoặc phiên NKS không còn ở backend không thể dùng endpoint này.
+      responses:
+        '200':
+          description: Hồ sơ NKS đã lọc
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountProfileResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    patch:
+      tags: [Auth]
+      operationId: updateNksProfile
+      summary: Cập nhật thông tin cá nhân tại NKS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NksProfileUpdateRequest' }
+      responses:
+        '200':
+          description: Hồ sơ NKS sau cập nhật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountProfileResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /auth/profile/password:
+    patch:
+      tags: [Auth]
+      operationId: updateNksPassword
+      summary: Đổi mật khẩu NKS và thu hồi phiên JWT hiện tại; trim mật khẩu cũ, loại khoảng trắng khỏi mật khẩu mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NksPasswordUpdateRequest' }
+      responses:
+        '204': { description: Đã đổi mật khẩu; người dùng phải đăng nhập lại }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /auth/profile/avatar:
+    patch:
+      tags: [Auth]
+      operationId: updateNksAvatar
+      summary: Cập nhật ảnh đại diện tại NKS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NksAvatarUpdateRequest' }
+      responses:
+        '200':
+          description: Hồ sơ NKS sau cập nhật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountProfileResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /auth/profile/cccd:
+    patch:
+      tags: [Auth]
+      operationId: updateNksCccd
+      summary: Cập nhật ảnh và thông tin CCCD tại NKS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NksCccdUpdateRequest' }
+      responses:
+        '200':
+          description: Hồ sơ NKS sau cập nhật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountProfileResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
 
   /users:
     get:
@@ -487,8 +581,21 @@ paths:
             $ref: '#/components/schemas/DocumentStatus'
         - name: file_type
           in: query
+          description: Bộ lọc một định dạng, giữ để tương thích client cũ. Không gửi cùng file_types.
           schema:
             $ref: '#/components/schemas/FileType'
+        - name: file_types
+          in: query
+          description: Nhiều định dạng tương đương được OR trong nhóm này; nhóm loại tệp tiếp tục AND với query, department, category, status, access level, khoảng ngày và ACL.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 5
+            uniqueItems: true
+            items:
+              $ref: '#/components/schemas/FileType'
         - name: access_level
           in: query
           schema:
@@ -499,6 +606,14 @@ paths:
         - name: created_to
           in: query
           schema: { type: string, format: date-time }
+        - name: sort_by
+          in: query
+          description: Trường sắp xếp. Mặc định là thời điểm tạo; title hỗ trợ A→Z/Z→A.
+          schema: { type: string, enum: [created_at, title], default: created_at }
+        - name: sort_order
+          in: query
+          description: Chiều sắp xếp.
+          schema: { type: string, enum: [asc, desc], default: desc }
       responses:
         '200':
           description: Danh sách đã lọc quyền
@@ -582,6 +697,45 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+
+  /documents/recent:
+    get:
+      tags: [Documents]
+      operationId: listRecentlyOpenedDocuments
+      summary: Danh sách tài liệu người dùng hiện tại mở gần đây
+      description: Kết quả được sắp xếp theo lần mở gần nhất và lọc lại bằng quyền hiện tại; tài liệu đã xóa hoặc không còn quyền không xuất hiện.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 8 }
+      responses:
+        '200':
+          description: Danh sách gần đây đã lọc quyền
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecentlyOpenedDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /documents/{documentId}/open:
+    post:
+      tags: [Documents]
+      operationId: recordDocumentOpen
+      summary: Ghi nhận người dùng hiện tại vừa mở tài liệu
+      description: Upsert theo cặp user/document nên request lặp lại chỉ cập nhật opened_at, không tạo bản ghi trùng. Backend kiểm tra quyền đọc trước khi ghi.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '204': { description: Đã ghi nhận lần mở }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /documents/{documentId}:
     get:
@@ -1006,8 +1160,21 @@ paths:
           schema: { type: string }
         - name: file_type
           in: query
+          description: Bộ lọc một định dạng, giữ để tương thích client cũ. Không gửi cùng file_types.
           schema:
             $ref: '#/components/schemas/FileType'
+        - name: file_types
+          in: query
+          description: Có thể lặp tham số để tìm trong một nhóm định dạng tương đương; các giá trị trong nhóm dùng OR và nhóm này AND với department/category/ACL.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 5
+            uniqueItems: true
+            items:
+              $ref: '#/components/schemas/FileType'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -1343,16 +1510,79 @@ components:
             token_type: { type: string, enum: [Bearer] }
             expires_in: { type: integer, description: Số giây }
             user: { $ref: '#/components/schemas/User' }
-            account_profile:
-              type: object
-              required: [display_name, avatar_url]
-              properties:
-                display_name: { type: string }
-                avatar_url: { type: string, format: uri, nullable: true }
+            account_profile: { $ref: '#/components/schemas/AccountProfile' }
+
+    AccountProfile:
+      type: object
+      required: [display_name, avatar_url]
+      description: Hồ sơ đã lọc. Các trường CCCD chỉ được trả từ `/auth/profile*`, không nằm trong login response và không chứa access token NKS.
+      properties:
+        display_name: { type: string }
+        avatar_url: { type: string, format: uri, nullable: true }
+        firstname: { type: string, nullable: true }
+        lastname: { type: string, nullable: true }
+        email: { type: string, format: email, nullable: true }
+        phone: { type: string, nullable: true }
+        intro: { type: string, nullable: true }
+        gender: { type: string, nullable: true }
+        dob: { type: string, nullable: true }
+        pob: { type: string, nullable: true }
+        id_number: { type: string, nullable: true }
+        id_date: { type: string, nullable: true }
+        id_place: { type: string, nullable: true }
+        cccd_front_url: { type: string, format: uri, nullable: true }
+        cccd_back_url: { type: string, format: uri, nullable: true }
+    AccountProfileResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/AccountProfile' }
+    NksProfileUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        firstname: { type: string, maxLength: 100 }
+        lastname: { type: string, maxLength: 100 }
+        intro: { type: string, maxLength: 2000 }
+        phone: { type: string, maxLength: 30 }
+        gender: { type: string, maxLength: 30 }
+        website: { type: string, maxLength: 500 }
+        dob: { type: string, maxLength: 30 }
+        pob: { type: string, maxLength: 300 }
+        id_number: { type: string, maxLength: 50 }
+        id_date: { type: string, maxLength: 30 }
+        id_place: { type: string, maxLength: 300 }
+        province: { type: string, maxLength: 100 }
+        administrative: { type: string, maxLength: 100 }
+    NksPasswordUpdateRequest:
+      type: object
+      required: [old_password, password, password_confirmation]
+      additionalProperties: false
+      properties:
+        old_password: { type: string, minLength: 1, maxLength: 128, description: Khoảng trắng ở đầu và cuối được loại bỏ. }
+        password: { type: string, minLength: 6, maxLength: 128, description: Mọi ký tự khoảng trắng được loại bỏ trước khi validate và gửi NKS. }
+        password_confirmation: { type: string, minLength: 6, maxLength: 128, description: Mọi ký tự khoảng trắng được loại bỏ trước khi so khớp. }
+    NksAvatarUpdateRequest:
+      type: object
+      required: [avatar]
+      additionalProperties: false
+      properties:
+        avatar: { type: string, description: Data URI JPEG, PNG hoặc WebP; decoded bytes bị giới hạn bởi NKS_PROFILE_IMAGE_MAX_BYTES. }
+    NksCccdUpdateRequest:
+      type: object
+      required: [front, back]
+      additionalProperties: false
+      properties:
+        front: { type: string, description: Data URI ảnh gốc JPEG, PNG hoặc WebP; không bắt buộc crop. }
+        back: { type: string, description: Data URI ảnh gốc JPEG, PNG hoặc WebP; không bắt buộc crop. }
+        number: { type: string, maxLength: 50 }
+        date: { type: string, maxLength: 30 }
+        place: { type: string, maxLength: 300 }
 
     User:
       type: object
-      required: [id, username, display_name, role, status, created_at]
+      required: [id, username, display_name, role, status, auth_source, created_at]
       properties:
         id: { type: string }
         username: { type: string }
@@ -1361,6 +1591,7 @@ components:
         role: { $ref: '#/components/schemas/Role' }
         department_id: { type: string, nullable: true }
         status: { $ref: '#/components/schemas/UserStatus' }
+        auth_source: { type: string, enum: [LOCAL, NKS], description: Nguồn quyết định thông tin xác thực và trạng thái đăng nhập. }
         last_login_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -1501,6 +1732,15 @@ components:
           nullable: true
         embedding_model: { type: string, nullable: true }
         chunk_count: { type: integer }
+        ai_summary: { type: string, nullable: true, description: Tóm tắt dẫn xuất từ canonical content; không thay đổi nội dung nguồn. }
+        ai_summary_status: { type: string, enum: [PENDING, READY, FAILED, DISABLED] }
+        ai_summary_model: { type: string, nullable: true }
+        ai_summary_content_revision: { type: integer, nullable: true }
+        ai_summary_updated_at: { type: string, format: date-time, nullable: true }
+        ai_summary_error:
+          description: Chỉ trả cho Admin; thông báo an toàn, không chứa prompt hoặc nội dung tài liệu.
+          allOf: [{ $ref: '#/components/schemas/ProcessingError' }]
+          nullable: true
         created_by: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -1727,6 +1967,14 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Document' }
         meta: { $ref: '#/components/schemas/PaginationMeta' }
+
+    RecentlyOpenedDocument:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          required: [recently_opened_at]
+          properties:
+            recently_opened_at: { type: string, format: date-time }
 
     DocumentRelation:
       type: object

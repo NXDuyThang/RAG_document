@@ -7,7 +7,8 @@
 - Mỗi request bảo vệ phải kiểm tra chữ ký, hết hạn, trạng thái User và `token_version` hiện hành.
 - Khóa tài khoản hoặc thu hồi phiên phải tăng `token_version` để token cũ bị từ chối.
 - Driver xác thực `local` băm mật khẩu bằng bcrypt với số vòng lấy từ cấu hình; không tự viết thuật toán. Driver `nks` bắt buộc xác thực mọi identifier Admin trong allowlist qua NKS; record đồng bộ mới chỉ có hash ngẫu nhiên không dùng làm credential. Tài khoản `ACTIVE` khác so sánh bcrypt trước và chỉ gửi credential tới NKS khi không khớp. Không gọi NKS cho tài khoản không tồn tại/bị khóa, không log request/response nhạy cảm, không chuyển access token NKS ra frontend và luôn phát JWT nội bộ.
-- Profile NKS chỉ đưa tên hiển thị và avatar URL HTTP(S) vào login response/session; không chuyển token hoặc field upstream khác cho frontend.
+- Profile NKS chỉ đưa tên hiển thị và avatar URL HTTP(S) vào login response/session. Số/ngày/nơi cấp và ảnh CCCD chỉ được trả qua `/auth/profile*` sau xác thực, không lưu trong browser storage; không chuyển token hoặc field upstream khác cho frontend.
+- Mật khẩu tự sinh dùng `crypto.getRandomValues`, có đủ chữ hoa, chữ thường, số và ký tự đặc biệt, không chứa khoảng trắng. Chỉ copy khi người dùng yêu cầu; không log hoặc lưu mật khẩu sinh ra vào local/session storage. Backend trim hai đầu mật khẩu hiện tại, loại whitespace khỏi mật khẩu mới/xác nhận rồi mới kiểm tra và gọi NKS.
 - Không có đăng ký tài khoản công khai.
 
 Claim trong JWT chỉ hỗ trợ nhận diện và kiểm tra nhanh; quyền luôn dùng User hiện hành từ backend. Khi role, department, password hoặc status thay đổi, phải tăng `token_version` để claim cũ mất hiệu lực.
@@ -55,6 +56,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Download qua API sau khi kiểm tra quyền; không trả `storage_key` nội bộ.
 - Google Drive OAuth client secret và refresh token chỉ nằm trong secret manager/environment; không lưu trong MongoDB, log hoặc trả qua API. File Drive không được tạo public/share-by-link bởi adapter.
 - Ảnh nhúng/trang render dùng opaque `media_ref`; endpoint media phải kiểm tra quyền tài liệu trước khi giải mã reference, giới hạn reference vào `word/media` hoặc số trang PDF và không nhận raw storage path.
+- Avatar/CCCD từ NKS chỉ nhận/trả URL HTTP(S); URL tương đối dùng media base đã cấu hình. Avatar crop và ảnh CCCD gốc gửi lên đều phải qua validation data URI/MIME/decoded-size ở backend, không tin giới hạn phía UI.
 - Có checksum SHA-256 và xử lý conflict cho tệp trùng.
 
 ## 6. Validation API
@@ -73,6 +75,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Kiểm tra timeout, kích thước phản hồi và định dạng trước khi lưu/trả.
 - Không dùng tài liệu doanh nghiệp để huấn luyện hoặc gửi tới dịch vụ ngoài phạm vi đã phê duyệt.
 - OCR chỉ gửi bytes của đúng trang/ảnh cần nhận dạng tới Ollama đã cấu hình, không gửi ACL, metadata quyền, storage key hoặc toàn bộ tệp nếu không cần thiết.
+- Capability và fallback phải tuân theo `AI_ROLE.md`. AI không được dùng làm đường vòng khi validation, ACL, dependency hoặc bằng chứng nguồn thất bại.
 
 ## 8. Secret và cấu hình
 

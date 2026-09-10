@@ -81,6 +81,8 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 
 - Trạng thái: Accepted.
 - Quyết định: `NKS_ADMIN_IDENTIFIERS` chứa danh sách Admin NKS bổ sung; `npm run sync:nks-admins` tạo hoặc nâng quyền record MongoDB tương ứng thành `ACTIVE/ADMIN` theo cách idempotent. Các identifier này bắt buộc xác thực NKS và không có mật khẩu local có thể sử dụng.
+
+- Ngày 2026-09-10 — Dùng profile/status đăng nhập NKS làm nguồn cho tài khoản NKS. Sau `nks/user/login`, backend gọi `nks/user` bằng access token và chỉ trả snapshot profile đã lọc trong response nội bộ; access token NKS bị hủy sau request. Bản ghi được đánh dấu `auth_source=NKS`, NKS có thể phục hồi trạng thái local cũ khi đăng nhập thành công, và API khóa/mở local trả `409`. Chưa có API quản trị account hàng loạt được chứng minh nên không giả lập đồng bộ danh sách hoặc trạng thái nền.
 - Lý do: người dùng xác nhận toàn bộ tài khoản trong tài liệu NKS là Admin; vẫn cần record nội bộ để JWT, audit và thu hồi phiên tuân theo cùng mô hình bảo mật.
 
 ## ADR-015 — PDF rendition là nguồn trình bày web
@@ -88,3 +90,15 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted.
 - Quyết định: không dùng ONLYOFFICE. PDF hiển thị từ tệp gốc; DOC/DOCX/XLS/XLSX được LibreOffice headless chuyển thành PDF rendition tạm và tất cả được dựng bằng PDF.js. `StructuredDocument` giữ vai trò canonical ngữ nghĩa cho Search/RAG/chỉnh sửa, không chịu trách nhiệm tái tạo pixel-perfect mọi định dạng.
 - Lý do: renderer heuristic của `StructuredDocument` không thể giữ ổn định bố cục của nhiều mẫu tài liệu khác nhau. Tách presentation khỏi semantic representation giúp giữ format nguồn mà vẫn duy trì relation toàn tài liệu theo ADR-007.
+
+## ADR-016 — AI Summary là dữ liệu dẫn xuất không chặn ingestion
+
+- Trạng thái: Accepted for Demo.
+- Quyết định: sau extraction/chunking, worker dùng `LlmProvider` và `OLLAMA_CHAT_MODEL` để tóm tắt canonical semantic content trong giới hạn cấu hình. Summary lưu cùng document với model, content revision và trạng thái riêng; không ghi ngược raw extraction, canonical content hoặc chunk. Lỗi summary đặt `ai_summary_status=FAILED` nhưng tài liệu vẫn có thể `READY`; reindex/reextract sẽ thử tạo lại.
+- Lý do: người dùng cần đọc nhanh sau upload, nhưng khả dụng của chat model không được làm mất tài liệu đã trích xuất/nhúng thành công hoặc biến nội dung sinh ra thành nguồn sự thật.
+
+## ADR-017 — AI là lớp hỗ trợ có bằng chứng, không phải lớp quyết định nghiệp vụ
+
+- Trạng thái: Accepted for Demo.
+- Quyết định: AI chỉ hỗ trợ OCR, biểu diễn/truy hồi ngữ nghĩa, tóm tắt và RAG có nguồn theo ma trận `AI_ROLE.md`. Xác thực, ACL, validation, trạng thái xử lý, sort/filter, relation chính thức và canonical content do code xác định hoặc con người kiểm soát. Mỗi capability AI phải có provenance/citation phù hợp, trạng thái lỗi riêng và fallback không bịa kết quả.
+- Lý do: mở rộng giá trị AI xuyên suốt hành trình nhưng vẫn giữ tài liệu nguồn, quyền backend và quyết định của người dùng/Admin làm nguồn sự thật; tránh mô tả chatbot như toàn bộ vai trò AI hoặc dùng model cho nghiệp vụ cần tính xác định.
