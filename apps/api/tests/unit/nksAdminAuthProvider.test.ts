@@ -31,9 +31,11 @@ describe("NksAdminAuthProvider", () => {
     expect(Object.fromEntries(body.entries())).toEqual({ username: "admin@example.com", password: "Secret123!", fbtoken: "", system: "NKS", device: "Web", ip_address: "", location: "" });
     expect(fetchMock).toHaveBeenNthCalledWith(2, "https://account.nks.vn/api/nks/user", expect.objectContaining({
       method: "POST",
-      headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify({ access_token: "upstream-token" }),
+      headers: { accept: "application/json" },
+      body: expect.any(FormData),
     }));
+    const profileBody = fetchMock.mock.calls[1]![1]!.body as FormData;
+    expect(Object.fromEntries(profileBody.entries())).toEqual({ access_token: "upstream-token" });
   });
 
   it("prefers the current User Info profile returned by NKS", async () => {
@@ -106,8 +108,20 @@ describe("NksAdminAuthProvider", () => {
     expect(fetchMock.mock.calls[2]![0]).toBe(config.updatePasswordUrl);
     expect(fetchMock.mock.calls[3]![0]).toBe(config.updateAvatarUrl);
     expect(fetchMock.mock.calls[5]![0]).toBe(config.updateCccdUrl);
-    expect(fetchMock.mock.calls[3]![1]!.body).toBeInstanceOf(URLSearchParams);
-    expect(String(fetchMock.mock.calls[3]![1]!.body)).toContain("access_token=token");
+    const expectedBodies = [
+      { firstname: "An", phone: "0900", access_token: "token" },
+      { access_token: "token" },
+      { access_token: "token", old_password: "old", password: "new-pass" },
+      { access_token: "token", avatar: "data:image/png;base64,YQ==" },
+      { access_token: "token" },
+      { front: "front", back: "back", number: "001", access_token: "token" },
+      { access_token: "token" },
+    ];
+    fetchMock.mock.calls.forEach((call, index) => {
+      expect(call[1]!.headers).toEqual({ accept: "application/json" });
+      expect(call[1]!.body).toBeInstanceOf(FormData);
+      expect(Object.fromEntries((call[1]!.body as FormData).entries())).toEqual(expectedBodies[index]);
+    });
   });
 
   it("aborts a request that exceeds the configured timeout", async () => {

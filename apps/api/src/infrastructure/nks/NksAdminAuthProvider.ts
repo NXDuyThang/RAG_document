@@ -55,10 +55,12 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
         try { responseBody = await response.json(); } catch { return null; }
         const accessToken = this.readAccessToken(responseBody);
         if (!accessToken) return null;
+        const profileRequestBody = new FormData();
+        profileRequestBody.set("access_token", accessToken);
         const profileResponse = await fetch(this.config.profileUrl, {
           method: "POST",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify({ access_token: accessToken }),
+          headers: { accept: "application/json" },
+          body: profileRequestBody,
           signal: controller.signal,
         });
         if ([400, 401, 403].includes(profileResponse.status)) return null;
@@ -95,29 +97,31 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
   }
 
   async updateAvatar(accessToken: string, avatar: string): Promise<ExternalAccountProfile> {
-    await this.acceptUpdate(this.config.updateAvatarUrl, { access_token: accessToken, avatar }, true, this.config.uploadTimeoutMs);
+    await this.acceptUpdate(this.config.updateAvatarUrl, { access_token: accessToken, avatar }, this.config.uploadTimeoutMs);
     return this.getProfile(accessToken);
   }
 
   async updateCccd(accessToken: string, input: ExternalCccdUpdate): Promise<ExternalAccountProfile> {
-    await this.acceptUpdate(this.config.updateCccdUrl, { ...input, access_token: accessToken }, true, this.config.uploadTimeoutMs);
+    await this.acceptUpdate(this.config.updateCccdUrl, { ...input, access_token: accessToken }, this.config.uploadTimeoutMs);
     return this.getProfile(accessToken);
   }
 
-  private async acceptUpdate(url: string, data: Record<string, string | undefined>, asForm = false, timeoutMs = this.config.timeoutMs): Promise<void> {
-    const body = await this.post(url, data, asForm, true, timeoutMs);
+  private async acceptUpdate(url: string, data: Record<string, string | undefined>, timeoutMs = this.config.timeoutMs): Promise<void> {
+    const body = await this.post(url, data, true, timeoutMs);
     if (this.isRejectedResponse(body)) throw new ValidationError("NKS từ chối cập nhật hồ sơ");
   }
 
-  private async post(url: string, data: Record<string, string | undefined>, asForm = false, allowEmptyResponse = false, timeoutMs = this.config.timeoutMs): Promise<unknown> {
+  private async post(url: string, data: Record<string, string | undefined>, allowEmptyResponse = false, timeoutMs = this.config.timeoutMs): Promise<unknown> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const filtered = Object.fromEntries(Object.entries(data).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+      const requestBody = new FormData();
+      for (const [key, value] of Object.entries(filtered)) requestBody.set(key, value);
       const response = await fetch(url, {
         method: "POST",
-        headers: asForm ? { accept: "application/json", "content-type": "application/x-www-form-urlencoded" } : { accept: "application/json", "content-type": "application/json" },
-        body: asForm ? new URLSearchParams(filtered) : JSON.stringify(filtered),
+        headers: { accept: "application/json" },
+        body: requestBody,
         signal: controller.signal,
       });
       if (response.status === 204) return { success: true };

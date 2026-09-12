@@ -11,6 +11,7 @@
 | Ưu tiên | Hạng mục | Bằng chứng hiện hành |
 |---|---|---|
 | P0 | Tài khoản lấy trạng thái/hồ sơ từ NKS | NKS login + profile sync; account `auth_source=NKS` không cho khóa/mở local; không giả lập bulk sync khi upstream chưa có contract |
+
 | P0 | Sort tài liệu | API sort `title` asc/desc trước phân trang; UI có A→Z/Z→A và contract tách field/order để mở rộng |
 | P0 | Multi-filter AND và nhóm định dạng | Các chiều filter dùng AND; DOC/DOCX và XLS/XLSX dùng catalog nhóm chung, OR trong nhóm |
 | P1 | UX Filter | Panel đóng/mở, đếm điều kiện, áp dụng và reset/clear responsive |
@@ -21,6 +22,11 @@
 | P2 | Vai trò AI toàn hệ thống | `AI_ROLE.md` chốt hành trình, ranh giới, trạng thái thật, UX, fallback và tiêu chí đo lường |
 
 ## Đã hoàn thành
+
+### F01 — Sửa regression đăng nhập NKS sau khi bổ sung hồ sơ — 2026-09-12
+
+- Đối chiếu `NKS API.docx` và kiểm tra trực tiếp endpoint hồ sơ xác nhận các API tài khoản NKS nhận `POST multipart/form-data`. Với cùng token chẩn đoán, form-data được đọc và trả `Token is invalid`, còn JSON bị coi là thiếu body và trả `Token not found`.
+- Commit bổ sung hồ sơ ngày 2026-09-11 đã gọi `POST /api/nks/user` bằng JSON ngay sau khi login NKS thành công; phản hồi từ chối hồ sơ sau đó bị ánh xạ thành sai username/password. Adapter nay gửi form-data cho login, lấy hồ sơ, cập nhật thông tin, mật khẩu, avatar và CCCD; không tự đặt `Content-Type` để runtime sinh đúng multipart boundary. Unit test kiểm tra method, encoding và toàn bộ body field của chuỗi proxy NKS. Validation toàn repository: lint, typecheck, 269 unit tests, 87 integration tests và production build PASS.
 
 ### F01 — Sửa đăng nhập khi triển khai Web trên Vercel — 2026-09-12
 
