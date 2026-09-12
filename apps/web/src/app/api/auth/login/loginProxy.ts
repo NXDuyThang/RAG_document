@@ -20,8 +20,9 @@ export function resolveLoginEndpoint(configuredBase: string | undefined, product
 
   try {
     const base = new URL(normalizedBase.endsWith("/") ? normalizedBase : `${normalizedBase}/`);
-    if (production && base.protocol !== "https:") return null;
     if (base.protocol !== "https:" && base.protocol !== "http:") return null;
+    const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
+    if (production && base.protocol !== "https:" && !isLoopback) return null;
     return new URL("auth/login", base).toString();
   } catch {
     return null;

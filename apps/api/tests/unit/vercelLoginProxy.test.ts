@@ -17,6 +17,11 @@ describe("Vercel login proxy", () => {
       .toBe("http://localhost:4000/api/v1/auth/login");
   });
 
+  it.each(["localhost", "127.0.0.1", "[::1]"])("allows HTTP loopback in a local production build: %s", (host) => {
+    expect(resolveLoginEndpoint(`http://${host}:4000/api/v1`, true))
+      .toBe(`http://${host}:4000/api/v1/auth/login`);
+  });
+
   it("accepts the strict login request shape", () => {
     expect(isLoginBody({ username: "admin@example.com", password: "secret" })).toBe(true);
   });
