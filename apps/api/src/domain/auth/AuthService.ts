@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
 import jwt, { JwtPayload } from "jsonwebtoken";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "../../common/errors/httpErrors";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { Role, UserStatus } from "@document-rag/contracts";
@@ -21,28 +21,17 @@ export class AuthService {
     const normalized = username.trim().toLowerCase();
     const resolvedLocalUsername = this.adminAuthProvider?.resolveLocalUsername(normalized);
     const localUsername = resolvedLocalUsername ?? normalized;
-    const user = await this.users.findByLogin(localUsername);
-    let passwordMatches: boolean;
+    let user = await this.users.findByLogin(localUsername);
+    const localPasswordMatches = await bcrypt.compare(password, user?.password_hash ?? this.dummyHash);
+    let passwordMatches = Boolean(user && localPasswordMatches);
     let externalProfile: ExternalAccountProfile | undefined;
-    if (this.adminAuthProvider) {
-      if (!user) {
-        await bcrypt.compare(password, this.dummyHash);
-        passwordMatches = false;
-      }
-      else if (user.auth_source === "NKS" || this.adminAuthProvider.requiresExternalAuth(normalized)) {
-        const authenticated = await this.adminAuthProvider.authenticate(normalized, password);
-        passwordMatches = authenticated !== null;
-        externalProfile = authenticated ?? undefined;
-      }
-      else if (user.status === "ACTIVE") {
-        passwordMatches = await bcrypt.compare(password, user.password_hash);
-        if (!passwordMatches) {
-          const authenticated = await this.adminAuthProvider.authenticate(normalized, password);
-          passwordMatches = authenticated !== null;
-          externalProfile = authenticated ?? undefined;
-        }
-      } else { await bcrypt.compare(password, this.dummyHash); passwordMatches = false; }
-    } else passwordMatches = await bcrypt.compare(password, user?.password_hash ?? this.dummyHash);
+    const mayUseExternalAuth = Boolean(this.adminAuthProvider && (user || this.adminAuthProvider.requiresExternalAuth(normalized)));
+    if (!passwordMatches && mayUseExternalAuth) {
+      const authenticated = await this.adminAuthProvider!.authenticate(normalized, password);
+      passwordMatches = authenticated !== null;
+      externalProfile = authenticated ?? undefined;
+      if (!user && externalProfile) user = await this.provisionExternalAdmin(normalized, localUsername, externalProfile);
+    }
     if (!user || !passwordMatches) {
       await this.audits.write({ action: "LOGIN_FAILED", resource_type: "USER", resource_id: user?.id, request_id: requestId, outcome: "FAILURE", metadata: { username: normalized }, created_at: new Date() });
       throw new UnauthenticatedError("Invalid username or password");
@@ -172,6 +161,36 @@ export class AuthService {
   private async validateDepartment(role: Role, departmentId?: string): Promise<void> {
     if (role === "USER" && !departmentId) throw new ValidationError("Mã phòng ban là bắt buộc đối với người dùng (USER)");
     if (departmentId && !(await this.departments.isActive(departmentId))) throw new ValidationError("Phòng ban phải tồn tại và đang hoạt động");
+  }
+
+  private async provisionExternalAdmin(identifier: string, resolvedLocalUsername: string, profile: ExternalAccountProfile): Promise<UserRecord> {
+    const existing = await this.users.findByLogin(resolvedLocalUsername);
+    if (existing) return existing;
+    const username = /^[a-z0-9._-]{3,64}$/i.test(resolvedLocalUsername)
+      ? resolvedLocalUsername
+      : `nks_${createHash("sha256").update(identifier).digest("hex").slice(0, 20)}`;
+    const now = new Date();
+    try {
+      return await this.users.create({
+        username,
+        ...(identifier.includes("@") ? { email: identifier } : {}),
+        password_hash: await bcrypt.hash(randomUUID(), this.config.bcryptRounds),
+        display_name: profile.displayName ?? identifier,
+        role: "ADMIN",
+        status: "ACTIVE",
+        auth_source: "NKS",
+        token_version: 0,
+        created_at: now,
+        updated_at: now,
+      });
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      const concurrentlyCreated = await this.users.findByLogin(resolvedLocalUsername)
+        ?? await this.users.findByLogin(identifier)
+        ?? await this.users.findByLogin(username);
+      if (!concurrentlyCreated) throw error;
+      return concurrentlyCreated;
+    }
   }
 
   private requireExternalSession(user: UserRecord) {

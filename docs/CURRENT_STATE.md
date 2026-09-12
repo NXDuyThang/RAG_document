@@ -23,6 +23,13 @@
 
 ## Đã hoàn thành
 
+### F01 — Ưu tiên đăng nhập MongoDB, fallback NKS — 2026-09-12
+
+- Login khi bật driver NKS nay luôn so sánh bcrypt trong MongoDB trước, gồm cả alias Admin và record `auth_source=NKS`; chỉ khi credential nội bộ không khớp mới gọi NKS.
+- Identifier Admin thuộc allowlist nhưng chưa có record được provision idempotent thành `ACTIVE/ADMIN/NKS` sau khi NKS xác thực thành công. Identifier ngoài allowlist không được gọi NKS hoặc tự tạo record.
+- Test integration bao phủ local-first không gọi upstream, fallback NKS, provision allowlist và từ chối identifier ngoài allowlist.
+- Validation toàn repository: lint, typecheck, 272 unit tests, 89 integration tests và production build PASS.
+
 ### F01 — Sửa regression đăng nhập NKS sau khi bổ sung hồ sơ — 2026-09-12
 
 - Đối chiếu `NKS API.docx` và kiểm tra trực tiếp endpoint hồ sơ xác nhận các API tài khoản NKS nhận `POST multipart/form-data`. Với cùng token chẩn đoán, form-data được đọc và trả `Token is invalid`, còn JSON bị coi là thiếu body và trả `Token not found`.

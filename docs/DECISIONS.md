@@ -85,6 +85,13 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Ngày 2026-09-10 — Dùng profile/status đăng nhập NKS làm nguồn cho tài khoản NKS. Sau `nks/user/login`, backend gọi `nks/user` bằng access token và chỉ trả snapshot profile đã lọc trong response nội bộ; access token NKS bị hủy sau request. Bản ghi được đánh dấu `auth_source=NKS`, NKS có thể phục hồi trạng thái local cũ khi đăng nhập thành công, và API khóa/mở local trả `409`. Chưa có API quản trị account hàng loạt được chứng minh nên không giả lập đồng bộ danh sách hoặc trạng thái nền.
 - Lý do: người dùng xác nhận toàn bộ tài khoản trong tài liệu NKS là Admin; vẫn cần record nội bộ để JWT, audit và thu hồi phiên tuân theo cùng mô hình bảo mật.
 
+## ADR-018 — Ưu tiên credential MongoDB trước khi fallback NKS
+
+- Trạng thái: Accepted.
+- Ngày: 2026-09-12.
+- Quyết định: Khi `ADMIN_AUTH_DRIVER=nks`, mọi request đăng nhập đều so sánh bcrypt với record MongoDB trước, kể cả identifier Admin ánh xạ và record `auth_source=NKS`. Chỉ khi credential nội bộ không khớp mới gọi NKS. Identifier Admin thuộc allowlist chưa có record được provision idempotent thành `ACTIVE/ADMIN/NKS` sau khi NKS xác thực thành công; identifier ngoài allowlist không được tự provision.
+- Lý do: yêu cầu vận hành mới nhất cần tài khoản nội bộ tiếp tục đăng nhập được khi bật NKS, đồng thời NKS chỉ là fallback và không trở thành đường tự cấp quyền cho identifier không được cấu hình.
+
 ## ADR-015 — PDF rendition là nguồn trình bày web
 
 - Trạng thái: Accepted.

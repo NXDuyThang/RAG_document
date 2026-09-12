@@ -11,7 +11,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 ## 3. Ca sử dụng
 
 - Với `ADMIN_AUTH_DRIVER=local`, người dùng đăng nhập bằng username/password nội bộ và xem hồ sơ hiện tại.
-- Với `ADMIN_AUTH_DRIVER=nks`, identifier trong `NKS_ADMIN_IDENTIFIER` và `NKS_ADMIN_IDENTIFIERS` được ánh xạ tới tài khoản MongoDB có role `ADMIN`, rồi bắt buộc xác thực qua API NKS. Tài khoản khác có thể chuyển sang nguồn NKS khi fallback NKS thành công; từ lần đó không còn fallback mật khẩu/status local.
+- Với `ADMIN_AUTH_DRIVER=nks`, mọi đăng nhập luôn kiểm tra username/email và password hash trong MongoDB trước. Chỉ khi cặp credential nội bộ không khớp mới fallback qua API NKS. Identifier thuộc `NKS_ADMIN_IDENTIFIER` hoặc `NKS_ADMIN_IDENTIFIERS` chưa có record được tạo idempotent thành `ADMIN/NKS` sau khi NKS xác thực thành công; identifier ngoài allowlist không được tự provision.
 - Sau login NKS trả `access_token`, backend gọi `POST /api/nks/user` bằng token đó để lấy hồ sơ hiện hành theo contract tham chiếu trong `bansaoprofile`. Token NKS không được trả cho frontend, lưu MongoDB hoặc ghi log. NKS từ chối login/profile thì không phát JWT nội bộ; NKS chấp nhận thì bản ghi local được đồng bộ `auth_source=NKS`, `status=ACTIVE` và tên hiển thị.
 - Admin không được khóa/mở riêng bản ghi `auth_source=NKS`; API trả `409` và UI hiển thị `NKS quản lý`. Điều này loại bỏ trạng thái khóa/mở local có thể mâu thuẫn với khả năng đăng nhập tại nguồn. Việc đồng bộ xảy ra tại ranh giới đăng nhập; chưa có contract quản trị account hàng loạt từ NKS.
 - Admin liệt kê, tạo, xem, cập nhật và khóa/mở khóa tài khoản LOCAL.
@@ -63,7 +63,7 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 
 1. Validate request.
 2. Tìm user bằng username chuẩn hóa.
-3. Driver `local` so sánh hash bằng thao tác có thời gian tương đương ngay cả khi không tìm thấy user. Driver `nks` bắt buộc gọi API ngoài cho identifier Admin allowlist hoặc record `auth_source=NKS`; tài khoản LOCAL đang `ACTIVE` so sánh bcrypt trước rồi thử NKS nếu không khớp. Identifier/record NKS không fallback sang mật khẩu local khi NKS từ chối; trạng thái local cũ không được chặn request tới nguồn.
+3. Luôn so sánh bcrypt trong MongoDB trước, kể cả identifier Admin được ánh xạ hoặc record `auth_source=NKS`; khi không tìm thấy user vẫn chạy dummy hash để giảm rò rỉ timing. Driver `nks` chỉ gọi API ngoài sau khi credential MongoDB không khớp, và chỉ cho record đã tồn tại hoặc identifier Admin thuộc allowlist. Identifier allowlist chưa có record chỉ được provision sau khi NKS xác thực thành công.
 4. Nếu NKS xác thực và trả profile hợp lệ, đồng bộ record thành `auth_source=NKS`, `status=ACTIVE`; nếu không, từ chối. Với LOCAL, từ chối khi status không `ACTIVE`.
 5. Ký JWT bằng secret được validate ở F00.
 6. Ghi audit tối thiểu và trả DTO người dùng cùng token.

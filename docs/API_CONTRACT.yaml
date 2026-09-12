@@ -43,7 +43,7 @@ paths:
       tags: [Auth]
       operationId: login
       summary: Đăng nhập tài khoản nội bộ
-      description: Khi ADMIN_AUTH_DRIVER=nks, identifier Admin cấu hình và mọi record auth_source=NKS bắt buộc xác thực qua NKS. Sau login multipart có access_token, backend lấy hồ sơ hiện hành từ endpoint NKS profile; token ngoài không được trả cho frontend. Tài khoản LOCAL đang ACTIVE dùng bcrypt trước và có thể chuyển sang NKS nếu fallback ngoài thành công.
+      description: Khi ADMIN_AUTH_DRIVER=nks, backend luôn kiểm tra credential MongoDB bằng bcrypt trước và chỉ fallback sang NKS nếu không khớp. Identifier Admin thuộc allowlist chưa có record được provision thành ADMIN/NKS sau khi NKS xác thực thành công; identifier ngoài allowlist không được tự provision. Sau login multipart có access_token, backend lấy hồ sơ hiện hành từ endpoint NKS profile; token ngoài không được trả cho frontend.
       security: []
       requestBody:
         required: true

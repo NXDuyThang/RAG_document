@@ -44,7 +44,7 @@ describe("F01 authentication and user management", () => {
     expect(JSON.stringify(audits.entries)).not.toContain("AdminPass123!"); expect(JSON.stringify(audits.entries)).not.toContain(response.body.data.access_token);
   });
 
-  it("uses NKS credentials for the mapped admin while other local accounts keep using bcrypt", async () => {
+  it("checks MongoDB credentials first and falls back to NKS only when they do not match", async () => {
     const authenticate = jest.fn(async (identifier: string, password: string) => {
       if (identifier === "admin@example.com" && password === "123456") return { displayName: "Admin from NKS", avatarUrl: "https://account.nks.vn/avatar/admin.png" };
       if (identifier === "regular@example.com" && password === "ExternalPass123!") return { displayName: "Regular from NKS" };
@@ -52,6 +52,11 @@ describe("F01 authentication and user management", () => {
     });
     const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier === "admin@example.com" ? "admin" : identifier, requiresExternalAuth: (identifier) => identifier === "admin@example.com", authenticate };
     const { app } = await fixture(20, provider);
+    const localAdminResponse = await login(app, "admin@example.com", "AdminPass123!");
+    expect(localAdminResponse.status).toBe(200);
+    expect(localAdminResponse.body.data.account_profile).toEqual({ display_name: "Admin", avatar_url: null });
+    expect(authenticate).not.toHaveBeenCalled();
+
     const response = await login(app, "  ADMIN@EXAMPLE.COM  ", "123456");
     expect(response.status).toBe(200);
     expect(response.body.data.user.role).toBe("ADMIN");
@@ -68,11 +73,32 @@ describe("F01 authentication and user management", () => {
     expect(authenticate).toHaveBeenCalledTimes(3);
   });
 
-  it("does not fall back to the mapped admin's local password when NKS rejects the credential", async () => {
+  it("accepts the mapped admin's MongoDB password without calling NKS", async () => {
     const authenticate = jest.fn().mockResolvedValue(null);
     const { app } = await fixture(20, { resolveLocalUsername: (identifier) => identifier === "admin@example.com" ? "admin" : identifier, requiresExternalAuth: (identifier) => identifier === "admin@example.com", authenticate });
-    expect((await login(app, "admin@example.com", "AdminPass123!")).status).toBe(401);
-    expect(authenticate).toHaveBeenCalledTimes(1);
+    expect((await login(app, "admin@example.com", "AdminPass123!")).status).toBe(200);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it("provisions an allowlisted NKS admin only after MongoDB has no matching account", async () => {
+    const authenticate = jest.fn().mockResolvedValue({ displayName: "New NKS Admin", email: "new-admin@example.com" });
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: (identifier) => identifier === "new-admin@example.com", authenticate };
+    const { app, users } = await fixture(20, provider);
+    const response = await login(app, "new-admin@example.com", "NksPassword");
+    expect(response.status).toBe(200);
+    expect(response.body.data.user).toMatchObject({ role: "ADMIN", status: "ACTIVE", auth_source: "NKS", email: "new-admin@example.com" });
+    expect(users.records.find((record) => record.email === "new-admin@example.com")).toBeDefined();
+    expect(authenticate).toHaveBeenCalledWith("new-admin@example.com", "NksPassword");
+  });
+
+  it("does not call NKS or provision a missing identifier outside the admin allowlist", async () => {
+    const authenticate = jest.fn().mockResolvedValue({ displayName: "Unknown NKS User" });
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: () => false, authenticate };
+    const { app, users } = await fixture(20, provider);
+    const response = await login(app, "unknown@example.com", "NksPassword");
+    expect(response.status).toBe(401);
+    expect(authenticate).not.toHaveBeenCalled();
+    expect(users.records.find((record) => record.email === "unknown@example.com")).toBeUndefined();
   });
 
   it("lets NKS reactivate an externally managed local record and blocks local status changes afterward", async () => {
