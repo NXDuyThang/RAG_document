@@ -26,7 +26,8 @@
 ### F01 — Sửa regression đăng nhập NKS sau khi bổ sung hồ sơ — 2026-09-12
 
 - Đối chiếu `NKS API.docx` và kiểm tra trực tiếp endpoint hồ sơ xác nhận các API tài khoản NKS nhận `POST multipart/form-data`. Với cùng token chẩn đoán, form-data được đọc và trả `Token is invalid`, còn JSON bị coi là thiếu body và trả `Token not found`.
-- Commit bổ sung hồ sơ ngày 2026-09-11 đã gọi `POST /api/nks/user` bằng JSON ngay sau khi login NKS thành công; phản hồi từ chối hồ sơ sau đó bị ánh xạ thành sai username/password. Adapter nay gửi form-data cho login, lấy hồ sơ, cập nhật thông tin, mật khẩu, avatar và CCCD; không tự đặt `Content-Type` để runtime sinh đúng multipart boundary. Unit test kiểm tra method, encoding và toàn bộ body field của chuỗi proxy NKS. Validation toàn repository: lint, typecheck, 269 unit tests, 87 integration tests và production build PASS.
+- Commit bổ sung hồ sơ ngày 2026-09-11 đã gọi `POST /api/nks/user` bằng JSON ngay sau khi login NKS thành công; phản hồi từ chối hồ sơ sau đó bị ánh xạ thành sai username/password. Adapter nay gửi form-data cho login, lấy hồ sơ, cập nhật thông tin, mật khẩu, avatar và CCCD; không tự đặt `Content-Type` để runtime sinh đúng multipart boundary. Unit test kiểm tra method, encoding và toàn bộ body field của chuỗi proxy NKS. Validation toàn repository: lint, typecheck, 270 unit tests, 87 integration tests và production build PASS.
+- Next development trong workspace không tự nạp `.env` ở root monorepo, nên route login trước đây coi local API là chưa cấu hình dù Express vẫn khỏe. Khi không có URL ở development, proxy nay dùng mặc định `http://localhost:4000/api/v1`; production không có fallback này và vẫn bắt buộc cấu hình HTTPS.
 
 ### F01 — Sửa đăng nhập khi triển khai Web trên Vercel — 2026-09-12
 

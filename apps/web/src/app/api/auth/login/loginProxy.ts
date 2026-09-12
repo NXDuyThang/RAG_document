@@ -4,6 +4,7 @@ export interface LoginBody {
 }
 
 export const DEFAULT_LOGIN_PROXY_TIMEOUT_MS = 45_000;
+export const DEFAULT_LOCAL_API_BASE_URL = "http://localhost:4000/api/v1";
 
 export function resolveLoginProxyTimeout(value: string | undefined): number {
   const parsed = Number(value);
@@ -24,7 +25,7 @@ export function isLoginBody(value: unknown): value is LoginBody {
 }
 
 export function resolveLoginEndpoint(configuredBase: string | undefined, production: boolean): string | null {
-  const normalizedBase = configuredBase?.trim();
+  const normalizedBase = configuredBase?.trim() || (production ? undefined : DEFAULT_LOCAL_API_BASE_URL);
   if (!normalizedBase) return null;
 
   try {

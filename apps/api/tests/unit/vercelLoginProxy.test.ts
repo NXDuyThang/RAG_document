@@ -1,4 +1,4 @@
-import { DEFAULT_LOGIN_PROXY_TIMEOUT_MS, isLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "../../../web/src/app/api/auth/login/loginProxy";
+import { DEFAULT_LOCAL_API_BASE_URL, DEFAULT_LOGIN_PROXY_TIMEOUT_MS, isLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "../../../web/src/app/api/auth/login/loginProxy";
 import { AUTH_SERVICE_MESSAGE, INVALID_CREDENTIALS_MESSAGE, loginErrorMessage } from "../../../web/src/app/loginError";
 
 describe("Vercel login proxy", () => {
@@ -15,6 +15,11 @@ describe("Vercel login proxy", () => {
   it("allows HTTP only for local development", () => {
     expect(resolveLoginEndpoint("http://localhost:4000/api/v1", false))
       .toBe("http://localhost:4000/api/v1/auth/login");
+  });
+
+  it("uses the local API when Next development cannot load the monorepo root env file", () => {
+    expect(resolveLoginEndpoint(undefined, false))
+      .toBe(`${DEFAULT_LOCAL_API_BASE_URL}/auth/login`);
   });
 
   it.each(["localhost", "127.0.0.1", "[::1]"])("allows HTTP loopback in a local production build: %s", (host) => {
