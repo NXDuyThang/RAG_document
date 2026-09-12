@@ -122,6 +122,9 @@ apps/
   web/
     src/app/layout.tsx              # Next.js root layout
     src/app/page.tsx                # Login F01
+    src/app/loginError.ts           # Ánh xạ status login an toàn: chỉ 401 là sai credential
+    src/app/api/auth/login/route.ts # Proxy login cùng origin từ Vercel/Next.js tới Express API
+    src/app/api/auth/login/loginProxy.ts # Validate body và chuẩn hóa URL backend HTTPS cho proxy
     src/app/profile/page.tsx        # Xem/cập nhật hồ sơ, avatar, mật khẩu và CCCD qua phiên NKS backend
     src/app/admin/users/page.tsx    # Quản trị tài khoản tối thiểu
     src/app/admin/master-data-page.tsx # UI master data dùng chung, ẩn write action theo role

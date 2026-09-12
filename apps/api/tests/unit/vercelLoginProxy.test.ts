@@ -1,0 +1,49 @@
+import { isLoginBody, resolveLoginEndpoint } from "../../../web/src/app/api/auth/login/loginProxy";
+import { AUTH_SERVICE_MESSAGE, INVALID_CREDENTIALS_MESSAGE, loginErrorMessage } from "../../../web/src/app/loginError";
+
+describe("Vercel login proxy", () => {
+  it("builds the Express login endpoint from the configured HTTPS API base", () => {
+    expect(resolveLoginEndpoint(" https://api.example.com/api/v1 ", true))
+      .toBe("https://api.example.com/api/v1/auth/login");
+  });
+
+  it.each([undefined, "", "not-a-url", "http://api.example.com/api/v1", "file:///api/v1"])(
+    "rejects a missing or unsafe production API base: %s",
+    (configuredBase) => expect(resolveLoginEndpoint(configuredBase, true)).toBeNull(),
+  );
+
+  it("allows HTTP only for local development", () => {
+    expect(resolveLoginEndpoint("http://localhost:4000/api/v1", false))
+      .toBe("http://localhost:4000/api/v1/auth/login");
+  });
+
+  it("accepts the strict login request shape", () => {
+    expect(isLoginBody({ username: "admin@example.com", password: "secret" })).toBe(true);
+  });
+
+  it.each([
+    null,
+    {},
+    { username: "ab", password: "secret" },
+    { username: "admin user", password: "secret" },
+    { username: "admin", password: "" },
+    { username: "admin", password: "secret", token: "unexpected" },
+  ])("rejects an invalid login request: %p", (body) => {
+    expect(isLoginBody(body)).toBe(false);
+  });
+});
+
+describe("login error presentation", () => {
+  it("shows invalid credentials only for an authentication rejection", () => {
+    expect(loginErrorMessage(401)).toBe(INVALID_CREDENTIALS_MESSAGE);
+  });
+
+  it.each([404, 500, 502, 503])("shows service unavailable for infrastructure status %s", (status) => {
+    expect(loginErrorMessage(status)).toBe(AUTH_SERVICE_MESSAGE);
+  });
+
+  it("keeps validation and rate-limit failures distinct", () => {
+    expect(loginErrorMessage(400)).toContain("không hợp lệ");
+    expect(loginErrorMessage(429)).toContain("quá nhiều lần");
+  });
+});

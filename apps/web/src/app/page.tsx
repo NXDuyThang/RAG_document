@@ -2,8 +2,7 @@
 import { FormEvent, useState } from "react";
 import type { LoginResponse } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY } from "../components/AccountIdentity";
-
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+import { AUTH_SERVICE_MESSAGE, loginErrorMessage } from "./loginError";
 
 export default function LoginPage() {
   const [error, setError] = useState("");
@@ -14,21 +13,21 @@ export default function LoginPage() {
     event.preventDefault(); setBusy(true); setError("");
     const data = new FormData(event.currentTarget);
     try {
-      const response = await fetch(`${apiBase}/auth/login`, { 
+      const response = await fetch("/api/auth/login", {
         method: "POST", 
         headers: { "content-type": "application/json" }, 
         body: JSON.stringify({ username: data.get("username"), password: data.get("password") }) 
       });
       if (!response.ok) {
-        if (response.status === 503) throw new Error("Dịch vụ xác thực NKS đang tạm thời không khả dụng.");
-        throw new Error("Tên đăng nhập hoặc mật khẩu không đúng.");
+        setError(loginErrorMessage(response.status));
+        return;
       }
       const body = await response.json() as LoginResponse;
       sessionStorage.setItem("access_token", body.data.access_token);
       sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
       window.location.href = body.data.user.role === "ADMIN" ? "/admin/users" : "/documents";
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Tên đăng nhập hoặc mật khẩu không đúng.");
+    } catch {
+      setError(AUTH_SERVICE_MESSAGE);
     } finally { 
       setBusy(false); 
     }

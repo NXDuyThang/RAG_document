@@ -1,6 +1,6 @@
 # Current State
 
-- Cập nhật: 2026-09-11.
+- Cập nhật: 2026-09-12.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
@@ -21,6 +21,12 @@
 | P2 | Vai trò AI toàn hệ thống | `AI_ROLE.md` chốt hành trình, ranh giới, trạng thái thật, UX, fallback và tiêu chí đo lường |
 
 ## Đã hoàn thành
+
+### F01 — Sửa đăng nhập khi triển khai Web trên Vercel — 2026-09-12
+
+- Trang đăng nhập gọi route cùng origin `POST /api/auth/login` của Next.js thay vì đóng cứng URL API public trong browser bundle. Route validate body, lấy Express base URL từ `API_BASE_URL` (fallback tương thích `NEXT_PUBLIC_API_BASE_URL`), bắt buộc HTTPS ở production, giới hạn thời gian chờ và chuyển nguyên trạng mã/body phản hồi đăng nhập.
+- Luồng credential trên Vercel không còn phụ thuộc CORS hoặc fallback `localhost`; lỗi thiếu/sai URL backend trả thông báo dịch vụ chưa cấu hình thay vì bị hiển thị nhầm thành sai mật khẩu. Các request tài liệu vẫn gọi Express trực tiếp để không đưa upload lớn qua giới hạn body của Vercel.
+- Frontend chỉ hiển thị sai username/password khi Express thực sự trả `401`; lỗi route/API `404`, `5xx`, lỗi mạng và response hỏng đều hiển thị dịch vụ xác thực không khả dụng, còn validation/rate limit có thông báo riêng. Unit test bao phủ URL HTTPS, cấu hình thiếu/không an toàn, body strict và ánh xạ lỗi. Validation toàn repository: lint, typecheck, 265 unit tests, 87 integration tests và production build PASS. Lần build đầu trong sandbox bị `spawn EPERM` sau khi compile; chạy lại ngoài sandbox để Next.js tạo worker con đã PASS.
 
 ### F01 — Chỉnh ảnh hồ sơ và hiển thị CCCD — 2026-09-11
 

@@ -1,0 +1,29 @@
+export interface LoginBody {
+  username: string;
+  password: string;
+}
+
+export function isLoginBody(value: unknown): value is LoginBody {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (Object.keys(record).some((key) => key !== "username" && key !== "password")) return false;
+  return typeof record.username === "string"
+    && /^[^\s]{3,254}$/.test(record.username.trim())
+    && typeof record.password === "string"
+    && record.password.length >= 1
+    && record.password.length <= 128;
+}
+
+export function resolveLoginEndpoint(configuredBase: string | undefined, production: boolean): string | null {
+  const normalizedBase = configuredBase?.trim();
+  if (!normalizedBase) return null;
+
+  try {
+    const base = new URL(normalizedBase.endsWith("/") ? normalizedBase : `${normalizedBase}/`);
+    if (production && base.protocol !== "https:") return null;
+    if (base.protocol !== "https:" && base.protocol !== "http:") return null;
+    return new URL("auth/login", base).toString();
+  } catch {
+    return null;
+  }
+}
