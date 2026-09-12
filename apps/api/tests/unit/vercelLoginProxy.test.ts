@@ -1,4 +1,4 @@
-import { isLoginBody, resolveLoginEndpoint } from "../../../web/src/app/api/auth/login/loginProxy";
+import { DEFAULT_LOGIN_PROXY_TIMEOUT_MS, isLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "../../../web/src/app/api/auth/login/loginProxy";
 import { AUTH_SERVICE_MESSAGE, INVALID_CREDENTIALS_MESSAGE, loginErrorMessage } from "../../../web/src/app/loginError";
 
 describe("Vercel login proxy", () => {
@@ -20,6 +20,15 @@ describe("Vercel login proxy", () => {
   it.each(["localhost", "127.0.0.1", "[::1]"])("allows HTTP loopback in a local production build: %s", (host) => {
     expect(resolveLoginEndpoint(`http://${host}:4000/api/v1`, true))
       .toBe(`http://${host}:4000/api/v1/auth/login`);
+  });
+
+  it("uses a bounded configurable timeout for Render cold starts", () => {
+    expect(resolveLoginProxyTimeout("60000")).toBe(60_000);
+    expect(resolveLoginProxyTimeout("1000")).toBe(1_000);
+    expect(resolveLoginProxyTimeout(undefined)).toBe(DEFAULT_LOGIN_PROXY_TIMEOUT_MS);
+    expect(resolveLoginProxyTimeout("999")).toBe(DEFAULT_LOGIN_PROXY_TIMEOUT_MS);
+    expect(resolveLoginProxyTimeout("60001")).toBe(DEFAULT_LOGIN_PROXY_TIMEOUT_MS);
+    expect(resolveLoginProxyTimeout("invalid")).toBe(DEFAULT_LOGIN_PROXY_TIMEOUT_MS);
   });
 
   it("accepts the strict login request shape", () => {

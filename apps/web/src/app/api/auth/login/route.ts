@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import { isLoginBody, resolveLoginEndpoint } from "./loginProxy";
+import { isLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "./loginProxy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-const LOGIN_TIMEOUT_MS = 15_000;
+export const maxDuration = 60;
 
 function loginEndpoint(): string | null {
   const configuredBase = process.env.API_BASE_URL?.trim()
@@ -43,7 +42,7 @@ export async function POST(request: Request) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(loginBody),
       cache: "no-store",
-      signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+      signal: AbortSignal.timeout(resolveLoginProxyTimeout(process.env.LOGIN_PROXY_TIMEOUT_MS)),
     });
     const responseBody = await response.arrayBuffer();
     return new Response(responseBody, {

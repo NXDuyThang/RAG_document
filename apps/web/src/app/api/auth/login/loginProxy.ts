@@ -3,6 +3,15 @@ export interface LoginBody {
   password: string;
 }
 
+export const DEFAULT_LOGIN_PROXY_TIMEOUT_MS = 45_000;
+
+export function resolveLoginProxyTimeout(value: string | undefined): number {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 1_000 && parsed <= 60_000
+    ? parsed
+    : DEFAULT_LOGIN_PROXY_TIMEOUT_MS;
+}
+
 export function isLoginBody(value: unknown): value is LoginBody {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
