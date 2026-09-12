@@ -13,7 +13,12 @@ async function start(): Promise<void> {
   await defaultRepositories.searchRepository.ensureIndexes();
   await defaultRepositories.processingService.recoverOnStartup();
   for (const documentId of await defaultRepositories.processingService.pendingDocumentIds()) await defaultRepositories.processingQueue.enqueue({ documentId });
-  const server = app.listen(env.API_PORT, () => console.log(JSON.stringify({ event: "server_started", port: env.API_PORT })));
+  const server = app.listen(env.API_PORT, () => console.log(JSON.stringify({
+    event: "server_started",
+    port: env.API_PORT,
+    auth_driver: env.ADMIN_AUTH_DRIVER,
+    revision: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "local",
+  })));
   const shutdown = () => server.close(() => { void closeDatabase().finally(() => process.exit(0)); });
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);

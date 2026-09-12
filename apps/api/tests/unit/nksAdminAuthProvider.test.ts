@@ -17,8 +17,9 @@ describe("NksAdminAuthProvider", () => {
 
   it("posts the documented multipart fields and accepts a response containing an access token", async () => {
     const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true, data: { access_token: "upstream-token", user: { full_name: "NKS Admin", avatar_url: "https://account.nks.vn/avatar/admin.png" } } }) });
+    const log = jest.fn();
     global.fetch = fetchMock as typeof fetch;
-    const provider = new NksAdminAuthProvider(config);
+    const provider = new NksAdminAuthProvider(config, log);
 
     await expect(provider.authenticate("admin@example.com", "Secret123!")).resolves.toEqual({ displayName: "NKS Admin", avatarUrl: "https://account.nks.vn/avatar/admin.png", accessToken: "upstream-token" });
     expect(fetchMock).toHaveBeenCalledWith("https://account.nks.vn/api/nks/user/login", expect.objectContaining({
@@ -36,6 +37,17 @@ describe("NksAdminAuthProvider", () => {
     }));
     const profileBody = fetchMock.mock.calls[1]![1]!.body as FormData;
     expect(Object.fromEntries(profileBody.entries())).toEqual({ access_token: "upstream-token" });
+    expect(log).toHaveBeenCalledWith({ event: "nks_auth_succeeded", login_status: 200, profile_status: 200 });
+  });
+
+  it("logs a safe rejection reason without credentials or upstream bodies", async () => {
+    const log = jest.fn();
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: false, message: "sensitive upstream text" }) }) as typeof fetch;
+    await expect(new NksAdminAuthProvider(config, log).authenticate("admin@example.com", "Secret123!")).resolves.toBeNull();
+    expect(log).toHaveBeenCalledWith({ event: "nks_auth_rejected", stage: "login", reason: "missing_access_token", upstream_status: 200 });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("admin@example.com");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Secret123!");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive upstream text");
   });
 
   it("prefers the current User Info profile returned by NKS", async () => {

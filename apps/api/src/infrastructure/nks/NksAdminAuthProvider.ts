@@ -18,7 +18,10 @@ export interface NksAdminAuthProviderConfig {
 }
 
 export class NksAdminAuthProvider implements AdminAuthProvider {
-  constructor(private readonly config: NksAdminAuthProviderConfig) {}
+  constructor(
+    private readonly config: NksAdminAuthProviderConfig,
+    private readonly log: (event: Record<string, unknown>) => void = () => undefined,
+  ) {}
 
   resolveLocalUsername(identifier: string): string {
     const normalized = identifier.trim().toLowerCase();
@@ -52,9 +55,16 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
       });
       if (response.ok) {
         let responseBody: unknown;
-        try { responseBody = await response.json(); } catch { return null; }
+        try { responseBody = await response.json(); }
+        catch {
+          this.log({ event: "nks_auth_rejected", stage: "login", reason: "invalid_json", upstream_status: response.status });
+          return null;
+        }
         const accessToken = this.readAccessToken(responseBody);
-        if (!accessToken) return null;
+        if (!accessToken) {
+          this.log({ event: "nks_auth_rejected", stage: "login", reason: "missing_access_token", upstream_status: response.status });
+          return null;
+        }
         const profileRequestBody = new FormData();
         profileRequestBody.set("access_token", accessToken);
         const profileResponse = await fetch(this.config.profileUrl, {
@@ -63,15 +73,25 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
           body: profileRequestBody,
           signal: controller.signal,
         });
-        if ([400, 401, 403].includes(profileResponse.status)) return null;
+        if ([400, 401, 403].includes(profileResponse.status)) {
+          this.log({ event: "nks_auth_rejected", stage: "profile", reason: "http_rejected", upstream_status: profileResponse.status });
+          return null;
+        }
         if (!profileResponse.ok) throw new DependencyUnavailableError("Dịch vụ hồ sơ NKS đang tạm thời không khả dụng");
         let profileBody: unknown;
         try { profileBody = await profileResponse.json(); }
         catch { throw new DependencyUnavailableError("Phản hồi hồ sơ NKS không hợp lệ"); }
-        if (this.isRejectedResponse(profileBody)) return null;
+        if (this.isRejectedResponse(profileBody)) {
+          this.log({ event: "nks_auth_rejected", stage: "profile", reason: "application_rejected", upstream_status: profileResponse.status });
+          return null;
+        }
+        this.log({ event: "nks_auth_succeeded", login_status: response.status, profile_status: profileResponse.status });
         return { ...this.readProfile(profileBody, responseBody), accessToken };
       }
-      if ([400, 401, 403].includes(response.status)) return null;
+      if ([400, 401, 403].includes(response.status)) {
+        this.log({ event: "nks_auth_rejected", stage: "login", reason: "http_rejected", upstream_status: response.status });
+        return null;
+      }
       throw new DependencyUnavailableError("Dịch vụ xác thực NKS đang tạm thời không khả dụng");
     } catch (error) {
       if (error instanceof DependencyUnavailableError) throw error;

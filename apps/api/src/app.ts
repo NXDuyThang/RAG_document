@@ -89,7 +89,7 @@ const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
 const searchRepository = new MongoSearchRepository(db, env.MONGODB_VECTOR_INDEX);
 const adminAuthProvider = env.ADMIN_AUTH_DRIVER === "nks"
-  ? new NksAdminAuthProvider({ loginUrl: env.NKS_ACCOUNT_LOGIN_URL, profileUrl: env.NKS_ACCOUNT_PROFILE_URL, updateProfileUrl: env.NKS_ACCOUNT_UPDATE_PROFILE_URL, updatePasswordUrl: env.NKS_ACCOUNT_UPDATE_PASSWORD_URL, updateAvatarUrl: env.NKS_ACCOUNT_UPDATE_AVATAR_URL, updateCccdUrl: env.NKS_ACCOUNT_UPDATE_CCCD_URL, mediaBaseUrl: env.NKS_ACCOUNT_MEDIA_BASE_URL, timeoutMs: env.NKS_ACCOUNT_API_TIMEOUT_MS, uploadTimeoutMs: env.NKS_ACCOUNT_UPLOAD_TIMEOUT_MS, primaryIdentifier: env.NKS_ADMIN_IDENTIFIER, allowedIdentifiers: parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS), localAdminUsername: env.NKS_LOCAL_ADMIN_USERNAME })
+  ? new NksAdminAuthProvider({ loginUrl: env.NKS_ACCOUNT_LOGIN_URL, profileUrl: env.NKS_ACCOUNT_PROFILE_URL, updateProfileUrl: env.NKS_ACCOUNT_UPDATE_PROFILE_URL, updatePasswordUrl: env.NKS_ACCOUNT_UPDATE_PASSWORD_URL, updateAvatarUrl: env.NKS_ACCOUNT_UPDATE_AVATAR_URL, updateCccdUrl: env.NKS_ACCOUNT_UPDATE_CCCD_URL, mediaBaseUrl: env.NKS_ACCOUNT_MEDIA_BASE_URL, timeoutMs: env.NKS_ACCOUNT_API_TIMEOUT_MS, uploadTimeoutMs: env.NKS_ACCOUNT_UPLOAD_TIMEOUT_MS, primaryIdentifier: env.NKS_ADMIN_IDENTIFIER, allowedIdentifiers: parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS), localAdminUsername: env.NKS_LOCAL_ADMIN_USERNAME }, (event) => console.log(JSON.stringify(event)))
   : undefined;
 const storageProvider = env.STORAGE_DRIVER === "google_drive"
   ? new GoogleDriveStorageProvider({
