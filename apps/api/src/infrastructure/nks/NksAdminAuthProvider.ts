@@ -32,15 +32,20 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
 
   requiresExternalAuth(identifier: string): boolean {
     const normalized = identifier.trim().toLowerCase();
-    return this.config.allowedIdentifiers.some((allowed) => allowed.trim().toLowerCase() === normalized);
+    return normalized === this.config.localAdminUsername.trim().toLowerCase()
+      || this.config.allowedIdentifiers.some((allowed) => allowed.trim().toLowerCase() === normalized);
   }
 
   async authenticate(username: string, password: string): Promise<ExternalAccountProfile | null> {
+    const normalizedUsername = username.trim().toLowerCase();
+    const upstreamUsername = normalizedUsername === this.config.localAdminUsername.trim().toLowerCase()
+      ? this.config.primaryIdentifier.trim().toLowerCase()
+      : normalizedUsername;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
     try {
       const body = new FormData();
-      body.set("username", username);
+      body.set("username", upstreamUsername);
       body.set("password", password);
       body.set("fbtoken", "");
       body.set("system", "NKS");

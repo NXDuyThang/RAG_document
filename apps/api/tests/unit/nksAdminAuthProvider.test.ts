@@ -40,6 +40,18 @@ describe("NksAdminAuthProvider", () => {
     expect(log).toHaveBeenCalledWith({ event: "nks_auth_succeeded", login_status: 200, profile_status: 200 });
   });
 
+  it("maps the local Admin alias back to the configured NKS identifier", async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: "upstream-token" }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ "User Info": { name: "NKS Admin" } }) });
+    global.fetch = fetchMock as typeof fetch;
+
+    await expect(new NksAdminAuthProvider(config).authenticate(" ADMIN ", "Secret123!")).resolves.toMatchObject({ displayName: "NKS Admin" });
+
+    const loginBody = fetchMock.mock.calls[0]![1]!.body as FormData;
+    expect(Object.fromEntries(loginBody.entries())).toMatchObject({ username: "admin@example.com", password: "Secret123!" });
+  });
+
   it("logs a safe rejection reason without credentials or upstream bodies", async () => {
     const log = jest.fn();
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: false, message: "sensitive upstream text" }) }) as typeof fetch;
@@ -174,6 +186,7 @@ describe("NksAdminAuthProvider", () => {
     const provider = new NksAdminAuthProvider(config);
     expect(provider.resolveLocalUsername(" ADMIN@EXAMPLE.COM ")).toBe("admin");
     expect(provider.requiresExternalAuth(" ADMIN@EXAMPLE.COM ")).toBe(true);
+    expect(provider.requiresExternalAuth(" ADMIN ")).toBe(true);
     expect(provider.resolveLocalUsername(" Someone@Example.com ")).toBe("someone@example.com");
     expect(provider.requiresExternalAuth("someone@example.com")).toBe(false);
     expect(provider.resolveLocalUsername(" SECOND@EXAMPLE.COM ")).toBe("second@example.com");
