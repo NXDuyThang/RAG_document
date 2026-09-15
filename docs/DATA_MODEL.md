@@ -168,6 +168,24 @@ Chỉ mục:
 - Unique `{ user_id: 1, document_id: 1 }`.
 - `{ user_id: 1, opened_at: -1 }`.
 
+## 5.2. document_bookmarks
+
+```ts
+{
+  _id: ObjectId;
+  user_id: ObjectId;
+  document_id: ObjectId;
+  bookmarked_at: Date;
+}
+```
+
+Bookmark thuộc riêng từng tài khoản. Việc thêm/xóa là idempotent; khi liệt kê, backend join với `documents`, áp ACL/trạng thái hiện tại và không trả tài liệu đã xóa hoặc ngoài quyền. Cleanup tài liệu xóa các bookmark liên quan.
+
+Chỉ mục:
+
+- Unique `{ user_id: 1, document_id: 1 }`.
+- `{ user_id: 1, bookmarked_at: -1 }`.
+
 ## 6. document_chunks
 
 ```ts

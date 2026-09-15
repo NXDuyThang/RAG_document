@@ -109,3 +109,9 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted for Demo.
 - Quyết định: AI chỉ hỗ trợ OCR, biểu diễn/truy hồi ngữ nghĩa, tóm tắt và RAG có nguồn theo ma trận `AI_ROLE.md`. Xác thực, ACL, validation, trạng thái xử lý, sort/filter, relation chính thức và canonical content do code xác định hoặc con người kiểm soát. Mỗi capability AI phải có provenance/citation phù hợp, trạng thái lỗi riêng và fallback không bịa kết quả.
 - Lý do: mở rộng giá trị AI xuyên suốt hành trình nhưng vẫn giữ tài liệu nguồn, quyền backend và quyết định của người dùng/Admin làm nguồn sự thật; tránh mô tả chatbot như toàn bộ vai trò AI hoặc dùng model cho nghiệp vụ cần tính xác định.
+
+## ADR-019 — Gemini tùy chọn cho AI Summary
+
+- Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-14; thay thế phần chọn provider của ADR-003/ADR-016, không thay đổi embedding, OCR hoặc RAG.
+- Quyết định: AI Summary chọn `ollama` hoặc `gemini` bằng `AI_SUMMARY_PROVIDER`, vẫn đi qua `LlmProvider`; Ollama là mặc định. Gemini dùng REST `generateContent`, API key chỉ đọc từ `GEMINI_API_KEY` ở môi trường runtime và không xuất hiện trong URL, source, log hoặc DTO.
+- Lý do: cho phép dùng Gemini để tạo bản tóm tắt theo yêu cầu mới mà không khóa domain processing vào SDK/provider, không thay đổi nguồn canonical và không làm lỗi model chặn tài liệu đạt `READY`.

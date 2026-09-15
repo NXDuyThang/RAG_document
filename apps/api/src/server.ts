@@ -8,10 +8,13 @@ async function start(): Promise<void> {
   await defaultRepositories.masterData.ensureIndexes();
   await defaultRepositories.documents.ensureIndexes();
   await defaultRepositories.recentlyOpened.ensureIndexes();
+  await defaultRepositories.bookmarks.ensureIndexes();
   await defaultRepositories.processingRepository.ensureIndexes();
   await defaultRepositories.relations.ensureIndexes();
   await defaultRepositories.searchRepository.ensureIndexes();
   await defaultRepositories.processingService.recoverOnStartup();
+  const summaryBackfillIds = await defaultRepositories.processingService.prepareMissingSummaries();
+  if (summaryBackfillIds.length > 0) console.log(JSON.stringify({ event: "document_summary_backfill_queued", count: summaryBackfillIds.length }));
   for (const documentId of await defaultRepositories.processingService.pendingDocumentIds()) await defaultRepositories.processingQueue.enqueue({ documentId });
   const server = app.listen(env.API_PORT, () => console.log(JSON.stringify({
     event: "server_started",

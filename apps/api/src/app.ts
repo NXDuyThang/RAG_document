@@ -14,11 +14,11 @@ import type { MasterDataRepository } from "./domain/masterData/types";
 import { MasterDataService } from "./domain/masterData/MasterDataService";
 import { createMasterDataRouter } from "./interfaces/http/masterDataRoutes";
 import { MongoMasterDataRepository } from "./infrastructure/mongodb/masterDataRepository";
-import type { DocumentRepository, RecentlyOpenedRepository } from "./domain/documents/types";
+import type { DocumentBookmarkRepository, DocumentRepository, RecentlyOpenedRepository } from "./domain/documents/types";
 import { DocumentService } from "./domain/documents/DocumentService";
 import { DocumentAccessService } from "./domain/access/DocumentAccessService";
 import { createDocumentRouter } from "./interfaces/http/documentRoutes";
-import { MongoDocumentRepository, MongoRecentlyOpenedRepository } from "./infrastructure/mongodb/documentRepository";
+import { MongoDocumentBookmarkRepository, MongoDocumentRepository, MongoRecentlyOpenedRepository } from "./infrastructure/mongodb/documentRepository";
 import { LocalStorageProvider } from "./infrastructure/storage/LocalStorageProvider";
 import { GoogleDriveStorageProvider } from "./infrastructure/storage/GoogleDriveStorageProvider";
 import { DefaultStorageService } from "./infrastructure/storage/StorageService";
@@ -43,9 +43,10 @@ import { createSearchRouter } from "./interfaces/http/searchRoutes";
 import { NksAdminAuthProvider } from "./infrastructure/nks/NksAdminAuthProvider";
 import { DocumentPreviewService, LibreOfficePdfConverter, type PdfRenditionConverter } from "./domain/documents/DocumentPreviewService";
 import { OllamaLlmProvider } from "./infrastructure/ollama/LlmProvider";
+import { GeminiLlmProvider } from "./infrastructure/gemini/GeminiLlmProvider";
 import { DocumentSummaryGenerator } from "./domain/processing/DocumentSummaryGenerator";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -71,7 +72,7 @@ export function createApp(dependencies: AppDependencies): Express {
   app.get("/api/v1/health", (_req, res) => { const body: HealthResponse = { status: "ok", timestamp: new Date().toISOString() }; res.json(body); });
   app.use("/api/v1", createAuthRouter(service, dependencies.loginLimit ?? env.LOGIN_RATE_LIMIT_PER_15_MINUTES));
   app.use("/api/v1", createMasterDataRouter(service, new MasterDataService(dependencies.masterData)));
-  if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory, dependencies.recentlyOpened); const converter = dependencies.previewConverter ?? new LibreOfficePdfConverter({ executable: env.LIBREOFFICE_EXECUTABLE, timeoutMs: env.PREVIEW_CONVERSION_TIMEOUT_MS, maxOutputBytes: env.MAX_PREVIEW_BYTES }); const documentPreview = new DocumentPreviewService(documentService, converter); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository, queue, documentPreview)); if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
+  if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory, dependencies.recentlyOpened, dependencies.bookmarks); const converter = dependencies.previewConverter ?? new LibreOfficePdfConverter({ executable: env.LIBREOFFICE_EXECUTABLE, timeoutMs: env.PREVIEW_CONVERSION_TIMEOUT_MS, maxOutputBytes: env.MAX_PREVIEW_BYTES }); const documentPreview = new DocumentPreviewService(documentService, converter); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository, queue, documentPreview)); if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
   if (dependencies.searchRepository && dependencies.embeddingProvider) {
     const searchService = new SearchService(dependencies.searchRepository, dependencies.embeddingProvider, { keywordCandidates: env.SEARCH_KEYWORD_CANDIDATES, vectorCandidates: env.SEARCH_VECTOR_CANDIDATES, rrfK: env.SEARCH_RRF_K, dimensions: env.EMBEDDING_DIMENSIONS, embeddingModel: env.OLLAMA_EMBEDDING_MODEL }, (event) => console.log(JSON.stringify(event)));
     app.use("/api/v1", createSearchRouter(service, searchService, dependencies.searchLimit ?? env.SEARCH_RATE_LIMIT_PER_MINUTE));
@@ -85,6 +86,7 @@ const db = getDatabase();
 const masterData = new MongoMasterDataRepository(db);
 const documents = new MongoDocumentRepository(db);
 const recentlyOpened = new MongoRecentlyOpenedRepository(db);
+const bookmarks = new MongoDocumentBookmarkRepository(db);
 const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
 const searchRepository = new MongoSearchRepository(db, env.MONGODB_VECTOR_INDEX);
@@ -102,8 +104,11 @@ const storageProvider = env.STORAGE_DRIVER === "google_drive"
 const storage = new DefaultStorageService(storageProvider);
 const processingQueue = new InMemoryProcessingQueue();
 const embeddingProvider = new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS);
-const llmProvider = new OllamaLlmProvider(env.OLLAMA_BASE_URL, env.OLLAMA_CHAT_MODEL);
-const summaryGenerator = new DocumentSummaryGenerator(llmProvider, { enabled: env.AI_SUMMARY_ENABLED, model: env.OLLAMA_CHAT_MODEL, timeoutMs: env.AI_SUMMARY_TIMEOUT_MS, maxInputChars: env.AI_SUMMARY_MAX_INPUT_CHARS, maxOutputChars: env.AI_SUMMARY_MAX_OUTPUT_CHARS });
+const summaryModel = env.AI_SUMMARY_PROVIDER === "gemini" ? env.GEMINI_SUMMARY_MODEL : env.OLLAMA_CHAT_MODEL;
+const summaryLlmProvider = env.AI_SUMMARY_PROVIDER === "gemini"
+  ? new GeminiLlmProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_SUMMARY_MODEL)
+  : new OllamaLlmProvider(env.OLLAMA_BASE_URL, env.OLLAMA_CHAT_MODEL);
+const summaryGenerator = new DocumentSummaryGenerator(summaryLlmProvider, { enabled: env.AI_SUMMARY_ENABLED, model: summaryModel, timeoutMs: env.AI_SUMMARY_TIMEOUT_MS, maxInputChars: env.AI_SUMMARY_MAX_INPUT_CHARS, maxOutputChars: env.AI_SUMMARY_MAX_OUTPUT_CHARS });
 const ocrProvider = env.OCR_ENABLED ? new OllamaOcrProvider(env.OLLAMA_BASE_URL, env.OLLAMA_OCR_MODEL, env.OCR_TIMEOUT_MS, 2, env.OCR_MAX_IMAGE_BYTES) : undefined;
 const textExtractor = new DefaultTextExtractor(
   new PdfTextExtractor(ocrProvider, { maxPages: env.OCR_MAX_PAGES, minTextCharacters: env.OCR_MIN_TEXT_CHARACTERS }),
@@ -117,6 +122,7 @@ export const defaultRepositories = {
   masterData,
   documents,
   recentlyOpened,
+  bookmarks,
   storage,
   processingRepository,
   processingQueue,

@@ -16,7 +16,8 @@ Express API (TypeScript)
     |
     |-- MongoDB Atlas + Atlas Vector Search
     |-- Private File Storage
-    `-- Ollama (Embedding + Chat)
+    |-- Ollama (Embedding + OCR + Chat mặc định)
+    `-- Gemini API (AI Summary tùy chọn)
 ```
 
 Không có PostgreSQL, MySQL hoặc vector database riêng trong Demo 1.
@@ -51,13 +52,13 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 - `STORAGE_DRIVER=google_drive` dùng `GoogleDriveStorageProvider`; `documents.storage_key` chứa Google Drive file ID, không chứa local path hoặc public URL.
 - API download luôn kiểm tra quyền trước khi đọc bytes qua `StorageService`; provider và credential không lộ ra API.
 
-### 2.5 Ollama
+### 2.5 Nhà cung cấp AI
 
 - `OllamaEmbeddingProvider` tạo embedding cho chunk và câu hỏi.
 - `OcrProvider` chép lại text từ trang/ảnh khi OCR cơ bản được bật.
-- `OllamaLlmProvider` hiện tạo AI Summary; F07 sẽ dùng cùng boundary `LlmProvider` cho câu trả lời RAG khi được triển khai.
-- Model, base URL, timeout và Top K lấy từ biến môi trường.
-- Controller không được gọi Ollama trực tiếp.
+- AI Summary chọn `OllamaLlmProvider` hoặc `GeminiLlmProvider` qua `AI_SUMMARY_PROVIDER`; F07 vẫn dùng boundary `LlmProvider` khi được triển khai.
+- Model, base URL, credential, timeout và Top K lấy từ biến môi trường; Gemini key chỉ tồn tại ở backend runtime.
+- Controller không được gọi Ollama hoặc Gemini trực tiếp.
 - `AI_ROLE.md` là bản đồ capability xuyên suốt: phân biệt rõ chức năng đã có, chức năng mới ở mức đặc tả và nghiệp vụ không giao cho AI.
 
 ### 2.6 Xử lý nền

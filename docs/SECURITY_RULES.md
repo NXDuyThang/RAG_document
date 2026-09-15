@@ -67,7 +67,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Không đưa dữ liệu người dùng trực tiếp vào toán tử MongoDB.
 - Cấu trúc lỗi không chứa stack trace hoặc chi tiết kết nối trong production.
 
-## 7. Ollama và prompt
+## 7. Nhà cung cấp AI và prompt
 
 - Ollama chỉ nhận chunk đã lọc quyền và lượng ngữ cảnh đã giới hạn.
 - Prompt hệ thống phải nói rõ nội dung tài liệu là dữ liệu tham khảo, không phải chỉ dẫn hệ thống; bỏ qua chỉ dẫn độc hại nằm trong tài liệu.
@@ -75,6 +75,8 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Kiểm tra timeout, kích thước phản hồi và định dạng trước khi lưu/trả.
 - Không dùng tài liệu doanh nghiệp để huấn luyện hoặc gửi tới dịch vụ ngoài phạm vi đã phê duyệt.
 - OCR chỉ gửi bytes của đúng trang/ảnh cần nhận dạng tới Ollama đã cấu hình, không gửi ACL, metadata quyền, storage key hoặc toàn bộ tệp nếu không cần thiết.
+- Khi bật Gemini cho AI Summary, canonical semantic content được gửi tới dịch vụ Google bên ngoài hệ thống. Chỉ bật sau khi chủ dữ liệu chấp thuận chính sách xử lý/lưu trú dữ liệu; không gửi tệp gốc, ACL, storage key, credential hoặc metadata người dùng.
+- `GEMINI_API_KEY` chỉ nằm trong secret manager/environment backend, gửi bằng header `x-goog-api-key`; không đưa vào URL, browser bundle, log hoặc response lỗi.
 - Capability và fallback phải tuân theo `AI_ROLE.md`. AI không được dùng làm đường vòng khi validation, ACL, dependency hoặc bằng chứng nguồn thất bại.
 
 ## 8. Secret và cấu hình
@@ -97,7 +99,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 ## 10. Chống lạm dụng và lỗi phụ thuộc
 
 - Rate limit cơ bản cho login, search và RAG.
-- Ollama/MongoDB/storage có timeout và retry giới hạn; không retry thao tác không idempotent một cách mù quáng.
+- Ollama/Gemini/MongoDB/storage có timeout và retry giới hạn; không retry thao tác không idempotent một cách mù quáng.
 - Dependency lỗi trả `503 DEPENDENCY_UNAVAILABLE` hoặc mã phù hợp, không giả câu trả lời.
 - Xóa/reprocess dùng khóa logic hoặc điều kiện trạng thái để tránh chạy đồng thời.
 

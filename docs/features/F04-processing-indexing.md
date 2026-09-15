@@ -33,6 +33,8 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 13. Nếu `AI_SUMMARY_ENABLED=true`, lấy canonical semantic blocks trong giới hạn cấu hình và gọi `LlmProvider` để tạo tóm tắt nhanh; prompt coi nội dung tài liệu là dữ liệu không đáng tin cậy. Tóm tắt là dữ liệu dẫn xuất riêng, không sửa raw/canonical/chunk. Lỗi tóm tắt được lưu an toàn ở trạng thái `FAILED` nhưng không chặn tài liệu đạt `READY`.
 14. Đặt tài liệu `READY`; khi lỗi pipeline chính, xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
 
+Khi bật AI Summary cho dữ liệu đã tồn tại, lúc API khởi động hệ thống tự đưa các tài liệu `READY` chưa có trạng thái summary hoặc từng ở trạng thái `DISABLED` vào hàng đợi re-index từ `document_contents`. Tài liệu đã có summary hoặc summary `FAILED` không bị tự động gọi lại, tránh ghi đè kết quả và vòng lặp retry mỗi lần khởi động.
+
 ## 4. Làm sạch được phép
 
 - Unicode NFC cho văn bản tiếng Việt.

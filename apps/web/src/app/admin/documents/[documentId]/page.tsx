@@ -10,6 +10,8 @@ import DocumentContentSearch from "../../../../components/DocumentContentSearch"
 import { buildDocumentSearchSources } from "../../../../components/documentSearchQuery";
 import { isSpreadsheetDocumentType } from "../../../../components/documentPresentation";
 import DocumentAiSummary from "../../../../components/DocumentAiSummary";
+import DocumentBookmarkButton from "../../../../components/DocumentBookmarkButton";
+import { useDocumentBookmarks } from "../../../../components/documentBookmarks";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
@@ -38,17 +40,19 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT">("TEXT");
+  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT" | "SUMMARY">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<StructuredDocument | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draftDocument, setDraftDocument] = useState<StructuredDocument | null>(null);
   const [documentHighlight, setDocumentHighlight] = useState("");
   const [linkMode, setLinkMode] = useState<"INTERNAL" | "EXTERNAL">("INTERNAL");
+  const [showRelationForm, setShowRelationForm] = useState(false);
   const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc) && !isEditing);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+  const bookmarks = useDocumentBookmarks(apiBase, token);
 
   const extractedKeywords = useMemo(() => {
     if (!rawText) return [];
@@ -97,7 +101,22 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [documentId]);
+  useEffect(() => {
+    const waitingForSummary = doc?.status === "PENDING" || doc?.status === "PROCESSING" || doc?.ai_summary_status === "PENDING";
+    if (!waitingForSummary) return;
+    const interval = window.setInterval(() => {
+      void fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const body = await response.json();
+          if (body.data) setDoc(body.data as Document);
+        })
+        .catch(() => undefined);
+    }, 3_000);
+    return () => window.clearInterval(interval);
+  }, [doc?.ai_summary_status, doc?.status, documentId, token]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
+  useEffect(() => { if (viewMode !== "TEXT") setShowRelationForm(false); }, [viewMode]);
 
   async function download(id: string, name: string) {
     setBusy(true);
@@ -150,6 +169,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
         throw new Error(body.error?.message || "Tạo liên kết thất bại");
       }
       formEl.reset();
+      setShowRelationForm(false);
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -365,9 +385,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   return (
     <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
+      <div className="document-detail-toolbar"><a href="/admin/documents">← Quay lại trang tài liệu</a>{doc && <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />}</div>
       {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
+      {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
-      <div style={{ display: "grid", gridTemplateColumns: isEditing || viewMode === "TEXT" ? "minmax(0, 1fr)" : "minmax(0, 1fr) 400px", gap: "24px", alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isEditing || viewMode !== "ORIGINAL" ? "minmax(0, 1fr)" : "minmax(0, 1fr) 400px", gap: "24px", alignItems: "start" }}>
         
         {/* Cột trái: Thông tin chung & Nội dung */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -380,8 +402,6 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
               </div>
 
-              <DocumentAiSummary document={doc} />
-
               <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
                 {doc.status === "READY" && (
                   <>
@@ -389,6 +409,9 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                       <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Xem văn bản gốc</button>
                     )}
                     <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản có liên kết</button>
+                    {doc.ai_summary_status !== "DISABLED" && (
+                      <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Xem văn bản tóm tắt do AI tạo</button>
+                    )}
                   </>
                 )}
                 <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
@@ -408,7 +431,9 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 </div>
               )}
 
-              {doc.status === "READY" ? (
+              {viewMode === "SUMMARY" ? (
+                 <DocumentAiSummary document={doc} />
+              ) : doc.status === "READY" ? (
                  viewMode === "ORIGINAL" ? (
                      <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
                  ) : (
@@ -427,8 +452,17 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
         {/* Cột phải: Thêm & Xem liên kết */}
         <div style={{ display: isEditing ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
-          {viewMode === "TEXT" && <form className="card" onSubmit={createRelation} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thêm liên kết</h2>
+          {viewMode === "TEXT" && !showRelationForm && (
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button type="button" className="btn-action" aria-expanded="false" aria-controls="add-document-relation-form" onClick={() => { setError(""); setShowRelationForm(true); }}>Thêm liên kết</button>
+            </div>
+          )}
+
+          {viewMode === "TEXT" && showRelationForm && <form id="add-document-relation-form" className="card" onSubmit={createRelation} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", borderBottom: "1px solid #334155", paddingBottom: "16px", marginBottom: "16px" }}>
+              <h2 style={{ fontSize: "1.2rem", margin: 0 }}>Thêm liên kết</h2>
+              <button type="button" className="btn-secondary" style={{ width: "auto", margin: 0 }} onClick={() => { setError(""); setShowRelationForm(false); }}>Đóng</button>
+            </div>
             
             <div style={{ display: "flex", gap: "12px" }}>
               <label><input type="radio" checked={linkMode === "INTERNAL"} onChange={() => setLinkMode("INTERNAL")} /> Tài liệu hệ thống</label>

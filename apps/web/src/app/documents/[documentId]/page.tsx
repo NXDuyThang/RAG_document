@@ -9,6 +9,8 @@ import DocumentContentSearch from "../../../components/DocumentContentSearch";
 import { buildDocumentSearchSources } from "../../../components/documentSearchQuery";
 import { isSpreadsheetDocumentType } from "../../../components/documentPresentation";
 import DocumentAiSummary from "../../../components/DocumentAiSummary";
+import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
+import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -35,7 +37,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT">("TEXT");
+  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT" | "SUMMARY">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
   const [documentHighlight, setDocumentHighlight] = useState("");
@@ -43,6 +45,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+  const bookmarks = useDocumentBookmarks(apiBase, token);
 
 
 
@@ -88,6 +91,20 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [documentId]);
+  useEffect(() => {
+    const waitingForSummary = doc?.status === "PENDING" || doc?.status === "PROCESSING" || doc?.ai_summary_status === "PENDING";
+    if (!waitingForSummary) return;
+    const interval = window.setInterval(() => {
+      void fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const body = await response.json();
+          if (body.data) setDoc(body.data as Document);
+        })
+        .catch(() => undefined);
+    }, 3_000);
+    return () => window.clearInterval(interval);
+  }, [doc?.ai_summary_status, doc?.status, documentId, token]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
 
   async function download(id: string, name: string) {
@@ -246,7 +263,9 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
   return (
     <UserLayout title={doc ? doc.title : "Đang tải..."} activePath="/documents" hideTitle={true}>
+      <div className="document-detail-toolbar"><a href="/documents">← Quay lại trang tài liệu</a>{doc && <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />}</div>
       {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
+      {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
       <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
         
@@ -260,8 +279,6 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
               <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
             </div>
 
-            <DocumentAiSummary document={doc} />
-
             <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
               {doc.status === "READY" && (
                 <>
@@ -269,12 +286,17 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                     <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Xem văn bản gốc</button>
                   )}
                   <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản có liên kết</button>
+                  {doc.ai_summary_status !== "DISABLED" && (
+                    <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("SUMMARY")}>Xem văn bản tóm tắt do AI tạo</button>
+                  )}
                 </>
               )}
               <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
             </div>
 
-            {doc.status === "READY" ? (
+            {viewMode === "SUMMARY" ? (
+                <DocumentAiSummary document={doc} />
+            ) : doc.status === "READY" ? (
                 viewMode === "ORIGINAL" ? (
                    <div className="linked-document-presentation">
                      <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />

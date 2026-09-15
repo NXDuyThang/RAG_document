@@ -737,6 +737,55 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /documents/bookmarks:
+    get:
+      tags: [Documents]
+      operationId: listDocumentBookmarks
+      summary: Danh sách tài liệu người dùng hiện tại đã đánh dấu
+      description: Bookmark được lưu theo tài khoản và lọc lại bằng quyền hiện tại trước khi trả metadata.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 8 }
+      responses:
+        '200':
+          description: Danh sách bookmark đã lọc quyền
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/BookmarkedDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /documents/{documentId}/bookmark:
+    put:
+      tags: [Documents]
+      operationId: addDocumentBookmark
+      summary: Đánh dấu tài liệu cho người dùng hiện tại
+      description: Upsert theo cặp user/document; backend kiểm tra quyền đọc trước khi ghi.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '204': { description: Đã đánh dấu hoặc bookmark đã tồn tại }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Documents]
+      operationId: removeDocumentBookmark
+      summary: Bỏ đánh dấu tài liệu cho người dùng hiện tại
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '204': { description: Đã bỏ đánh dấu hoặc bookmark không tồn tại }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
   /documents/{documentId}:
     get:
       tags: [Documents]
@@ -1975,6 +2024,14 @@ components:
           required: [recently_opened_at]
           properties:
             recently_opened_at: { type: string, format: date-time }
+
+    BookmarkedDocument:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          required: [bookmarked_at]
+          properties:
+            bookmarked_at: { type: string, format: date-time }
 
     DocumentRelation:
       type: object

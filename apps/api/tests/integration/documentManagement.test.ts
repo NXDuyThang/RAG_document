@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import fs from "fs/promises";
 import JSZip from "jszip";
 import { createApp } from "../../src/app";
-import type { DocumentListFilter, DocumentRecord, DocumentRepository, RecentlyOpenedRepository } from "../../src/domain/documents/types";
+import type { DocumentBookmarkRepository, DocumentListFilter, DocumentRecord, DocumentRepository, RecentlyOpenedRepository } from "../../src/domain/documents/types";
 import type { UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
@@ -61,6 +61,19 @@ class RecentDocuments implements RecentlyOpenedRepository {
     return records.sort((left, right) => right.opened_at.getTime() - left.opened_at.getTime()).slice(0, limit);
   }
 }
+class Bookmarks implements DocumentBookmarkRepository {
+  private readonly values = new Map<string, Date>(); private clock = Date.now();
+  constructor(private readonly documents: Documents) {}
+  async ensureIndexes() {}
+  async add(userId: string, documentId: string) { const key = `${userId}:${documentId}`; if (!this.values.has(key)) this.values.set(key, new Date(++this.clock)); }
+  async remove(userId: string, documentId: string) { this.values.delete(`${userId}:${documentId}`); }
+  async list(userId: string, limit: number, access: Record<string, unknown>) {
+    let records = [...this.values.entries()].filter(([key]) => key.startsWith(`${userId}:`)).map(([key, bookmarked_at]) => ({ document: this.documents.records.find((item) => item.id === key.slice(userId.length + 1)), bookmarked_at })).filter((row): row is { document: DocumentRecord; bookmarked_at: Date } => Boolean(row.document) && !row.document!.deleted_at);
+    if (access.status === "READY") records = records.filter((row) => row.document.status === "READY");
+    if (Array.isArray(access.$or)) records = records.filter((row) => (access.$or as Array<Record<string, unknown>>).some((clause) => clause.access_level === row.document.access_level && (clause.department_id === undefined || String(clause.department_id) === row.document.department_id) && (clause.allowed_department_ids === undefined || row.document.allowed_department_ids.includes(String(clause.allowed_department_ids))) && (clause.allowed_user_ids === undefined || row.document.allowed_user_ids.includes(String(clause.allowed_user_ids)))));
+    return records.sort((left, right) => right.bookmarked_at.getTime() - left.bookmarked_at.getTime()).slice(0, limit);
+  }
+}
 
 const secret = "document-integration-secret-long-enough";
 const departmentId = "64b000000000000000000001";
@@ -90,6 +103,29 @@ describe("F03 document lifecycle API", () => {
     expect((await request(app).get("/api/v1/documents/recent")).status).toBe(401);
     first.access_level = "RESTRICTED"; first.allowed_user_ids = [];
     expect((await request(app).get("/api/v1/documents/recent").set(auth)).body.data.map((item: { id: string }) => item.id)).toEqual([second.id]);
+  });
+  it("adds, lists and removes bookmarks idempotently without expanding access", async () => {
+    const now = new Date();
+    const users: UserRecord[] = [{ id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }];
+    const documents = new Documents(); const bookmarks = new Bookmarks(documents); const storage = new Storage();
+    const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]);
+    const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, bookmarks, storage, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
+    const login = await request(app).post("/api/v1/auth/login").send({ username: "user", password: "UserPass123!" }); const auth = { Authorization: `Bearer ${login.body.data.access_token}` };
+    const base = { original_file_name: "bookmark.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, category_id: categoryId, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: users[0]!.id, created_at: now, updated_at: now };
+    const visible = await documents.create({ ...base, title: "Được đánh dấu", checksum_sha256: "bookmark-visible", department_id: departmentId, access_level: "PUBLIC" });
+    const hidden = await documents.create({ ...base, title: "Ngoài quyền", checksum_sha256: "bookmark-hidden", department_id: otherDepartmentId, access_level: "DEPARTMENT" });
+    expect((await request(app).put(`/api/v1/documents/${visible.id}/bookmark`).set(auth)).status).toBe(204);
+    expect((await request(app).put(`/api/v1/documents/${visible.id}/bookmark`).set(auth)).status).toBe(204);
+    const listed = await request(app).get("/api/v1/documents/bookmarks?limit=20").set(auth);
+    expect(listed.status).toBe(200); expect(listed.body.data).toHaveLength(1); expect(listed.body.data[0]).toEqual(expect.objectContaining({ id: visible.id, bookmarked_at: expect.any(String) }));
+    expect((await request(app).put(`/api/v1/documents/${hidden.id}/bookmark`).set(auth)).status).toBe(404);
+    expect((await request(app).put("/api/v1/documents/not-an-id/bookmark").set(auth)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/bookmarks?limit=0").set(auth)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/bookmarks")).status).toBe(401);
+    visible.access_level = "RESTRICTED"; visible.allowed_user_ids = [];
+    expect((await request(app).get("/api/v1/documents/bookmarks").set(auth)).body.data).toEqual([]);
+    expect((await request(app).delete(`/api/v1/documents/${visible.id}/bookmark`).set(auth)).status).toBe(204);
+    expect((await request(app).delete(`/api/v1/documents/${visible.id}/bookmark`).set(auth)).status).toBe(204);
   });
   it("returns AI summary only through an authorized document DTO", async () => {
     const { app, documents, userToken } = await fixture(); const now = new Date("2026-09-10T10:00:00.000Z");

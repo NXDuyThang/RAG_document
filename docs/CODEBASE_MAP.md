@@ -78,6 +78,7 @@ apps/
         ollama/EmbeddingProvider.ts
         ollama/OcrProvider.ts       # OCR ảnh qua Ollama vision, timeout/retry hữu hạn
         ollama/LlmProvider.ts      # Ollama chat adapter timeout/retry cho AI Summary/RAG
+        gemini/GeminiLlmProvider.ts # Gemini REST adapter tùy chọn cho AI Summary
         queue/ProcessingQueue.ts
         queue/InMemoryProcessingQueue.ts # Queue dedupe và worker handler trong process
       scripts/
@@ -101,6 +102,7 @@ apps/
       unit/localStorageProvider.test.ts # Storage provider contract và traversal
       unit/googleDriveStorageProvider.test.ts # Drive file ID, upload/read/delete và StorageService delegation
       unit/documentPresentation.test.ts # Quy tắc ép trái PDF/DOC/DOCX, giữ alignment XLS/XLSX
+      unit/documentMasterDataPresentation.test.ts # Nhãn danh mục/phòng ban và fallback khi thiếu dữ liệu tham chiếu
       unit/processingPrimitives.test.ts # PDF/DOCX, chuẩn hóa, chunk/provenance
       unit/structureNormalizer.test.ts # Wrapped paragraph/list, boundary, heading, page và provenance xuyên tầng
       unit/pdfLayout.test.ts       # Hai cột/cùng baseline, region boundary, reading order và alignment
@@ -108,6 +110,7 @@ apps/
       unit/processingService.test.ts # Pipeline, validation, idempotency và recovery
       unit/documentSummaryGenerator.test.ts # Summary bounded, disabled/failure và prompt injection
       unit/ollamaLlmProvider.test.ts # Chat request, timeout/retry và response sai
+      unit/geminiLlmProvider.test.ts # Header API key, request/response, timeout và retry Gemini
       unit/processingSummaryIntegration.test.ts # Canonical content -> summary -> READY commit
       unit/ollamaEmbeddingProvider.test.ts # Timeout/retry/batch Ollama
       unit/processingQueue.test.ts # Dedupe và queue depth
@@ -139,13 +142,17 @@ apps/
     src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
     src/components/DocumentViewToggle.tsx # Chuyển Grid/List dùng chung cho kho User/Admin
     src/components/documentView.ts # Lưu lựa chọn view và format metadata list
-    src/components/RecentlyOpenedDocuments.tsx # Dải tài liệu mở gần đây của tài khoản hiện tại
+    src/components/RecentlyOpenedDocuments.tsx # Danh sách dưới trang kiểu Word, gồm tài liệu gần đây và bookmark theo tài khoản
+    src/components/DocumentBookmarkButton.tsx # Nút bookmark dùng chung trên card, list, chi tiết và tài liệu cá nhân
+    src/components/documentBookmarks.ts # Tải, cập nhật và đồng bộ trạng thái bookmark giữa các khu vực UI
+    src/components/documentEvents.ts # Sự kiện client báo thay đổi tài liệu để làm mới recent/bookmark
     src/components/DocumentAiSummary.tsx # Summary READY/PENDING/FAILED trong trang chi tiết
     src/components/ProfileImageEditor.tsx # Crop/pan/zoom/rotate/flip avatar trước khi gửi NKS
     src/components/ProfileImageUpload.tsx # Chọn và xem trước ảnh CCCD gốc, không crop
     src/components/passwordGenerator.ts # Sinh mật khẩu Web Crypto và chuẩn hóa khoảng trắng
     src/components/profileImageGeometry.ts # Hình học editor ảnh dùng chung và kiểm thử độc lập
     src/components/documentListFilters.ts # Kiểu, giá trị rỗng và serializer query list tài liệu
+    src/components/documentMasterDataPresentation.ts # Ánh xạ category_id/department_id sang tên danh mục/phòng ban trên danh sách
     src/components/DocumentContentSearch.tsx # Tìm keyword tương đối/tuyệt đối và điều hướng match trong tài liệu đang mở
     src/components/documentSearchQuery.ts # Chuẩn hóa query tương đối/tuyệt đối, tách khỏi UI để unit test
     src/components/AccountIdentity.tsx # Tên/avatar tài khoản lấy từ profile đăng nhập; mở trang hồ sơ

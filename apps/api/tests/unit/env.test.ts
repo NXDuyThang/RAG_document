@@ -28,9 +28,13 @@ function validEnvironment(): NodeJS.ProcessEnv {
     EMBEDDING_DIMENSIONS: "768",
     OLLAMA_TIMEOUT_MS: "30000",
     AI_SUMMARY_ENABLED: "true",
+    AI_SUMMARY_PROVIDER: "ollama",
     AI_SUMMARY_TIMEOUT_MS: "60000",
     AI_SUMMARY_MAX_INPUT_CHARS: "24000",
     AI_SUMMARY_MAX_OUTPUT_CHARS: "2000",
+    GEMINI_API_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/",
+    GEMINI_API_KEY: "",
+    GEMINI_SUMMARY_MODEL: "gemini-2.5-flash",
     OCR_ENABLED: "true",
     OLLAMA_OCR_MODEL: "test-vision-model",
     OCR_MAX_PAGES: "20",
@@ -90,6 +94,14 @@ describe("environment configuration", () => {
     expect(() => validateEnv(source)).toThrow(
       `Invalid environment variables: ${variable}`,
     );
+  });
+
+  it("requires a Gemini API key only when Gemini summary is enabled", () => {
+    const source = validEnvironment();
+    source.AI_SUMMARY_PROVIDER = "gemini";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: GEMINI_API_KEY");
+    source.GEMINI_API_KEY = "test-key";
+    expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("gemini");
   });
 
   it("rejects an invalid MongoDB DNS server", () => {

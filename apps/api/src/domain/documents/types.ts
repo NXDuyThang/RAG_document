@@ -37,6 +37,12 @@ export interface RecentlyOpenedRepository {
   recordOpen(userId: string, documentId: string, openedAt: Date): Promise<void>;
   listRecent(userId: string, limit: number, accessFilter: Record<string, unknown>): Promise<Array<{ document: DocumentRecord; opened_at: Date }>>;
 }
+export interface DocumentBookmarkRepository {
+  ensureIndexes(): Promise<void>;
+  add(userId: string, documentId: string, bookmarkedAt: Date): Promise<void>;
+  remove(userId: string, documentId: string): Promise<void>;
+  list(userId: string, limit: number, accessFilter: Record<string, unknown>): Promise<Array<{ document: DocumentRecord; bookmarked_at: Date }>>;
+}
 export function toDocumentDto(d: DocumentRecord, includeAdminFields = false) {
   const summaryIsCurrent = d.status === "READY";
   const summaryIsReady = summaryIsCurrent && d.ai_summary_status === "READY";

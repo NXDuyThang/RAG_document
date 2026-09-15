@@ -105,6 +105,10 @@ export class ProcessingService {
     }
   }
   async recoverOnStartup(): Promise<void> { await this.repository.markStale(new Date()); }
+  async prepareMissingSummaries(): Promise<string[]> {
+    if (!this.summaryGenerator?.isEnabled() || !this.repository.requestMissingSummaryReindexes) return [];
+    return this.repository.requestMissingSummaryReindexes();
+  }
   async pendingDocumentIds() { return this.repository.listPendingIds(); }
   metricsSnapshot(queueDepth: number) { return this.metrics.snapshot(queueDepth); }
   private contentHash(document: import("./types").StructuredDocument) { return crypto.createHash("sha256").update(JSON.stringify(document), "utf8").digest("hex"); }

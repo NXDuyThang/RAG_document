@@ -26,7 +26,7 @@ Trạng thái dưới đây phản ánh source tại ngày 2026-09-10. `Đã có
 | Worker lập chỉ mục | Embedding qua Ollama | Biểu diễn ý nghĩa của chunk để câu hỏi khác cách diễn đạt vẫn tìm được nội dung liên quan | Vector chỉ là index dẫn xuất; chunk và vị trí nguồn vẫn là bằng chứng | Đã có; chưa nghiệm thu Atlas Vector Search trên dataset thật |
 | User tìm tài liệu | Semantic search | Xếp hạng các đoạn được phép theo độ gần nghĩa | Trả excerpt và provenance; người dùng mở lại tài liệu | Đã có ở API |
 | User tìm tài liệu | Hybrid retrieval | Kết hợp keyword và semantic để cân bằng khớp chính xác với gần nghĩa | RRF hợp nhất hạng bằng thuật toán xác định, không dùng LLM làm giám khảo | Đã có ở API |
-| User mở tài liệu | AI Summary | Cho bản đọc nhanh trước khi đi sâu vào nội dung | Summary có trạng thái/model/content revision riêng và luôn đứng cạnh tài liệu nguồn | Đã có |
+| User mở tài liệu | AI Summary qua Ollama hoặc Gemini | Cho bản đọc nhanh trước khi đi sâu vào nội dung | Summary có trạng thái/model/content revision riêng và luôn đứng cạnh tài liệu nguồn | Đã có; provider chọn bằng environment |
 | User đặt câu hỏi | RAG có trích dẫn | Tổng hợp câu trả lời từ các chunk được phép, hoặc từ chối khi thiếu bằng chứng | `COMPLETED` phải có citation hợp lệ; nếu thiếu nguồn trả `NO_CONTEXT` | Chưa triển khai; đặc tả F07 đã sẵn sàng |
 | User xem lịch sử/phản hồi | Feedback chất lượng | Thu nhận đánh giá để con người đo chất lượng và hiệu chỉnh retrieval/prompt | Không tự fine-tune, không tự biến feedback thành ground truth | Chưa triển khai; đặc tả F08 đã sẵn sàng |
 
@@ -92,4 +92,3 @@ Khả năng AI mới chỉ được thêm khi trả lời được bốn câu h�
 - RAG có nguồn: `F07` — đặc tả sẵn sàng, chưa có service/route/UI trong source.
 - History/Feedback: `F08` — đặc tả sẵn sàng, chưa có service/route/UI trong source.
 - Quyền dùng chung: `F02`, `DocumentAccessService`; đây là điều kiện trước AI, không phải quyết định của AI.
-

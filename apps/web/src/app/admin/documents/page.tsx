@@ -4,11 +4,15 @@ import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
 import DocumentViewToggle from "../../../components/DocumentViewToggle";
 import RecentlyOpenedDocuments from "../../../components/RecentlyOpenedDocuments";
 import { buildDocumentListQuery, DocumentListFilterValues, emptyDocumentListFilters } from "../../../components/documentListFilters";
+import { documentMasterDataPresentation } from "../../../components/documentMasterDataPresentation";
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../../components/documentView";
 import { documentFileTypePresentation } from "../../../components/documentPresentation";
+import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
+import { useDocumentBookmarks } from "../../../components/documentBookmarks";
+import { notifyDocumentsChanged } from "../../../components/documentEvents";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { id: string; title: string; status: string; document_code: string | null; original_file_name: string; file_type: string; file_size: number; updated_at: string }
+interface Document { id: string; title: string; status: string; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 
 function MultiSelect({ name, options, disabled }: { name: string, options: {id: string, label: string}[], disabled: boolean }) {
@@ -91,6 +95,7 @@ export default function AdminDocumentsPage() {
   const [meta, setMeta] = useState<Meta>({ page: 1, limit: 20, total: 0, total_pages: 0 });
   const [listBusy, setListBusy] = useState(false);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+  const bookmarks = useDocumentBookmarks(apiBase, token);
 
   const [accessLevel, setAccessLevel] = useState("PUBLIC");
 
@@ -200,6 +205,7 @@ export default function AdminDocumentsPage() {
       formTarget.reset();
       setAccessLevel("PUBLIC");
       setIsUploadOpen(false); // Close modal on success
+      notifyDocumentsChanged();
     } catch (e: any) { 
       console.warn("Upload error:", e); 
       setError(e.message || "Tải lên thất bại"); 
@@ -213,6 +219,7 @@ export default function AdminDocumentsPage() {
     try { 
       await request(`/documents/${id}/process/retry`, { method: "POST" }); 
       await loadDocuments();
+      notifyDocumentsChanged();
     } catch { 
       setError("Không thể yêu cầu xử lý lại tài liệu."); 
     } 
@@ -223,6 +230,7 @@ export default function AdminDocumentsPage() {
     try { 
       await request(`/documents/${id}`, { method: "DELETE" }); 
       await loadDocuments();
+      notifyDocumentsChanged();
     } catch { 
       setError("Không thể xóa tài liệu."); 
     } 
@@ -245,9 +253,9 @@ export default function AdminDocumentsPage() {
       }
     >
       <div className="document-list-page">
-        <RecentlyOpenedDocuments admin />
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && !isUploadOpen && <p className="error">{error}</p>}
+        {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {!listBusy && documents.length === 0 && !error && <p className="document-empty">Không có tài liệu phù hợp với bộ lọc.</p>}
         <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
         {viewMode === "grid" && <div className="grid-view">
@@ -257,6 +265,7 @@ export default function AdminDocumentsPage() {
           return (
             <div className="card" key={item.id}>
               <div className="card-actions">
+                <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 {item.status === "FAILED" && (
                   <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
@@ -278,14 +287,17 @@ export default function AdminDocumentsPage() {
         </div>}
         {viewMode === "list" && documents.length > 0 && <div className="document-list-view">
           <table>
-            <thead><tr><th>Tên tài liệu</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Trạng thái</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
+            <thead><tr><th>Tên tài liệu</th><th>Danh mục</th><th>Phòng ban</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Trạng thái</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
             <tbody>{documents.map((item) => <tr key={item.id}>
               <td><a href={`/admin/documents/${item.id}`}>{item.title}</a><small>{item.document_code || "Không có mã"}</small></td>
+              <td>{documentMasterDataPresentation(item.category_id, categories)}</td>
+              <td>{documentMasterDataPresentation(item.department_id, departments)}</td>
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
               <td>{formatDocumentFileSize(item.file_size)}</td>
               <td>{formatDocumentDate(item.updated_at)}</td>
               <td><span className={`badge ${item.status === "READY" ? "active" : item.status === "FAILED" ? "locked" : "inactive"}`}>{item.status}</span></td>
               <td><div className="document-list-actions">
+                <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 {item.status === "FAILED" && <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại" aria-label={`Xử lý lại ${item.title}`}>↻</button>}
                 <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa" aria-label={`Xóa ${item.title}`}>×</button>
               </div></td>
@@ -293,6 +305,7 @@ export default function AdminDocumentsPage() {
           </table>
         </div>}
         <div className="document-pagination"><button className="secondary" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {meta.page} / {Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><button className="secondary" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
+        <RecentlyOpenedDocuments admin />
       </div>
 
       {isUploadOpen && (

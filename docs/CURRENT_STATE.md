@@ -1,10 +1,27 @@
 # Current State
 
-- Cập nhật: 2026-09-12.
+- Cập nhật: 2026-09-14.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
 - Feature hiện tại: Backlog P0–P2 đã hoàn tất ở mức source/test; còn các acceptance vận hành nêu trong phần Blocker.
+
+## Cập nhật UX danh sách tài liệu — 2026-09-14
+
+- Trang chi tiết User/Admin có nút quay lại đúng kho tài liệu tương ứng. Nút bookmark được hiển thị trên từng card, từng hàng danh sách và trang chi tiết, đồng thời đồng bộ trạng thái với khu vực `Tài liệu của bạn`; API hiện có tiếp tục kiểm tra JWT và ACL trước khi thêm/xóa bookmark.
+- Khu vực `Tài liệu của bạn` tự tải lại sau upload/retry/xóa tài liệu trong trang Admin, khi người dùng quay lại tab/cửa sổ và theo chu kỳ 30 giây lúc trang đang hiển thị. Vì API recent/bookmark luôn áp lại ACL và trạng thái tài liệu, tài liệu đã xóa hoặc mất quyền được loại khỏi khu vực này mà không cần tải lại toàn trang.
+- Bảng ở chế độ Danh sách của cả User/Admin hiển thị tên danh mục và tên phòng ban, không kèm mã; dữ liệu được ánh xạ từ `category_id`, `department_id` và danh mục/phòng ban mà API đã cho phép client tải. Card ở chế độ Lưới giữ bố cục gọn và không hiển thị hai trường này.
+- Khi dữ liệu tham chiếu không có danh mục hoặc phòng ban tương ứng, UI chỉ hiện `Không xác định`, không suy đoán hoặc tự phân loại tài liệu bằng AI.
+- Khu vực tài liệu cá nhân được chuyển xuống dưới danh sách/phân trang theo bố cục dạng danh sách như Word, có hai tab `Gần đây` và `Đã đánh dấu`. Bookmark lưu theo tài khoản qua API, thao tác thêm/xóa idempotent và danh sách luôn được lọc lại theo ACL hiện tại.
+- Trên trang chi tiết Admin, biểu mẫu tạo liên kết mặc định được ẩn và chỉ mở khi Admin nhấn `Thêm liên kết`; biểu mẫu có thể đóng mà không gửi và tự đóng sau khi tạo liên kết thành công.
+
+## Cập nhật AI Summary — 2026-09-14
+
+- Trang chi tiết User/Admin có chế độ `Xem văn bản tóm tắt do AI tạo` ngang hàng với `Xem văn bản có liên kết`; chế độ này hiển thị toàn bộ kết quả trong khung `Tóm tắt bởi AI` sau khi summary đạt `READY`, và trạng thái thiếu dữ liệu không còn bị mô tả như một job đang chạy.
+- Trong lúc document hoặc summary còn `PENDING/PROCESSING`, trang chi tiết tự đọc lại trạng thái theo chu kỳ và dừng khi có kết quả cuối, nên văn bản tóm tắt xuất hiện mà không cần người dùng tải lại trang.
+- Upload mới tiếp tục tự tạo summary trong pipeline. Khi API khởi động với AI Summary được bật, tài liệu cũ `READY` chưa có summary hoặc từng `DISABLED` được đưa vào re-index từ canonical `document_contents` và enqueue bằng state machine hiện có; summary `READY`/`FAILED` không bị tự động ghi đè hoặc retry lặp.
+- Tài liệu cũ không có canonical content giữ trạng thái tài liệu `READY` nhưng summary chuyển `FAILED/SUMMARY_NO_CANONICAL_CONTENT`; cần Admin re-extract từ tệp gốc thay vì hiển thị chờ vô hạn.
+- Validation toàn repository: lint, typecheck, 280 unit tests, 90 integration tests và production build PASS.
 
 ## Backlog P0–P2 đã bàn giao
 
@@ -68,6 +85,7 @@
 ### F04 — AI Summary sau upload — 2026-09-10
 
 - Worker tạo tóm tắt tiếng Việt từ canonical semantic blocks sau extraction/chunking, dùng `LlmProvider` và model/timeout/giới hạn input-output từ environment. Prompt coi nội dung tài liệu là dữ liệu không đáng tin cậy và không đưa metadata quyền, tệp gốc hoặc secret vào model.
+- `AI_SUMMARY_PROVIDER` cho phép chọn Ollama (mặc định) hoặc Gemini REST. Gemini key chỉ đọc từ environment, gửi bằng header và không nằm trong URL/log; model mặc định cấu hình là `gemini-2.5-flash` nhưng có thể đổi bằng `GEMINI_SUMMARY_MODEL`.
 - Summary lưu như dữ liệu dẫn xuất cùng model/content revision/status; không sửa raw extraction, canonical content hoặc chunk và không trở thành nguồn Search/RAG. Lỗi chat model được làm sạch, đặt summary `FAILED` nhưng không chặn document `READY`; reindex/reextract thử lại.
 - Trang chi tiết User/Admin hiển thị trạng thái hoặc bản tóm tắt sau khi API đã kiểm tra ACL; API không trả nội dung summary cũ khi tài liệu đang xử lý lại. Validation toàn repository: lint, typecheck, 223 unit tests, 87 integration tests và production build PASS.
 

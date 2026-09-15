@@ -24,6 +24,32 @@ export class MongoProcessingRepository implements ProcessingRepository {
   async fail(claim: ProcessingClaim, error: { code: string; message: string }) { const documentId = new ObjectId(claim.document.id); const now = new Date(); const result = await this.documents.updateOne(this.guard(claim), { $set: { status: "FAILED", processing_error: error, processing_completed_at: now, chunk_count: 0, ai_summary_status: "FAILED", ai_summary_error: { code: "SUMMARY_SOURCE_FAILED", message: "Không thể tạo tóm tắt khi xử lý tài liệu thất bại" }, ai_summary_updated_at: now, updated_at: now }, $unset: { processing_lease_id: "", processing_lease_expires_at: "" } }); if (result.modifiedCount === 1) await this.chunks.deleteMany({ document_id: documentId, processing_attempt: claim.attempt }); return result.modifiedCount === 1; }
   async markStale(now: Date) { const result = await this.documents.updateMany({ status: "PROCESSING", deleted_at: { $exists: false }, processing_lease_expires_at: { $lt: now } }, { $set: { status: "FAILED", processing_error: { code: "PROCESSING_STALE", message: "Processing lease expired" }, processing_completed_at: now, updated_at: now }, $unset: { processing_lease_id: "", processing_lease_expires_at: "" } }); return result.modifiedCount; }
   async listPendingIds() { return (await this.documents.find({ status: "PENDING", deleted_at: { $exists: false } }, { projection: { _id: 1 } }).toArray()).map((document) => document._id.toHexString()); }
+  async requestMissingSummaryReindexes() {
+    const candidates = await this.documents.find({
+      status: "READY",
+      deleted_at: { $exists: false },
+      $or: [{ ai_summary_status: { $exists: false } }, { ai_summary_status: "DISABLED" }],
+    }, { projection: { _id: 1 } }).toArray();
+    const requested: string[] = [];
+    for (const candidate of candidates) {
+      const now = new Date();
+      if (await this.contents.countDocuments({ document_id: candidate._id }, { limit: 1 }) === 0) {
+        await this.documents.updateOne({ _id: candidate._id, status: "READY", deleted_at: { $exists: false } }, { $set: { ai_summary_status: "FAILED", ai_summary_error: { code: "SUMMARY_NO_CANONICAL_CONTENT", message: "Không có nội dung đã trích xuất để tạo tóm tắt" }, ai_summary_updated_at: now, updated_at: now } });
+        continue;
+      }
+      const result = await this.documents.updateOne({
+        _id: candidate._id,
+        status: "READY",
+        deleted_at: { $exists: false },
+        $or: [{ ai_summary_status: { $exists: false } }, { ai_summary_status: "DISABLED" }],
+      }, {
+        $set: { status: "PENDING", processing_source: "CONTENT", chunk_count: 0, ai_summary_status: "PENDING", updated_at: now },
+        $unset: { processing_error: "", processing_fingerprint: "", processing_completed_at: "", ai_summary: "", ai_summary_model: "", ai_summary_content_revision: "", ai_summary_updated_at: "", ai_summary_error: "" },
+      });
+      if (result.modifiedCount === 1) requested.push(candidate._id.toHexString());
+    }
+    return requested;
+  }
   async getRawText(documentId: string) { const _id = objectId(documentId); if (!_id) return null; const ext = await this.extractions.findOne({ document_id: _id }, { sort: { processing_attempt: -1 }, projection: { raw_text: 1 } }); return ext ? ext.raw_text : null; }
   async getStructuredDocument(documentId: string) { const _id = objectId(documentId); if (!_id) return null; const doc = await this.contents.findOne({ document_id: _id }, { projection: { structured_document: 1 } }); return doc ? doc.structured_document : null; }
   async requestContentReindex(documentId: string) { const _id = objectId(documentId); if (!_id || await this.contents.countDocuments({ document_id: _id }, { limit: 1 }) === 0) return "NOT_FOUND" as const; const now = new Date(); const result = await this.documents.updateOne({ _id, status: "READY", deleted_at: { $exists: false } }, { $set: { status: "PENDING", processing_source: "CONTENT", chunk_count: 0, updated_at: now }, $unset: { processing_error: "", processing_fingerprint: "", processing_completed_at: "" } }); return result.modifiedCount === 1 ? "REQUESTED" as const : "CONFLICT" as const; }

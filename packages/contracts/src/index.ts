@@ -241,6 +241,10 @@ export interface RecentlyOpenedDocumentDto extends DocumentDto {
   recently_opened_at: string;
 }
 
+export interface BookmarkedDocumentDto extends DocumentDto {
+  bookmarked_at: string;
+}
+
 export type RelationType = "REFERENCES" | "ATTACHMENT" | "REPLACES" | "RELATED";
 
 export interface DocumentRelationDto {

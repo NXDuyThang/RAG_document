@@ -7,12 +7,15 @@ import DocumentViewToggle from "../../components/DocumentViewToggle";
 import RecentlyOpenedDocuments from "../../components/RecentlyOpenedDocuments";
 import UserLayout from "../../components/UserLayout";
 import { buildDocumentListQuery, buildDocumentSearchQuery, DocumentListFilterValues, emptyDocumentListFilters } from "../../components/documentListFilters";
+import { documentMasterDataPresentation } from "../../components/documentMasterDataPresentation";
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../components/documentView";
 import { documentFileTypePresentation } from "../../components/documentPresentation";
+import DocumentBookmarkButton from "../../components/DocumentBookmarkButton";
+import { useDocumentBookmarks } from "../../components/documentBookmarks";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { id: string; title: string; document_code: string | null; original_file_name: string; file_size: number; file_type: string; status: string; access_level: string; updated_at: string }
+interface Document { id: string; title: string; document_code: string | null; original_file_name: string; file_size: number; file_type: string; category_id: string; department_id: string; status: string; access_level: string; updated_at: string }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 interface SearchMeta extends Meta { total_matches: number; total_documents: number; total_occurrences: number }
 
@@ -30,6 +33,7 @@ export default function DocumentsPage() {
   const [viewMode, setViewMode] = useState<DocumentViewMode>("grid");
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
   const isSearching = filters.query.trim().length > 0;
+  const bookmarks = useDocumentBookmarks(apiBase, token);
 
   const loadDocuments = useCallback(async () => {
     setBusy(true); setError("");
@@ -75,16 +79,16 @@ export default function DocumentsPage() {
   return (
     <UserLayout title={isSearching ? "Kết quả tìm kiếm" : "Tài liệu được phép truy cập"} count={isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
       <div className="document-list-page">
-        <RecentlyOpenedDocuments />
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && <p className="error">{error}</p>}
+        {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {!busy && !error && (isSearching ? searchResults.length === 0 : documents.length === 0) && <p className="document-empty">Không có tài liệu phù hợp trong quyền truy cập của bạn.</p>}
         {!isSearching && <DocumentViewToggle value={viewMode} disabled={busy} onChange={changeView} />}
         {!isSearching && viewMode === "grid" && <div className="grid-view">
           {documents.map((item) => {
             const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);
             return <div className="card" key={item.id}>
-              <div className="card-actions"><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống">↓</button></div>
+              <div className="card-actions"><DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} /><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống">↓</button></div>
               <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>Quyền: <span className="badge active">{item.access_level}</span></span><span>{formatDocumentFileSize(item.file_size)}</span></div>
@@ -93,14 +97,16 @@ export default function DocumentsPage() {
         </div>}
         {!isSearching && viewMode === "list" && documents.length > 0 && <div className="document-list-view">
           <table>
-            <thead><tr><th>Tên tài liệu</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Quyền</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
+            <thead><tr><th>Tên tài liệu</th><th>Danh mục</th><th>Phòng ban</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Quyền</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
             <tbody>{documents.map((item) => <tr key={item.id}>
               <td><a href={`/documents/${item.id}`}>{item.title}</a><small>{item.document_code ?? "Không có mã"}</small></td>
+              <td>{documentMasterDataPresentation(item.category_id, categories)}</td>
+              <td>{documentMasterDataPresentation(item.department_id, departments)}</td>
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
               <td>{formatDocumentFileSize(item.file_size)}</td>
               <td>{formatDocumentDate(item.updated_at)}</td>
               <td><span className="badge active">{item.access_level}</span></td>
-              <td><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}>↓</button></td>
+              <td><div className="document-list-actions"><DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} /><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}>↓</button></div></td>
             </tr>)}</tbody>
           </table>
         </div>}
@@ -122,6 +128,7 @@ export default function DocumentsPage() {
           ))}
         </section>}
         <div className="document-pagination"><button className="secondary" disabled={busy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {isSearching ? searchMeta.page : meta.page} / {Math.max(isSearching ? searchMeta.total_pages : meta.total_pages, 1)} · {isSearching ? `${searchMeta.total_matches} vị trí` : `${meta.total} tài liệu`}</span><button className="secondary" disabled={busy || page >= (isSearching ? searchMeta.total_pages : meta.total_pages)} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
+        <RecentlyOpenedDocuments />
       </div>
     </UserLayout>
   );

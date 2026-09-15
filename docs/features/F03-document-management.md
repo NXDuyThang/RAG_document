@@ -20,6 +20,8 @@ F01 và F02. Nghiệp vụ chỉ dùng `StorageService`; adapter `StorageProvide
 - `GET /documents/{documentId}/preview` (PDF gốc hoặc PDF rendition của DOC/DOCX/XLS/XLSX)
 - `POST /documents/{documentId}/open`
 - `GET /documents/recent`
+- `GET /documents/bookmarks`
+- `PUT|DELETE /documents/{documentId}/bookmark`
 
 Upload dùng `multipart/form-data`; metadata phải validate cùng tệp như một transaction nghiệp vụ bù trừ được.
 
@@ -70,6 +72,8 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - Bộ lọc UI giữ ô tìm và sort luôn hiển thị, phần metadata có thể đóng/mở mà không mất draft. Toolbar luôn có `Bộ lọc`, `Xóa bộ lọc` và `Áp dụng`, hiển thị số chiều đang áp dụng; reset đưa cả filter và sort về mặc định rồi thu gọn metadata. Toolbar được phép xuống hàng theo breakpoint có kiểm soát, không ép control vượt chiều rộng panel.
 - Kho tài liệu User/Admin cho phép đổi giữa Grid và List như Google Drive và nhớ lựa chọn trong localStorage. List hiển thị tên/mã, loại tệp, kích thước, ngày cập nhật và các thao tác được phép; đổi chế độ chỉ thay cách trình bày, không thay query, ACL, filter, sort hoặc phân trang.
 - Khi trang chi tiết tải thành công, UI gửi một sự kiện mở idempotent. Backend kiểm tra lại quyền rồi upsert theo cặp user/document; danh sách gần đây riêng cho từng người được sắp theo `opened_at`, join với document và áp lại ACL/trạng thái hiện tại trước khi trả. Lịch sử không giữ quyền vĩnh viễn và không lộ tài liệu đã xóa/mất quyền.
+- Bookmark thuộc từng tài liệu người dùng được phép đọc, không chỉ thuộc khu vực `Tài liệu của bạn`: nút thêm/bỏ đánh dấu xuất hiện trên card, hàng danh sách và trang chi tiết của User/Admin. Trạng thái được đồng bộ giữa các khu vực trên cùng trang; backend kiểm tra lại ACL khi thêm và khi liệt kê, nên bookmark không giữ hoặc mở rộng quyền truy cập.
+- Khu vực `Tài liệu của bạn` gọi lại recent/bookmark ngay sau các thay đổi tài liệu trong cùng UI (upload, retry, xóa), khi cửa sổ/tab được kích hoạt lại và theo chu kỳ có giới hạn lúc trang đang hiển thị. Kết quả mới thay thế state cũ; tài liệu đã xóa, mất quyền hoặc không còn hợp lệ không được giữ lại trên client.
 - Detail User chỉ áp dụng cho `READY`; Admin xem được metadata, trạng thái và thông tin lỗi đã làm sạch. Không trả `storage_key`.
 - Delete mềm đặt `deleted_at/deleted_by/cleanup_pending`, loại khỏi mọi API/search/RAG ngay, hủy job chờ nếu có rồi enqueue cleanup tệp/chunk/relation. Cleanup thất bại giữ cờ để retry; response 204 chỉ xác nhận logical delete.
 - Quan hệ/chunk không được cascade xóa cứng ngoài quy tắc `DATA_MODEL.md`.
@@ -88,6 +92,7 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - Preview: PDF gốc, Office rendition hợp lệ, tham số sai, chưa xác thực, ngoài quyền, không tìm thấy, tài liệu chưa `READY`, request lặp lại và lỗi converter.
 - Grid/List: parse giá trị lưu hợp lệ, fallback khi giá trị sai, format kích thước/ngày và giữ nguyên dữ liệu/thao tác giữa hai chế độ.
 - Recently opened: ghi hợp lệ, request lặp không tạo trùng, input sai, chưa xác thực, tài liệu không tồn tại/không đủ quyền và quyền bị thu hồi sau khi đã mở.
+- Bookmark: thêm/xóa hợp lệ và idempotent, input sai, chưa xác thực, tài liệu không tồn tại/không đủ quyền, quyền bị thu hồi sau khi đánh dấu và trạng thái UI nhất quán ở card/list/detail.
 
 ## 8.1 Chỉnh sửa bản văn bản trên web
 

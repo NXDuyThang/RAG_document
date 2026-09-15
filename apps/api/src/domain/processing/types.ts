@@ -24,6 +24,7 @@ export interface ProcessingRepository {
   fail(claim: ProcessingClaim, error: { code: string; message: string }): Promise<boolean>;
   markStale(now: Date): Promise<number>;
   listPendingIds(): Promise<string[]>;
+  requestMissingSummaryReindexes?(): Promise<string[]>;
   getRawText(documentId: string): Promise<string | null>;
   getStructuredDocument(documentId: string): Promise<StructuredDocument | null>;
   requestContentReindex(documentId: string): Promise<"REQUESTED" | "NOT_FOUND" | "CONFLICT">;

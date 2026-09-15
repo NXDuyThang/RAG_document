@@ -109,9 +109,13 @@ const environmentSchema = {
   EMBEDDING_DIMENSIONS: positiveInteger(),
   OLLAMA_TIMEOUT_MS: positiveInteger(),
   AI_SUMMARY_ENABLED: booleanFlag({ default: true }),
+  AI_SUMMARY_PROVIDER: str({ choices: ["ollama", "gemini"], default: "ollama" }),
   AI_SUMMARY_TIMEOUT_MS: positiveInteger({ default: 60000 }),
   AI_SUMMARY_MAX_INPUT_CHARS: positiveInteger({ default: 24000 }),
   AI_SUMMARY_MAX_OUTPUT_CHARS: positiveInteger({ default: 2000 }),
+  GEMINI_API_BASE_URL: url({ default: "https://generativelanguage.googleapis.com/v1beta/" }),
+  GEMINI_API_KEY: str({ default: "" }),
+  GEMINI_SUMMARY_MODEL: str({ default: "gemini-2.5-flash" }),
   EMBEDDING_ENABLED: booleanFlag({ default: true }),
   OCR_ENABLED: booleanFlag({ default: false }),
   OLLAMA_OCR_MODEL: str({ default: "" }),
@@ -192,6 +196,9 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   parseDurationSeconds(validated.JWT_ACCESS_TTL);
   if (validated.OCR_ENABLED && !validated.OLLAMA_OCR_MODEL.trim()) {
     throw new Error("Invalid environment variables: OLLAMA_OCR_MODEL");
+  }
+  if (validated.AI_SUMMARY_ENABLED && validated.AI_SUMMARY_PROVIDER === "gemini" && !validated.GEMINI_API_KEY.trim()) {
+    throw new Error("Invalid environment variables: GEMINI_API_KEY");
   }
 
   return validated;

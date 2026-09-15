@@ -4,6 +4,8 @@ import type { AiSummaryResult } from "./types";
 export class DocumentSummaryGenerator {
   constructor(private readonly provider: LlmProvider | undefined, private readonly config: { enabled: boolean; model: string; timeoutMs: number; maxInputChars: number; maxOutputChars: number }) {}
 
+  isEnabled(): boolean { return this.config.enabled; }
+
   async generate(title: string, blocks: readonly string[], contentRevision: number): Promise<AiSummaryResult> {
     const updatedAt = new Date();
     if (!this.config.enabled) return { status: "DISABLED", updatedAt };
