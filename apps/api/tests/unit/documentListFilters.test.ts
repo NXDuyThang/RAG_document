@@ -1,4 +1,4 @@
-import { buildDocumentListQuery, buildDocumentSearchQuery, countActiveDocumentFilters, emptyDocumentListFilters, isDefaultDocumentListFilters } from "../../../web/src/components/documentListFilters";
+import { buildDocumentListQuery, buildDocumentSearchQuery, countActiveDocumentFilters, emptyDocumentListFilters, isDefaultDocumentListFilters, shouldShowDocumentFilterReset } from "../../../web/src/components/documentListFilters";
 import { buildDocumentSearchSources, documentHighlightQuery, searchDocumentSources } from "../../../web/src/components/documentSearchQuery";
 import { FILE_TYPE_FILTER_GROUPS, FILE_TYPES } from "@document-rag/contracts";
 
@@ -20,6 +20,18 @@ describe("document list filter query", () => {
     expect(countActiveDocumentFilters(filters)).toBe(3);
     expect(isDefaultDocumentListFilters(filters)).toBe(false);
     expect(isDefaultDocumentListFilters({ ...emptyDocumentListFilters, sortBy: "title", sortOrder: "asc" })).toBe(false);
+  });
+
+  it("shows reset only when draft or applied filters differ from defaults", () => {
+    expect(shouldShowDocumentFilterReset(emptyDocumentListFilters, emptyDocumentListFilters)).toBe(false);
+    expect(shouldShowDocumentFilterReset(
+      { ...emptyDocumentListFilters, departmentId: "department" },
+      emptyDocumentListFilters
+    )).toBe(true);
+    expect(shouldShowDocumentFilterReset(
+      emptyDocumentListFilters,
+      { ...emptyDocumentListFilters, query: "quy trình" }
+    )).toBe(true);
   });
 
   it("serializes metadata filters and full local date boundaries", () => {

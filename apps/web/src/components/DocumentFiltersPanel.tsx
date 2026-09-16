@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { FILE_TYPE_FILTER_GROUPS } from "@document-rag/contracts";
-import { countActiveDocumentFilters, DocumentListFilterValues, emptyDocumentListFilters, isDefaultDocumentListFilters } from "./documentListFilters";
+import { countActiveDocumentFilters, DocumentListFilterValues, emptyDocumentListFilters, shouldShowDocumentFilterReset } from "./documentListFilters";
 
 interface Option { id: string; name: string; code: string }
 
@@ -22,7 +22,7 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
   const submit = (event: FormEvent) => { event.preventDefault(); onApply(draft); };
   const reset = () => { setDraft(emptyDocumentListFilters); setAdvancedOpen(false); onReset(); };
   const activeFilterCount = countActiveDocumentFilters(values);
-  const canReset = !isDefaultDocumentListFilters(draft) || !isDefaultDocumentListFilters(values);
+  const showReset = shouldShowDocumentFilterReset(draft, values);
   return (
     <form className="document-filters" onSubmit={submit}>
       <div className="document-filter-primary">
@@ -42,7 +42,7 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
           <button type="button" className="secondary document-filter-toggle" disabled={busy} aria-expanded={advancedOpen} aria-controls="document-advanced-filters" onClick={() => setAdvancedOpen((open) => !open)}>
             {advancedOpen ? "Đóng bộ lọc" : "Bộ lọc"}{activeFilterCount > 0 && <span className="document-filter-count" aria-label={`${activeFilterCount} điều kiện đang áp dụng`}>{activeFilterCount}</span>}
           </button>
-          <button type="button" className="secondary" disabled={busy || !canReset} onClick={reset}>Xóa bộ lọc</button>
+          {showReset && <button type="button" className="secondary" disabled={busy} onClick={reset}>Xóa bộ lọc</button>}
           <button type="submit" disabled={busy}>{busy ? "Đang áp dụng..." : "Áp dụng"}</button>
         </div>
       </div>

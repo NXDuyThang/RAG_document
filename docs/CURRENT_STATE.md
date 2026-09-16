@@ -1,10 +1,16 @@
 # Current State
 
-- Cập nhật: 2026-09-14.
+- Cập nhật: 2026-09-16.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
 - Feature hiện tại: Backlog P0–P2 đã hoàn tất ở mức source/test; còn các acceptance vận hành nêu trong phần Blocker.
+
+## Điều chỉnh hiển thị xóa bộ lọc — 2026-09-16
+
+- Nút `Xóa bộ lọc` trên kho tài liệu User/Admin được ẩn khi cả draft và bộ lọc đang áp dụng ở trạng thái mặc định; nút xuất hiện ngay khi người dùng nhập/chọn điều kiện hoặc đổi sắp xếp, và biến mất lại sau khi reset.
+- Unit test bao phủ trạng thái mặc định, draft có điều kiện và bộ lọc đã áp dụng có điều kiện.
+- Validation toàn repository: lint, typecheck, 281 unit tests, 90 integration tests và production build PASS.
 
 ## Cập nhật UX danh sách tài liệu — 2026-09-14
 
@@ -118,7 +124,7 @@
 ### F03 — Làm lại UX bộ lọc — 2026-09-10
 
 - Filter User/Admin giữ tìm kiếm và sort ở hàng chính; filter metadata đóng/mở không làm mất draft, badge hiển thị số chiều đang áp dụng và thông báo trạng thái dùng `aria-live`.
-- Các thao tác `Bộ lọc`, `Xóa bộ lọc`, `Áp dụng` luôn truy cập được; reset xóa cả filter/sort và thu gọn panel. Toolbar có breakpoint desktop/tablet/mobile riêng, wrap theo grid có kiểm soát nên không còn dựa vào số cột ít hơn số control.
+- Các thao tác `Bộ lọc` và `Áp dụng` luôn truy cập được; `Xóa bộ lọc` được ẩn khi cả draft lẫn bộ lọc đang áp dụng ở mặc định, xuất hiện khi người dùng bắt đầu nhập/chọn điều kiện hoặc đổi sắp xếp. Reset xóa cả filter/sort và thu gọn panel. Toolbar có breakpoint desktop/tablet/mobile riêng, wrap theo grid có kiểm soát nên không còn dựa vào số cột ít hơn số control.
 - Unit test bao phủ đếm điều kiện, bỏ qua query chỉ có khoảng trắng, gộp khoảng ngày thành một chiều và nhận biết sort khác mặc định.
 - Validation toàn repository: lint, typecheck, 201 unit tests, 79 integration tests và production build PASS. Browser tích hợp không có instance trong phiên nên chưa chụp visual regression tự động; cần smoke test desktop/mobile khi có browser runtime.
 

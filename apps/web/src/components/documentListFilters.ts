@@ -32,6 +32,10 @@ export function isDefaultDocumentListFilters(filters: DocumentListFilterValues):
     && filters.sortOrder === emptyDocumentListFilters.sortOrder;
 }
 
+export function shouldShowDocumentFilterReset(draft: DocumentListFilterValues, applied: DocumentListFilterValues): boolean {
+  return !isDefaultDocumentListFilters(draft) || !isDefaultDocumentListFilters(applied);
+}
+
 export function buildDocumentListQuery(filters: DocumentListFilterValues, page: number, limit = 20): string {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   params.set("sort_by", filters.sortBy);
