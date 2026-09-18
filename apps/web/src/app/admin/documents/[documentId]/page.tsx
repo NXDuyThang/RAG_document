@@ -17,8 +17,47 @@ const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/a
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
 const STRUCTURED_EDITING_ENABLED = false;
 
-interface Document { id: string; title: string; document_code: string | null; status: string; access_level: string; original_file_name: string; file_type: string; ai_summary?: string | null; ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED"; }
+interface Document {
+  id: string;
+  title: string;
+  document_code: string | null;
+  description: string | null;
+  status: string;
+  access_level: string;
+  original_file_name: string;
+  file_type: string;
+  file_size: number;
+  version: string | null;
+  created_at: string;
+  updated_at: string;
+  ai_summary?: string | null;
+  ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
+}
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
+
+const accessLevelLabels: Record<string, string> = {
+  PUBLIC: "Công khai nội bộ",
+  DEPARTMENT: "Theo phòng ban",
+  RESTRICTED: "Hạn chế",
+};
+
+function formatBytes(value: number) {
+  if (!Number.isFinite(value) || value < 0) return "—";
+  if (value < 1024) return `${value} B`;
+  const units = ["KB", "MB", "GB"];
+  let size = value / 1024;
+  let unit = units[0];
+  for (let index = 1; index < units.length && size >= 1024; index += 1) {
+    size /= 1024;
+    unit = units[index];
+  }
+  return `${size >= 10 ? size.toFixed(0) : size.toFixed(1)} ${unit}`;
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(date);
+}
 
 function safeExternalUrl(value: string | null) {
   if (!value) return null;
@@ -40,7 +79,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT" | "SUMMARY">("TEXT");
+  const [viewMode, setViewMode] = useState<"INFO" | "ORIGINAL" | "TEXT" | "SUMMARY">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<StructuredDocument | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -403,18 +442,19 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
               </div>
 
               <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <button className={viewMode === "INFO" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("INFO")}>Thông tin</button>
                 {doc.status === "READY" && (
                   <>
                     {doc.file_type === "PDF" && (
-                      <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Xem văn bản gốc</button>
+                      <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Bản gốc</button>
                     )}
-                    <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản có liên kết</button>
+                    <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Nội dung</button>
                     {doc.ai_summary_status !== "DISABLED" && (
-                      <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Xem văn bản tóm tắt do AI tạo</button>
+                      <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>
                     )}
                   </>
                 )}
-                <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
+                <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải bản gốc</button>
               </div>
 
               {STRUCTURED_EDITING_ENABLED && viewMode === "TEXT" && structuredDoc && (
@@ -431,7 +471,19 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 </div>
               )}
 
-              {viewMode === "SUMMARY" ? (
+              {viewMode === "INFO" ? (
+                <div className="document-info-panel" style={{ marginTop: "20px", padding: 0, background: "transparent" }}>
+                  <dl className="document-info-grid">
+                    <div><dt>Mã tài liệu</dt><dd>{doc.document_code ?? "—"}</dd></div>
+                    <div><dt>Phiên bản</dt><dd>{doc.version ?? "—"}</dd></div>
+                    <div><dt>Định dạng</dt><dd>{doc.file_type}</dd></div>
+                    <div><dt>Kích thước</dt><dd>{formatBytes(doc.file_size)}</dd></div>
+                    <div><dt>Phạm vi truy cập</dt><dd>{accessLevelLabels[doc.access_level] ?? doc.access_level}</dd></div>
+                    <div><dt>Cập nhật</dt><dd>{formatDate(doc.updated_at)}</dd></div>
+                  </dl>
+                  {doc.description && <div style={{ marginTop: "16px", padding: "16px", border: "1px solid #334155", borderRadius: "10px", color: "#cbd5e1", background: "#0f172a" }}><strong style={{ display: "block", marginBottom: "6px", color: "#f8fafc" }}>Mô tả</strong>{doc.description}</div>}
+                </div>
+              ) : viewMode === "SUMMARY" ? (
                  <DocumentAiSummary document={doc} />
               ) : doc.status === "READY" ? (
                  viewMode === "ORIGINAL" ? (

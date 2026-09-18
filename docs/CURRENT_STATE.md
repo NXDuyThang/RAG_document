@@ -1,10 +1,16 @@
 # Current State
 
-- Cập nhật: 2026-09-16.
+- Cập nhật: 2026-09-17.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
 - Feature hiện tại: Backlog P0–P2 đã hoàn tất ở mức source/test; còn các acceptance vận hành nêu trong phần Blocker.
+
+## F03/F05 — Trang View Document có URL riêng — 2026-09-17
+
+- Trang User `/documents/{documentId}` là trang View Document riêng, tải trực tiếp document theo ID sau khi backend kiểm tra JWT, trạng thái và ACL; URL có nút sao chép để chia sẻ cho người dùng có quyền mà không tạo URL public hoặc bỏ qua phân quyền.
+- Trang View User tách tab `Thông tin`, `Nội dung`, `Bản gốc` (PDF) và `Tóm tắt`; trang chi tiết Admin cũng giữ chế độ `Thông tin` để xem metadata trước khi quản lý nội dung/liên kết. Nội dung có liên kết toàn tài liệu click được, danh sách liên kết có preview khi hover/focus, và nút `Tải bản gốc` tiếp tục gọi endpoint download đã kiểm tra quyền.
+- Phạm vi lượt này không thay API/data model và không triển khai anchor cấp câu/đoạn. UI `Thêm liên kết` của Admin và P2 vẫn là phần việc riêng.
 
 ## Điều chỉnh hiển thị xóa bộ lọc — 2026-09-16
 

@@ -14,8 +14,56 @@ import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
-interface Document { id: string; title: string; document_code: string | null; status: string; access_level: string; original_file_name: string; file_type: string; ai_summary?: string | null; ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED"; }
+interface Document {
+  id: string;
+  title: string;
+  document_code: string | null;
+  description: string | null;
+  status: string;
+  access_level: string;
+  original_file_name: string;
+  file_type: string;
+  file_size: number;
+  version: string | null;
+  created_at: string;
+  updated_at: string;
+  ai_summary?: string | null;
+  ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
+}
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
+
+type ViewMode = "INFO" | "TEXT" | "ORIGINAL" | "SUMMARY";
+
+const relationLabels: Record<string, string> = {
+  REFERENCES: "Tham chiếu",
+  ATTACHMENT: "Biểu mẫu / đính kèm",
+  REPLACES: "Thay thế",
+  RELATED: "Liên quan",
+};
+
+const accessLevelLabels: Record<string, string> = {
+  PUBLIC: "Công khai nội bộ",
+  DEPARTMENT: "Theo phòng ban",
+  RESTRICTED: "Hạn chế",
+};
+
+function formatBytes(value: number) {
+  if (!Number.isFinite(value) || value < 0) return "—";
+  if (value < 1024) return `${value} B`;
+  const units = ["KB", "MB", "GB"];
+  let size = value / 1024;
+  let unit = units[0];
+  for (let index = 1; index < units.length && size >= 1024; index += 1) {
+    size /= 1024;
+    unit = units[index];
+  }
+  return `${size >= 10 ? size.toFixed(0) : size.toFixed(1)} ${unit}`;
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(date);
+}
 
 function safeExternalUrl(value: string | null) {
   if (!value) return null;
@@ -37,7 +85,8 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"ORIGINAL" | "TEXT" | "SUMMARY">("TEXT");
+  const [viewMode, setViewMode] = useState<ViewMode>("TEXT");
+  const [shareState, setShareState] = useState<"IDLE" | "COPIED">("IDLE");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
   const [documentHighlight, setDocumentHighlight] = useState("");
@@ -114,6 +163,48 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     const blob = await response.blob(); const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.click();
     URL.revokeObjectURL(url); setBusy(false);
+  }
+
+  async function copyShareUrl() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setShareState("COPIED");
+      window.setTimeout(() => setShareState("IDLE"), 2_000);
+    } catch {
+      setError("Không thể sao chép liên kết. Vui lòng sao chép URL trên thanh địa chỉ.");
+    }
+  }
+
+  function relationDestination(relation: Relation, targetDocument: Document | null) {
+    const isIncoming = relation.target_document_id === documentId;
+    const externalUrl = safeExternalUrl(relation.target_url);
+    const href = externalUrl ?? (targetDocument ? `/documents/${targetDocument.id}` : null);
+    const title = targetDocument?.title ?? relation.note ?? externalUrl ?? "Liên kết tài liệu";
+    return { isIncoming, externalUrl, href, title };
+  }
+
+  function renderRelations(compact = false) {
+    if (relations.length === 0) return <p className="document-relations-empty">Chưa có liên kết tài liệu.</p>;
+
+    return <div className={compact ? "document-relation-list document-relation-list--compact" : "document-relation-list"}>
+      {relations.map(({ relation, targetDocument }) => {
+        const destination = relationDestination(relation, targetDocument);
+        const relationLabel = relationLabels[relation.relation_type] ?? relation.relation_type;
+        const preview = targetDocument?.description || relation.note || (destination.externalUrl ? "Tài liệu công khai trên Internet." : "Mở trang View Document của tài liệu này.");
+        const content = <>
+          <span className="document-relation-kind">{relationLabel} {destination.isIncoming ? "←" : "→"}</span>
+          <strong>{destination.title}</strong>
+          {targetDocument?.document_code && <small>{targetDocument.document_code}</small>}
+          <span className="document-relation-preview" role="tooltip">{preview}</span>
+        </>;
+
+        return destination.href ? (
+          <a key={relation.id} className="document-relation-link" href={destination.href} target={destination.externalUrl ? "_blank" : undefined} rel={destination.externalUrl ? "noopener noreferrer" : undefined}>
+            {content}
+          </a>
+        ) : <div key={relation.id} className="document-relation-link document-relation-link--disabled">{content}</div>;
+      })}
+    </div>;
   }
 
   function renderStructuredContent() {
@@ -263,99 +354,75 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
   return (
     <UserLayout title={doc ? doc.title : "Đang tải..."} activePath="/documents" hideTitle={true}>
-      <div className="document-detail-toolbar"><a href="/documents">← Quay lại trang tài liệu</a>{doc && <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />}</div>
+      <div className="document-detail-toolbar">
+        <a href="/documents">← Quay lại trang tài liệu</a>
+        {doc && <div className="document-detail-actions">
+          <button type="button" className="btn-secondary" onClick={() => void copyShareUrl()}>{shareState === "COPIED" ? "Đã sao chép" : "Sao chép liên kết"}</button>
+          <button type="button" className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>{busy ? "Đang tải…" : "Tải bản gốc"}</button>
+          <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
+        </div>}
+      </div>
       {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
       <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-        
-        {/* Thông tin chung & Nội dung */}
         {doc ? (
-          <section className="card">
-            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thông tin chung</h2>
-            
-            <div>
-              <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "white" }}>{doc.title}</strong>
-              <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
+          <section className="card document-view-page">
+            <header className="document-view-heading">
+              <div>
+                <span className="document-view-code">{doc.document_code ?? "Không có mã tài liệu"}</span>
+                <h1>{doc.title}</h1>
+                <p>{doc.description || "Tài liệu nội bộ doanh nghiệp"}</p>
+              </div>
+              <span className={`document-status document-status--${doc.status.toLowerCase()}`}>{doc.status}</span>
+            </header>
+
+            <div className="document-view-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
+              <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => setViewMode("INFO")}>Thông tin</button>
+              <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}>Nội dung</button>
+              <button type="button" role="tab" aria-selected={viewMode === "ORIGINAL"} className={viewMode === "ORIGINAL" ? "active" : ""} disabled={doc.file_type !== "PDF" || doc.status !== "READY"} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Bản gốc</button>
+              {doc.ai_summary_status !== "DISABLED" && <button type="button" role="tab" aria-selected={viewMode === "SUMMARY"} className={viewMode === "SUMMARY" ? "active" : ""} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>}
             </div>
 
-            <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
-              {doc.status === "READY" && (
-                <>
-                  {doc.file_type === "PDF" && (
-                    <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Xem văn bản gốc</button>
-                  )}
-                  <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Xem văn bản có liên kết</button>
-                  {doc.ai_summary_status !== "DISABLED" && (
-                    <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("SUMMARY")}>Xem văn bản tóm tắt do AI tạo</button>
-                  )}
-                </>
-              )}
-              <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải xuống nội dung</button>
-            </div>
-
-            {viewMode === "SUMMARY" ? (
-                <DocumentAiSummary document={doc} />
+            {viewMode === "INFO" ? <div className="document-info-panel" role="tabpanel">
+              <dl className="document-info-grid">
+                <div><dt>Mã tài liệu</dt><dd>{doc.document_code ?? "—"}</dd></div>
+                <div><dt>Phiên bản</dt><dd>{doc.version ?? "—"}</dd></div>
+                <div><dt>Định dạng</dt><dd>{doc.file_type}</dd></div>
+                <div><dt>Kích thước</dt><dd>{formatBytes(doc.file_size)}</dd></div>
+                <div><dt>Phạm vi truy cập</dt><dd>{accessLevelLabels[doc.access_level] ?? doc.access_level}</dd></div>
+                <div><dt>Cập nhật</dt><dd>{formatDate(doc.updated_at)}</dd></div>
+              </dl>
+              <section className="document-related-section">
+                <h2>Liên kết tài liệu</h2>
+                <p>Di chuột hoặc dùng phím Tab để xem trước; chọn để mở tài liệu đích.</p>
+                {renderRelations()}
+              </section>
+            </div> : viewMode === "SUMMARY" ? (
+              <div role="tabpanel"><DocumentAiSummary document={doc} /></div>
             ) : doc.status === "READY" ? (
-                viewMode === "ORIGINAL" ? (
-                   <div className="linked-document-presentation">
-                     <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
-                     <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
-                       <strong>Tài liệu liên quan</strong>
-                       {relations.length === 0 && <span>Chưa có liên kết.</span>}
-                       {relations.map(({ relation, targetDocument }) => {
-                         const isTarget = relation.target_document_id === documentId;
-                         const externalUrl = safeExternalUrl(relation.target_url);
-                         const displayTitle = targetDocument?.title ?? relation.note ?? relation.target_url ?? (isTarget ? relation.source_document_id : relation.target_document_id) ?? "Liên kết";
-                         const href = externalUrl ?? `/documents/${targetDocument?.id || (isTarget ? relation.source_document_id : relation.target_document_id)}`;
-                         return <a key={relation.id} href={href} target={externalUrl ? "_blank" : undefined} rel={externalUrl ? "noopener noreferrer" : undefined}>
-                           <span>{displayTitle}</span>
-                           <small>{relation.relation_type} {isTarget ? "⬅" : "➡"}</small>
-                         </a>;
-                       })}
-                     </aside>
-                   </div>
-               ) : (
-                   <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight} allowResultExpansion={!isSpreadsheetDocumentType(doc.file_type)}>
-                     {renderStructuredContent()}
-                   </DocumentContentSearch>
-               )
+              <div role="tabpanel" className="linked-document-presentation">
+                <div className="document-view-content">
+                  {viewMode === "ORIGINAL" ? (
+                    <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
+                  ) : (
+                    <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight} allowResultExpansion={!isSpreadsheetDocumentType(doc.file_type)}>
+                      {renderStructuredContent()}
+                    </DocumentContentSearch>
+                  )}
+                </div>
+                <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
+                  <strong>Tài liệu liên quan</strong>
+                  {renderRelations(true)}
+                </aside>
+              </div>
             ) : (
-               <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
+              <p className="document-view-unavailable">Tài liệu chưa được xử lý hoặc chưa sẵn sàng để xem trực tiếp. Bạn có thể quay lại khi trạng thái là READY.</p>
             )}
           </section>
         ) : (
           <div style={{ color: "#94a3b8" }}>Đang tải dữ liệu tài liệu...</div>
         )}
-
-        {/* Các liên kết hiện có */}
-        <div className="card">
-          <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết tài liệu</h2>
-          {relations.length === 0 && <p style={{ color: "#94a3b8" }}>Tài liệu này chưa có liên kết nào.</p>}
-          
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "16px" }}>
-            {relations.map(({ relation, targetDocument }) => {
-              const isTarget = relation.target_document_id === documentId;
-              const otherDoc = targetDocument;
-              const dir = isTarget ? "⬅" : "➡";
-              const externalUrl = safeExternalUrl(relation.target_url);
-              const isExternal = !relation.target_document_id && Boolean(externalUrl);
-              const displayTitle = otherDoc?.title ?? relation.note ?? relation.target_url ?? (isTarget ? relation.source_document_id : relation.target_document_id) ?? "Liên kết";
-              const href = isExternal ? externalUrl! : `/documents/${otherDoc?.id || (isTarget ? relation.source_document_id : relation.target_document_id)}`;
-              
-              return (
-                <a key={relation.id} href={href} target={isExternal ? "_blank" : undefined} rel={isExternal ? "noopener noreferrer" : undefined} style={{ display: "block", textDecoration: "none", background: "#0f172a", border: "1px solid #334155", padding: "16px", borderRadius: "8px", transition: "border-color 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.borderColor = "#2563eb"} onMouseLeave={(e) => e.currentTarget.style.borderColor = "#334155"}>
-                  <strong style={{ display: "block", color: "white", marginBottom: "8px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={displayTitle}>{displayTitle}</strong>
-                  <div style={{ display: "flex", justifyContent: "space-between", color: "#94a3b8", fontSize: "0.85rem" }}>
-                    <span>{relation.relation_type} {dir}</span>
-                    {otherDoc?.document_code && <span>{otherDoc.document_code}</span>}
-                  </div>
-                </a>
-              );
-            })}
-          </div>
-        </div>
-        
       </div>
     </UserLayout>
   );
