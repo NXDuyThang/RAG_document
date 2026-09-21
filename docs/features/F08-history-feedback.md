@@ -10,9 +10,9 @@ F07. Dùng collections `chats`, `feedback`, `audit_logs` và API `/chats`, `/fee
 
 ## 3. Lịch sử chat
 
-- `GET /chats`: User chỉ thấy record `user_id` của mình; Admin xem toàn hệ thống theo hợp đồng và mọi truy cập quản trị được audit.
-- `GET /chats/{chatId}`: owner hoặc Admin; không được phép trả 404 theo chính sách chống lộ.
-- Admin mở `/admin/history` để xem lịch sử toàn hệ thống; User mở `/history` để xem lịch sử của mình. Hai trang dùng cùng giao diện danh sách/chi tiết, nhưng Admin không có nút gửi feedback thay người dùng. Citation của Admin mở trang quản trị tài liệu.
+- `GET /chats`: mỗi tài khoản, kể cả Admin, chỉ thấy record `user_id` của chính mình. Tham số `user_id` luôn trả 403.
+- `GET /chats/{chatId}`: chỉ owner được xem; lượt của người khác trả 404 theo chính sách chống lộ.
+- Admin mở `/admin/history` và User mở `/history` để xem lịch sử cá nhân. Hai trang dùng cùng giao diện danh sách/chi tiết, nhưng Admin không có nút gửi feedback thay người dùng. Citation của Admin mở trang quản trị tài liệu. Lượt xem lịch sử của Admin được audit.
 - Session chỉ dùng nhóm lượt hỏi; Demo 1 không tự gửi toàn bộ lịch sử vào LLM.
 - Lưu question, answer/status, retrieved chunk IDs, citation snapshot, model/config fingerprint, latency và timestamp.
 - Không lưu JWT, prompt system, storage path hoặc embedding.
@@ -41,15 +41,15 @@ Count tài liệu bỏ bản ghi soft-delete. Endpoint chỉ Admin, có giới h
 
 ## 6. Quyền riêng tư và lưu giữ
 
-- Lịch sử là dữ liệu người dùng; chỉ owner/Admin đúng nhiệm vụ được đọc.
-- Log Admin xem lịch sử phải có actor, target, thời gian, request ID.
+- Lịch sử là dữ liệu cá nhân; chỉ chủ sở hữu được đọc, kể cả khi tài khoản khác là Admin.
+- Log Admin xem lịch sử của chính mình phải có actor, target, thời gian, request ID.
 - Chính sách retention phải cấu hình/ghi trong HANDOFF trước production; Demo không đồng nghĩa lưu vô hạn.
 - Không dùng feedback để fine-tune tự động. Mọi tập đánh giá trích xuất từ feedback phải khử định danh và duyệt thủ công.
 
 ## 7. Kiểm thử bắt buộc
 
 - User list/detail lịch sử của mình; không đọc của người khác.
-- Admin đọc được và audit sinh đúng.
+- Admin chỉ đọc được lịch sử của chính mình, không đọc được của User khác; audit sinh đúng.
 - Citation bị ẩn sau khi quyền document bị thu hồi.
 - Feedback create/update, duplicate concurrency, chat không tồn tại, chat người khác và validation reason/comment.
 - Metrics role User nhận 403; count bỏ deleted và phản ánh trạng thái fixture.

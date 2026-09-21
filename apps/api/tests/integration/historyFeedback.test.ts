@@ -19,7 +19,7 @@ const adminId = "64a000000000000000000003";
 function makeChat(id: string, userId: string, createdAt: Date, documentId: string): StoredChatRecord { return { id, session_id: userId === userAId ? "session-a" : "session-b", user_id: userId, question: `Câu hỏi ${id.slice(-1)}`, answer: "Câu trả lời", status: "COMPLETED", retrieved_chunk_ids: ["64e000000000000000000001"], citations: [{ document_id: documentId, document_title: documentId === docA ? "Tài liệu A" : "Tài liệu B", chunk_id: "64e000000000000000000001", excerpt: documentId === docA ? "Nguồn A" : "Nguồn B" }], retrieval_config: { keyword_candidate_k: 10, vector_candidate_k: 10, rrf_k: 60, top_k: 3, min_vector_score: 0.5, search_mode: "HYBRID" }, latency_ms: 20, created_at: createdAt, expires_at: new Date(createdAt.getTime() + 90 * 86_400_000) }; }
 
 class Chats implements ChatHistoryRepository {
-  records = [makeChat("64f000000000000000000001", userAId, new Date("2026-09-20T10:00:00Z"), docA), makeChat("64f000000000000000000002", userAId, new Date("2026-09-20T10:00:00Z"), docB), makeChat("64f000000000000000000003", userBId, new Date("2026-09-19T10:00:00Z"), docB)];
+  records = [makeChat("64f000000000000000000001", userAId, new Date("2026-09-20T10:00:00Z"), docA), makeChat("64f000000000000000000002", userAId, new Date("2026-09-20T10:00:00Z"), docB), makeChat("64f000000000000000000003", userBId, new Date("2026-09-19T10:00:00Z"), docB), makeChat("64f000000000000000000004", adminId, new Date("2026-09-21T10:00:00Z"), docA)];
   async list(query: ChatListQuery & { owner_user_id?: string }) { const matches = this.records.filter((chat) => (!query.owner_user_id || chat.user_id === query.owner_user_id) && (!query.session_id || chat.session_id === query.session_id)).sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || b.id.localeCompare(a.id)); return { chats: matches.slice((query.page - 1) * query.limit, query.page * query.limit), total: matches.length }; }
   async findById(id: string) { return this.records.find((chat) => chat.id === id) ?? null; }
 }
@@ -28,7 +28,7 @@ class Feedbacks implements FeedbackRepository {
   async ensureIndexes() {}
   async upsert(input: FeedbackInput, userId: string) { let record = this.records.find((item) => item.chat_id === input.chat_id && item.user_id === userId); const now = new Date(); if (!record) { record = { ...input, id: "650000000000000000000001", user_id: userId, created_at: now, updated_at: now }; this.records.push(record); } else Object.assign(record, input, { updated_at: now }); return record; }
 }
-class Metrics implements MetricsRepository { async getMetrics(): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 3, feedback: { helpful: 1, not_helpful: 2 } }; } }
+class Metrics implements MetricsRepository { async getMetrics(): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 4, feedback: { helpful: 1, not_helpful: 2 } }; } }
 class Search implements SearchRepository {
   async ensureIndexes() {}
   async findAuthorizedDocuments(user: UserRecord, filters: AuthorizedDocumentFilters): Promise<SearchDocument[]> { const allowed = user.role === "ADMIN" ? [docA, docB] : user.id === userAId ? [docA] : [docB]; return allowed.filter((id) => !filters.document_ids || filters.document_ids.includes(id)).map((id) => ({ id, title: id === docA ? "Tài liệu A" : "Tài liệu B" })); }
@@ -60,12 +60,19 @@ test("User sees only own stable history and revoked citations are hidden", async
   expect((await request(app).get(`/api/v1/chats?user_id=${userBId}`).set("authorization", `Bearer ${userAToken}`)).status).toBe(403);
 });
 
-test("another user's detail is not found while Admin access is audited", async () => {
+test("Admin history is private to the Admin account, including list and detail", async () => {
   const { app, audits, userAToken, adminToken } = await fixture();
   expect((await request(app).get("/api/v1/chats/64f000000000000000000003").set("authorization", `Bearer ${userAToken}`)).status).toBe(404);
-  const adminResponse = await request(app).get("/api/v1/chats/64f000000000000000000003").set("authorization", `Bearer ${adminToken}`);
+  const adminList = await request(app).get("/api/v1/chats").set("authorization", `Bearer ${adminToken}`);
+  expect(adminList.status).toBe(200);
+  expect(adminList.body.meta.total).toBe(1);
+  expect(adminList.body.data.map((chat: { id: string }) => chat.id)).toEqual(["64f000000000000000000004"]);
+  expect(JSON.stringify(adminList.body)).not.toContain("Câu hỏi 3");
+  expect((await request(app).get(`/api/v1/chats?user_id=${userBId}`).set("authorization", `Bearer ${adminToken}`)).status).toBe(403);
+  expect((await request(app).get("/api/v1/chats/64f000000000000000000003").set("authorization", `Bearer ${adminToken}`)).status).toBe(404);
+  const adminResponse = await request(app).get("/api/v1/chats/64f000000000000000000004").set("authorization", `Bearer ${adminToken}`);
   expect(adminResponse.status).toBe(200); expect(adminResponse.body.data.citations).toHaveLength(1);
-  expect(audits.entries.at(-1)).toMatchObject({ action: "CHAT_HISTORY_DETAIL_VIEWED", actor_user_id: adminId, resource_id: "64f000000000000000000003" });
+  expect(audits.entries.at(-1)).toMatchObject({ action: "CHAT_HISTORY_DETAIL_VIEWED", actor_user_id: adminId, resource_id: "64f000000000000000000004", metadata: { target_scope: adminId } });
 });
 
 test.each([
@@ -92,5 +99,5 @@ test("metrics are Admin-only and contain counts without content", async () => {
   const { app, userAToken, adminToken } = await fixture();
   expect((await request(app).get("/api/v1/admin/metrics").set("authorization", `Bearer ${userAToken}`)).status).toBe(403);
   const response = await request(app).get("/api/v1/admin/metrics").set("authorization", `Bearer ${adminToken}`);
-  expect(response.status).toBe(200); expect(response.body.data).toEqual({ documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 3, feedback: { helpful: 1, not_helpful: 2 } }); expect(JSON.stringify(response.body)).not.toContain("Câu hỏi");
+  expect(response.status).toBe(200); expect(response.body.data).toEqual({ documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 4, feedback: { helpful: 1, not_helpful: 2 } }); expect(JSON.stringify(response.body)).not.toContain("Câu hỏi");
 });

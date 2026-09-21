@@ -18,7 +18,7 @@ Tài liệu tổng quan này ánh xạ tới F06, F07 và F08; mỗi feature ph�
 ## F08 — Lịch sử và phản hồi
 
 - Lưu câu hỏi, câu trả lời, retrieved chunks, citations, model/config và latency.
-- User xem lịch sử của mình; Admin xem theo quyền quản trị có audit.
+- Mỗi tài khoản, kể cả Admin, chỉ xem lịch sử của chính mình; lượt xem của Admin có audit.
 - Một feedback hiện hành cho mỗi user/chat.
 
 Ví dụ câu hỏi demo phải bám dữ liệu đã nạp, như quy trình tuyển sinh, kỷ luật sinh viên hoặc tổ chức hội thảo; không dùng ví dụ pháp luật không có trong corpus.

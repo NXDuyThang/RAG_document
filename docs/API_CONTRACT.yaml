@@ -1351,7 +1351,7 @@ paths:
     get:
       tags: [History]
       operationId: listChats
-      summary: User xem lịch sử của mình; Admin có thể xem toàn hệ thống
+      summary: Mỗi tài khoản chỉ xem lịch sử hỏi đáp của chính mình
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
@@ -1360,7 +1360,7 @@ paths:
           schema: { type: string, maxLength: 100 }
         - name: user_id
           in: query
-          description: Chỉ Admin được dùng; User gửi tham số này nhận 403.
+          description: Không tài khoản nào được lọc theo người khác; gửi tham số này nhận 403.
           schema: { type: string }
       responses:
         '200':
@@ -1378,7 +1378,7 @@ paths:
     get:
       tags: [History]
       operationId: getChat
-      summary: Owner hoặc Admin xem một lượt hỏi đáp
+      summary: Chỉ chủ sở hữu xem một lượt hỏi đáp; lượt của người khác trả 404
       parameters:
         - $ref: '#/components/parameters/ChatId'
       responses:

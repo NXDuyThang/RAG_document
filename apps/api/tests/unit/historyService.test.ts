@@ -12,7 +12,7 @@ const docId = "64c000000000000000000001";
 const chat = (id: string, owner = user.id): StoredChatRecord => ({ id, session_id: "session", user_id: owner, question: "Câu hỏi", answer: "Câu trả lời", status: "COMPLETED", retrieved_chunk_ids: ["64e000000000000000000001"], citations: [{ document_id: docId, document_title: "Tài liệu", chunk_id: "64e000000000000000000001", excerpt: "Nguồn" }], retrieval_config: { keyword_candidate_k: 10, vector_candidate_k: 10, rrf_k: 60, top_k: 3, min_vector_score: 0.5, search_mode: "HYBRID" }, latency_ms: 10, created_at: now, expires_at: new Date("2026-12-19T10:00:00.000Z") });
 
 class Chats implements ChatHistoryRepository {
-  constructor(readonly records = [chat("64f000000000000000000001"), chat("64f000000000000000000002", other.id)]) {}
+  constructor(readonly records = [chat("64f000000000000000000001"), chat("64f000000000000000000002", other.id), chat("64f000000000000000000003", admin.id)]) {}
   async list(query: ChatListQuery & { owner_user_id?: string }) { const matches = this.records.filter((record) => (!query.owner_user_id || record.user_id === query.owner_user_id) && (!query.session_id || record.session_id === query.session_id)); return { chats: matches.slice((query.page - 1) * query.limit, query.page * query.limit), total: matches.length }; }
   async findById(id: string) { return this.records.find((record) => record.id === id) ?? null; }
 }
@@ -48,11 +48,16 @@ test("returns not found for another user's chat and forbids user_id filtering", 
   await expect(service.list({ page: 1, limit: 20, user_id: other.id }, user, "request")).rejects.toMatchObject({ statusCode: 403 });
 });
 
-test("allows Admin history access and writes an audit without question content", async () => {
+test("Admin sees only their own history and own detail is audited", async () => {
   const { service, audits } = fixture();
-  await service.get("64f000000000000000000002", admin, "request-admin");
-  expect(audits.entries[0]).toMatchObject({ actor_user_id: admin.id, action: "CHAT_HISTORY_DETAIL_VIEWED", resource_id: "64f000000000000000000002", request_id: "request-admin" });
-  expect(JSON.stringify(audits.entries[0])).not.toContain("Câu hỏi");
+  const own = await service.list({ page: 1, limit: 20 }, admin, "request-admin-list");
+  expect(own.total).toBe(1);
+  expect(own.chats[0]?.id).toBe("64f000000000000000000003");
+  await expect(service.get("64f000000000000000000002", admin, "request-admin-other")).rejects.toMatchObject({ statusCode: 404 });
+  await expect(service.list({ page: 1, limit: 20, user_id: other.id }, admin, "request-admin-filter")).rejects.toMatchObject({ statusCode: 403 });
+  await service.get("64f000000000000000000003", admin, "request-admin-detail");
+  expect(audits.entries.at(-1)).toMatchObject({ actor_user_id: admin.id, action: "CHAT_HISTORY_DETAIL_VIEWED", resource_id: "64f000000000000000000003", request_id: "request-admin-detail", metadata: { target_scope: admin.id } });
+  expect(JSON.stringify(audits.entries)).not.toContain("Câu hỏi");
 });
 
 test("normalizes feedback and prevents Admin from responding for a user", async () => {

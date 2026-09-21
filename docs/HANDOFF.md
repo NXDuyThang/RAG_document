@@ -147,7 +147,7 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 ### Vận hành F08
 
 - `CHAT_RETENTION_DAYS` là số ngày giữ chat và feedback, mặc định 90. Khi startup, chat cũ chưa có `expires_at` được backfill từ `created_at`; MongoDB TTL xóa bất đồng bộ. Thay đổi giá trị chỉ áp dụng trực tiếp cho chat mới; muốn đổi hạn hàng loạt cho dữ liệu cũ phải dùng migration được duyệt riêng.
-- `GET /chats` chỉ trả lịch sử của User; Admin có thể xem toàn hệ thống hoặc lọc `user_id`, và lượt xem Admin được ghi audit không chứa question/answer. Khi đọc, citation snapshot luôn được lọc lại bằng ACL/trạng thái hiện tại; câu hỏi/câu trả lời vẫn giữ nhưng UI báo nguồn không còn khả dụng.
+- `GET /chats` chỉ trả lịch sử của chính tài khoản đăng nhập, kể cả Admin; tham số `user_id` bị từ chối 403 và chi tiết chat của người khác trả 404. Lượt xem lịch sử cá nhân của Admin được ghi audit không chứa question/answer. Khi đọc, citation snapshot luôn được lọc lại bằng ACL/trạng thái hiện tại; câu hỏi/câu trả lời vẫn giữ nhưng UI báo nguồn không còn khả dụng.
 - `POST /feedback` là upsert idempotent theo `chat_id + user_id`; unique index và retry duplicate-key chống race. Admin không được phản hồi thay User. Feedback chỉ dùng cho đo lường thủ công, không được đưa thẳng vào prompt hoặc fine-tune.
 - `GET /admin/metrics` chỉ trả count tài liệu chưa soft-delete, user, query và hai loại feedback; không trả nội dung câu hỏi, câu trả lời hoặc tài liệu. Demo 1 không có API xóa lịch sử thủ công.
 

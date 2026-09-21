@@ -165,7 +165,7 @@ apps/
     src/app/search/page.tsx            # Redirect route Search cũ về kho tài liệu User
     src/app/ask/page.tsx               # Redirect route hỏi đáp cũ về kho tài liệu User
     src/app/history/page.tsx           # Danh sách/chi tiết lịch sử, citation hiện hành và feedback F08
-    src/app/admin/history/page.tsx     # Route lịch sử toàn hệ thống cho Admin F08
+    src/app/admin/history/page.tsx     # Route lịch sử cá nhân của Admin F08
     src/components/ChatHistoryView.tsx # Giao diện lịch sử dùng chung User/Admin; Admin không gửi feedback
     src/app/admin/metrics/page.tsx     # Số liệu quản trị tối thiểu F08
     src/app/public/documents/[shareToken]/page.tsx # View public read-only, không cần đăng nhập

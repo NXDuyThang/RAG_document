@@ -6,6 +6,11 @@
 - Commit: Xem lịch sử Git.
 - Feature hiện tại: F03.2 đã hoàn tất ở mức source/test; index public-share cần được xác nhận khi khởi động trên MongoDB môi trường vận hành. Acceptance RAG thật của F07 vẫn còn trong phần Blocker.
 
+## F08 — Lịch sử hỏi đáp theo tài khoản — 2026-09-21
+
+- `GET /chats` và `GET /chats/{chatId}` chỉ trả lịch sử của tài khoản đăng nhập, kể cả Admin. Tham số `user_id` trả 403; ID chat của người khác trả 404. Trang `/admin/history` vẫn hoạt động nhưng chỉ hiện lượt hỏi của chính Admin; lượt đọc của Admin vẫn được audit.
+- Unit và integration test kiểm tra phân tách lịch sử của User/Admin, truy cập sai quyền và audit. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
+
 ## F07 — Câu trả lời danh mục trong chatbox — 2026-09-21
 
 - Câu trả lời đếm/liệt kê chỉ nói “tài liệu”, không hiện trạng thái kỹ thuật `READY`. Backend vẫn chỉ lấy tài liệu `READY` và còn quyền đọc.
@@ -13,7 +18,7 @@
 
 ## F07/F08 — Chatbox và lịch sử cho Admin — 2026-09-21
 
-- Admin có chatbox nổi trên các trang quản trị và mục `Lịch sử hỏi đáp` tại `/admin/history`. Trang lịch sử dùng chung phần hiển thị với User, lấy lịch sử toàn hệ thống qua API đã xác thực và audit; Admin không có thao tác feedback thay User.
+- Admin có chatbox nổi trên các trang quản trị và mục `Lịch sử hỏi đáp` tại `/admin/history`. Trang lịch sử dùng chung phần hiển thị với User, chỉ lấy lịch sử của chính Admin qua API đã xác thực và audit; Admin không có thao tác feedback thay User.
 - Liên kết danh mục/citation trong chatbox và lịch sử Admin mở trang `/admin/documents/{id}`. Không thay API hoặc data model; backend vẫn kiểm tra quyền tài liệu và lọc lại citation khi đọc lịch sử.
 - Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
 
@@ -66,7 +71,7 @@
 
 ## F08 — Lịch sử, phản hồi và số liệu — 2026-09-20
 
-- Bổ sung `GET /chats` và `GET /chats/{chatId}`: User chỉ đọc lịch sử của mình, Admin đọc theo nhiệm vụ và được audit. Citation snapshot được lọc lại theo ACL/trạng thái tài liệu hiện tại; response/UI báo khi nguồn không còn khả dụng mà không làm mất câu hỏi/câu trả lời.
+- Bổ sung `GET /chats` và `GET /chats/{chatId}`; hiện cả User và Admin chỉ đọc lịch sử của mình, lượt xem Admin được audit. Citation snapshot được lọc lại theo ACL/trạng thái tài liệu hiện tại; response/UI báo khi nguồn không còn khả dụng mà không làm mất câu hỏi/câu trả lời.
 - Bổ sung `POST /feedback` upsert theo `chat_id + user_id`, validation reason/comment, cấm Admin phản hồi thay User và chống race bằng unique index; feedback không tự trở thành prompt hoặc dữ liệu fine-tune.
 - Bổ sung `GET /admin/metrics` chỉ trả count tài liệu chưa xóa, user, query và feedback; trang `/history` và `/admin/metrics` cung cấp UI tương ứng.
 - Chat và feedback có TTL theo `CHAT_RETENTION_DAYS` (mặc định 90 ngày); startup backfill hạn cho chat cũ. Demo 1 không thêm API xóa lịch sử.

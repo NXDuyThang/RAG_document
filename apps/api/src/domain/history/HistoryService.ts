@@ -14,20 +14,19 @@ export class HistoryService {
   ) {}
 
   async list(query: ChatListQuery, actor: UserRecord, requestId: string): Promise<{ chats: ChatDto[]; total: number }> {
-    if (actor.role !== "ADMIN" && query.user_id) throw new ForbiddenError();
-    const ownerUserId = actor.role === "ADMIN" ? query.user_id : actor.id;
-    const result = await this.chats.list({ ...query, owner_user_id: ownerUserId });
+    if (query.user_id) throw new ForbiddenError();
+    const result = await this.chats.list({ ...query, owner_user_id: actor.id });
     const chats = await this.filterCitations(result.chats, actor);
-    if (actor.role === "ADMIN") await this.auditAdminRead(actor, query.user_id, requestId, "CHAT_HISTORY_LIST_VIEWED");
+    if (actor.role === "ADMIN") await this.auditAdminRead(actor, actor.id, requestId, "CHAT_HISTORY_LIST_VIEWED");
     return { chats, total: result.total };
   }
 
   async get(id: string, actor: UserRecord, requestId: string): Promise<ChatDto> {
     const chat = await this.chats.findById(id);
-    if (!chat || (actor.role !== "ADMIN" && chat.user_id !== actor.id)) throw new NotFoundError("Không tìm thấy lịch sử hỏi đáp");
+    if (!chat || chat.user_id !== actor.id) throw new NotFoundError("Không tìm thấy lịch sử hỏi đáp");
     const [dto] = await this.filterCitations([chat], actor);
     if (!dto) throw new NotFoundError("Không tìm thấy lịch sử hỏi đáp");
-    if (actor.role === "ADMIN") await this.auditAdminRead(actor, chat.user_id, requestId, "CHAT_HISTORY_DETAIL_VIEWED", id);
+    if (actor.role === "ADMIN") await this.auditAdminRead(actor, actor.id, requestId, "CHAT_HISTORY_DETAIL_VIEWED", id);
     return dto;
   }
 
@@ -60,8 +59,8 @@ export class HistoryService {
     });
   }
 
-  private auditAdminRead(actor: UserRecord, targetUserId: string | undefined, requestId: string, action: string, chatId?: string) {
-    return this.audits.write({ actor_user_id: actor.id, action, resource_type: "CHAT", resource_id: chatId, request_id: requestId, outcome: "SUCCESS", metadata: { target_scope: targetUserId ?? "ALL" }, created_at: new Date() });
+  private auditAdminRead(actor: UserRecord, targetUserId: string, requestId: string, action: string, chatId?: string) {
+    return this.audits.write({ actor_user_id: actor.id, action, resource_type: "CHAT", resource_id: chatId, request_id: requestId, outcome: "SUCCESS", metadata: { target_scope: targetUserId }, created_at: new Date() });
   }
 }
 

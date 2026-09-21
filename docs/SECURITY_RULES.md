@@ -95,7 +95,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Gắn `request_id` cho request và log có cấu trúc.
 - Audit đăng nhập thất bại/thành công, khóa tài khoản, thay quyền, upload, delete, retry, chỉnh sửa bản văn bản có cấu trúc và relation create/delete.
 - Không log password, JWT, secret, toàn văn tài liệu, embedding hoặc prompt đầy đủ.
-- Lịch sử RAG chỉ người sở hữu và Admin được xem; Admin access phải được audit.
+- Lịch sử RAG chỉ chủ sở hữu được xem, kể cả với tài khoản Admin; lượt xem của Admin phải được audit.
 
 ## 10. Chống lạm dụng và lỗi phụ thuộc
 
