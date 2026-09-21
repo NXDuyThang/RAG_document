@@ -2,7 +2,7 @@ import type { ErrorResponse } from "@document-rag/contracts";
 import { NextFunction, Request, Response } from "express";
 import { normalizeError } from "../errors/AppError";
 import { env } from "../../config/env";
-import { getRequestId } from "./requestLogger";
+import { getRequestId, safeRequestPath } from "./requestLogger";
 
 export function errorHandler(
   error: unknown,
@@ -16,7 +16,7 @@ export function errorHandler(
   const logEntry: Record<string, unknown> = {
     request_id: requestId,
     method: req.method,
-    path: req.path,
+    path: safeRequestPath(req.path),
     status: appError.statusCode,
     error_code: appError.code,
   };

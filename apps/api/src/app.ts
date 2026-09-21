@@ -29,8 +29,8 @@ import type { ProcessingQueue } from "./infrastructure/queue/ProcessingQueue";
 import { ProcessingService } from "./domain/processing/ProcessingService";
 import { DefaultTextExtractor, DocxTextExtractor, PdfTextExtractor } from "./domain/processing/TextExtractor";
 import { MongoProcessingRepository } from "./infrastructure/mongodb/processingRepository";
-import { OllamaEmbeddingProvider } from "./infrastructure/ollama/EmbeddingProvider";
-import { OllamaOcrProvider } from "./infrastructure/ollama/OcrProvider";
+import { GeminiEmbeddingProvider } from "./infrastructure/gemini/GeminiEmbeddingProvider";
+import { GeminiOcrProvider } from "./infrastructure/gemini/GeminiOcrProvider";
 import { ProcessingMetrics } from "./domain/processing/ProcessingMetrics";
 import type { RelationRepository } from "./domain/relations/types";
 import { RelationService } from "./domain/relations/RelationService";
@@ -42,11 +42,23 @@ import { MongoSearchRepository } from "./infrastructure/mongodb/searchRepository
 import { createSearchRouter } from "./interfaces/http/searchRoutes";
 import { NksAdminAuthProvider } from "./infrastructure/nks/NksAdminAuthProvider";
 import { DocumentPreviewService, LibreOfficePdfConverter, type PdfRenditionConverter } from "./domain/documents/DocumentPreviewService";
-import { OllamaLlmProvider } from "./infrastructure/ollama/LlmProvider";
 import { GeminiLlmProvider } from "./infrastructure/gemini/GeminiLlmProvider";
 import { DocumentSummaryGenerator } from "./domain/processing/DocumentSummaryGenerator";
+import type { ChatRepository } from "./domain/rag/types";
+import { RagService } from "./domain/rag/RagService";
+import { MongoChatRepository } from "./infrastructure/mongodb/ragRepository";
+import { createRagRouter } from "./interfaces/http/ragRoutes";
+import type { LlmProvider } from "./infrastructure/ollama/LlmProvider";
+import type { ChatHistoryRepository, FeedbackRepository, MetricsRepository } from "./domain/history/types";
+import { HistoryService } from "./domain/history/HistoryService";
+import { MongoFeedbackRepository, MongoMetricsRepository } from "./infrastructure/mongodb/historyRepository";
+import { createHistoryRouter } from "./interfaces/http/historyRoutes";
+import type { PublicDocumentShareRepository } from "./domain/publicShares/types";
+import { PublicDocumentShareService } from "./domain/publicShares/PublicDocumentShareService";
+import { MongoPublicDocumentShareRepository } from "./infrastructure/mongodb/publicDocumentShareRepository";
+import { createPublicDocumentRouter } from "./interfaces/http/publicDocumentRoutes";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; loginLimit?: number; searchLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; loginLimit?: number; searchLimit?: number; ragLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -73,9 +85,21 @@ export function createApp(dependencies: AppDependencies): Express {
   app.use("/api/v1", createAuthRouter(service, dependencies.loginLimit ?? env.LOGIN_RATE_LIMIT_PER_15_MINUTES));
   app.use("/api/v1", createMasterDataRouter(service, new MasterDataService(dependencies.masterData)));
   if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory, dependencies.recentlyOpened, dependencies.bookmarks); const converter = dependencies.previewConverter ?? new LibreOfficePdfConverter({ executable: env.LIBREOFFICE_EXECUTABLE, timeoutMs: env.PREVIEW_CONVERSION_TIMEOUT_MS, maxOutputBytes: env.MAX_PREVIEW_BYTES }); const documentPreview = new DocumentPreviewService(documentService, converter); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository, queue, documentPreview)); if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
+  if (dependencies.documents && dependencies.processingRepository && dependencies.publicDocumentShares) {
+    const publicShareService = new PublicDocumentShareService(dependencies.publicDocumentShares, dependencies.documents, dependencies.processingRepository, dependencies.audits);
+    app.use("/api/v1", createPublicDocumentRouter(service, publicShareService));
+  }
   if (dependencies.searchRepository && dependencies.embeddingProvider) {
-    const searchService = new SearchService(dependencies.searchRepository, dependencies.embeddingProvider, { keywordCandidates: env.SEARCH_KEYWORD_CANDIDATES, vectorCandidates: env.SEARCH_VECTOR_CANDIDATES, rrfK: env.SEARCH_RRF_K, dimensions: env.EMBEDDING_DIMENSIONS, embeddingModel: env.OLLAMA_EMBEDDING_MODEL }, (event) => console.log(JSON.stringify(event)));
+    const searchService = new SearchService(dependencies.searchRepository, dependencies.embeddingProvider, { keywordCandidates: env.SEARCH_KEYWORD_CANDIDATES, vectorCandidates: env.SEARCH_VECTOR_CANDIDATES, rrfK: env.SEARCH_RRF_K, dimensions: env.EMBEDDING_DIMENSIONS, embeddingModel: env.GEMINI_EMBEDDING_MODEL }, (event) => console.log(JSON.stringify(event)));
     app.use("/api/v1", createSearchRouter(service, searchService, dependencies.searchLimit ?? env.SEARCH_RATE_LIMIT_PER_MINUTE));
+    if (dependencies.chatRepository && dependencies.ragLlmProvider) {
+      const ragService = new RagService(dependencies.searchRepository, dependencies.embeddingProvider, dependencies.ragLlmProvider, dependencies.chatRepository, { keywordCandidates: env.SEARCH_KEYWORD_CANDIDATES, vectorCandidates: env.SEARCH_VECTOR_CANDIDATES, rrfK: env.SEARCH_RRF_K, topK: env.RAG_TOP_K, maxContextTokens: env.RAG_MAX_CONTEXT_TOKENS, minVectorScore: env.RAG_MIN_VECTOR_SCORE, dimensions: env.EMBEDDING_DIMENSIONS, embeddingModel: env.GEMINI_EMBEDDING_MODEL, llmProvider: "gemini", llmModel: env.GEMINI_RAG_MODEL, llmTimeoutMs: env.RAG_LLM_TIMEOUT_MS, maxConcurrentRequests: env.RAG_MAX_CONCURRENT_REQUESTS, maxAnswerChars: env.RAG_MAX_ANSWER_CHARS, circuitFailureThreshold: env.RAG_CIRCUIT_FAILURE_THRESHOLD, circuitOpenMs: env.RAG_CIRCUIT_OPEN_MS }, (event) => console.log(JSON.stringify(event)));
+      app.use("/api/v1", createRagRouter(service, ragService, dependencies.ragLimit ?? env.RAG_RATE_LIMIT_PER_MINUTE));
+    }
+  }
+  if (dependencies.searchRepository && dependencies.historyRepository && dependencies.feedbackRepository && dependencies.metricsRepository) {
+    const historyService = new HistoryService(dependencies.historyRepository, dependencies.feedbackRepository, dependencies.metricsRepository, dependencies.searchRepository, dependencies.audits);
+    app.use("/api/v1", createHistoryRouter(service, historyService));
   }
   app.use((req, _res, next) => next(new NotFoundError(`Route ${req.method} ${req.path} not found`)));
   app.use(errorHandler);
@@ -90,6 +114,10 @@ const bookmarks = new MongoDocumentBookmarkRepository(db);
 const processingRepository = new MongoProcessingRepository(db);
 const relations = new MongoRelationRepository(db);
 const searchRepository = new MongoSearchRepository(db, env.MONGODB_VECTOR_INDEX);
+const chatRepository = new MongoChatRepository(db, env.CHAT_RETENTION_DAYS);
+const feedbackRepository = new MongoFeedbackRepository(db);
+const metricsRepository = new MongoMetricsRepository(db);
+const publicDocumentShares = new MongoPublicDocumentShareRepository(db);
 const adminAuthProvider = env.ADMIN_AUTH_DRIVER === "nks"
   ? new NksAdminAuthProvider({ loginUrl: env.NKS_ACCOUNT_LOGIN_URL, profileUrl: env.NKS_ACCOUNT_PROFILE_URL, updateProfileUrl: env.NKS_ACCOUNT_UPDATE_PROFILE_URL, updatePasswordUrl: env.NKS_ACCOUNT_UPDATE_PASSWORD_URL, updateAvatarUrl: env.NKS_ACCOUNT_UPDATE_AVATAR_URL, updateCccdUrl: env.NKS_ACCOUNT_UPDATE_CCCD_URL, mediaBaseUrl: env.NKS_ACCOUNT_MEDIA_BASE_URL, timeoutMs: env.NKS_ACCOUNT_API_TIMEOUT_MS, uploadTimeoutMs: env.NKS_ACCOUNT_UPLOAD_TIMEOUT_MS, primaryIdentifier: env.NKS_ADMIN_IDENTIFIER, allowedIdentifiers: parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS), localAdminUsername: env.NKS_LOCAL_ADMIN_USERNAME }, (event) => console.log(JSON.stringify(event)))
   : undefined;
@@ -103,18 +131,17 @@ const storageProvider = env.STORAGE_DRIVER === "google_drive"
   : new LocalStorageProvider(env.STORAGE_LOCAL_ROOT);
 const storage = new DefaultStorageService(storageProvider);
 const processingQueue = new InMemoryProcessingQueue();
-const embeddingProvider = new OllamaEmbeddingProvider(env.OLLAMA_BASE_URL, env.OLLAMA_EMBEDDING_MODEL, env.OLLAMA_TIMEOUT_MS);
-const summaryModel = env.AI_SUMMARY_PROVIDER === "gemini" ? env.GEMINI_SUMMARY_MODEL : env.OLLAMA_CHAT_MODEL;
-const summaryLlmProvider = env.AI_SUMMARY_PROVIDER === "gemini"
-  ? new GeminiLlmProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_SUMMARY_MODEL)
-  : new OllamaLlmProvider(env.OLLAMA_BASE_URL, env.OLLAMA_CHAT_MODEL);
-const summaryGenerator = new DocumentSummaryGenerator(summaryLlmProvider, { enabled: env.AI_SUMMARY_ENABLED, model: summaryModel, timeoutMs: env.AI_SUMMARY_TIMEOUT_MS, maxInputChars: env.AI_SUMMARY_MAX_INPUT_CHARS, maxOutputChars: env.AI_SUMMARY_MAX_OUTPUT_CHARS });
-const ocrProvider = env.OCR_ENABLED ? new OllamaOcrProvider(env.OLLAMA_BASE_URL, env.OLLAMA_OCR_MODEL, env.OCR_TIMEOUT_MS, 2, env.OCR_MAX_IMAGE_BYTES) : undefined;
+const embeddingProvider = new GeminiEmbeddingProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_EMBEDDING_MODEL, env.EMBEDDING_DIMENSIONS, env.GEMINI_EMBEDDING_TIMEOUT_MS, "RETRIEVAL_QUERY");
+const documentEmbeddingProvider = new GeminiEmbeddingProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_EMBEDDING_MODEL, env.EMBEDDING_DIMENSIONS, env.GEMINI_EMBEDDING_TIMEOUT_MS, "RETRIEVAL_DOCUMENT");
+const summaryLlmProvider = new GeminiLlmProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_SUMMARY_MODEL);
+const ragLlmProvider = new GeminiLlmProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_RAG_MODEL);
+const summaryGenerator = new DocumentSummaryGenerator(summaryLlmProvider, { enabled: env.AI_SUMMARY_ENABLED, model: env.GEMINI_SUMMARY_MODEL, timeoutMs: env.AI_SUMMARY_TIMEOUT_MS, maxInputChars: env.AI_SUMMARY_MAX_INPUT_CHARS, maxOutputChars: env.AI_SUMMARY_MAX_OUTPUT_CHARS });
+const ocrProvider = env.OCR_ENABLED ? new GeminiOcrProvider(env.GEMINI_API_BASE_URL, env.GEMINI_API_KEY, env.GEMINI_OCR_MODEL, env.OCR_TIMEOUT_MS, env.OCR_MAX_IMAGE_BYTES) : undefined;
 const textExtractor = new DefaultTextExtractor(
   new PdfTextExtractor(ocrProvider, { maxPages: env.OCR_MAX_PAGES, minTextCharacters: env.OCR_MIN_TEXT_CHARACTERS }),
   new DocxTextExtractor(ocrProvider, env.OCR_MAX_IMAGE_BYTES),
 );
-const processingService = new ProcessingService(processingRepository, storage, textExtractor, embeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.OLLAMA_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000, embeddingEnabled: env.EMBEDDING_ENABLED }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)), summaryGenerator);
+const processingService = new ProcessingService(processingRepository, storage, textExtractor, documentEmbeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.GEMINI_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000, embeddingEnabled: env.EMBEDDING_ENABLED }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)), summaryGenerator);
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),
@@ -123,6 +150,7 @@ export const defaultRepositories = {
   documents,
   recentlyOpened,
   bookmarks,
+  publicDocumentShares,
   storage,
   processingRepository,
   processingQueue,
@@ -130,6 +158,11 @@ export const defaultRepositories = {
   relations,
   searchRepository,
   embeddingProvider,
+  chatRepository,
+  historyRepository: chatRepository,
+  feedbackRepository,
+  metricsRepository,
+  ragLlmProvider,
   adminAuthProvider,
 };
 export default createApp(defaultRepositories);

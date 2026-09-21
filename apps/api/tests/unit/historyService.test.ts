@@ -1,0 +1,70 @@
+import { HistoryService } from "../../src/domain/history/HistoryService";
+import type { AdminMetrics, ChatHistoryRepository, ChatListQuery, FeedbackInput, FeedbackRecord, FeedbackRepository, MetricsRepository, StoredChatRecord } from "../../src/domain/history/types";
+import type { UserRecord } from "../../src/domain/auth/types";
+import type { AuthorizedDocumentFilters, SearchCandidate, SearchDocument, SearchRepository } from "../../src/domain/search/types";
+import { InMemoryAudits } from "../helpers/inMemoryAuth";
+
+const now = new Date("2026-09-20T10:00:00.000Z");
+const user: UserRecord = { id: "64a000000000000000000001", username: "user", password_hash: "hash", display_name: "User", role: "USER", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now };
+const other: UserRecord = { ...user, id: "64a000000000000000000002", username: "other" };
+const admin: UserRecord = { ...user, id: "64a000000000000000000003", username: "admin", role: "ADMIN" };
+const docId = "64c000000000000000000001";
+const chat = (id: string, owner = user.id): StoredChatRecord => ({ id, session_id: "session", user_id: owner, question: "Câu hỏi", answer: "Câu trả lời", status: "COMPLETED", retrieved_chunk_ids: ["64e000000000000000000001"], citations: [{ document_id: docId, document_title: "Tài liệu", chunk_id: "64e000000000000000000001", excerpt: "Nguồn" }], retrieval_config: { keyword_candidate_k: 10, vector_candidate_k: 10, rrf_k: 60, top_k: 3, min_vector_score: 0.5, search_mode: "HYBRID" }, latency_ms: 10, created_at: now, expires_at: new Date("2026-12-19T10:00:00.000Z") });
+
+class Chats implements ChatHistoryRepository {
+  constructor(readonly records = [chat("64f000000000000000000001"), chat("64f000000000000000000002", other.id)]) {}
+  async list(query: ChatListQuery & { owner_user_id?: string }) { const matches = this.records.filter((record) => (!query.owner_user_id || record.user_id === query.owner_user_id) && (!query.session_id || record.session_id === query.session_id)); return { chats: matches.slice((query.page - 1) * query.limit, query.page * query.limit), total: matches.length }; }
+  async findById(id: string) { return this.records.find((record) => record.id === id) ?? null; }
+}
+class Feedback implements FeedbackRepository {
+  records: FeedbackRecord[] = [];
+  async ensureIndexes() {}
+  async upsert(input: FeedbackInput, userId: string) { const existing = this.records.find((record) => record.chat_id === input.chat_id && record.user_id === userId); const record: FeedbackRecord = { ...input, id: existing?.id ?? "650000000000000000000001", user_id: userId, created_at: existing?.created_at ?? now, updated_at: now }; if (existing) Object.assign(existing, record); else this.records.push(record); return record; }
+}
+class Metrics implements MetricsRepository { async getMetrics(): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 0, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 2, feedback: { helpful: 1, not_helpful: 0 } }; } }
+class Search implements SearchRepository {
+  readable = true;
+  async ensureIndexes() {}
+  async findAuthorizedDocuments(_user: UserRecord, _filters: AuthorizedDocumentFilters): Promise<SearchDocument[]> { return this.readable ? [{ id: docId, title: "Tài liệu" }] : []; }
+  async keywordCandidates(): Promise<SearchCandidate[]> { return []; }
+  async vectorCandidates(): Promise<SearchCandidate[]> { return []; }
+  async countIdentifierOccurrences() { return 0; }
+}
+
+function fixture() { const chats = new Chats(); const feedback = new Feedback(); const metrics = new Metrics(); const search = new Search(); const audits = new InMemoryAudits(); return { service: new HistoryService(chats, feedback, metrics, search, audits), chats, feedback, search, audits }; }
+
+test("lists only the user's history and hides citations after access is revoked", async () => {
+  const { service, search } = fixture();
+  const own = await service.list({ page: 1, limit: 20 }, user, "request-1");
+  expect(own.total).toBe(1); expect(own.chats[0]?.citations).toHaveLength(1);
+  search.readable = false;
+  const revoked = await service.list({ page: 1, limit: 20 }, user, "request-2");
+  expect(revoked.chats[0]).toMatchObject({ question: "Câu hỏi", answer: "Câu trả lời", citations: [], citations_unavailable: true });
+});
+
+test("returns not found for another user's chat and forbids user_id filtering", async () => {
+  const { service } = fixture();
+  await expect(service.get("64f000000000000000000002", user, "request")).rejects.toMatchObject({ statusCode: 404 });
+  await expect(service.list({ page: 1, limit: 20, user_id: other.id }, user, "request")).rejects.toMatchObject({ statusCode: 403 });
+});
+
+test("allows Admin history access and writes an audit without question content", async () => {
+  const { service, audits } = fixture();
+  await service.get("64f000000000000000000002", admin, "request-admin");
+  expect(audits.entries[0]).toMatchObject({ actor_user_id: admin.id, action: "CHAT_HISTORY_DETAIL_VIEWED", resource_id: "64f000000000000000000002", request_id: "request-admin" });
+  expect(JSON.stringify(audits.entries[0])).not.toContain("Câu hỏi");
+});
+
+test("normalizes feedback and prevents Admin from responding for a user", async () => {
+  const { service, feedback } = fixture();
+  const result = await service.upsertFeedback({ chat_id: "64f000000000000000000001", rating: "NOT_HELPFUL", reason: "OTHER", comment: "  Thiếu biểu mẫu  " }, user);
+  expect(result).toMatchObject({ rating: "NOT_HELPFUL", reason: "OTHER", comment: "Thiếu biểu mẫu" });
+  expect(feedback.records).toHaveLength(1);
+  await expect(service.upsertFeedback({ chat_id: "64f000000000000000000001", rating: "HELPFUL" }, admin)).rejects.toMatchObject({ statusCode: 403 });
+});
+
+test("returns metrics only to Admin", async () => {
+  const { service } = fixture();
+  await expect(service.adminMetrics(user)).rejects.toMatchObject({ statusCode: 403 });
+  await expect(service.adminMetrics(admin)).resolves.toMatchObject({ total_users: 3, total_queries: 2, feedback: { helpful: 1 } });
+});

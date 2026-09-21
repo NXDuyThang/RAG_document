@@ -53,12 +53,24 @@ apps/
         types.ts                   # Search input/result và repository contract
         queryTerms.ts              # Nhận diện mã chữ-số và đếm literal occurrence
         SearchService.ts           # Keyword/semantic/hybrid, RRF, nhiều match và excerpt
+      domain/rag/
+        types.ts                   # Contract query/citation/chat repository F07
+        RagService.ts              # Hybrid retrieval, ACL recheck, prompt/citation validation và circuit breaker
+      domain/history/
+        types.ts                   # Contract lịch sử, feedback và metrics F08
+        HistoryService.ts          # Owner/Admin, lọc lại citation, audit và feedback F08
+      domain/publicShares/
+        types.ts                   # Contract repository liên kết public F03.2
+        PublicDocumentShareService.ts # Phát hành/thu hồi/read-only, token hash và audit F03.2
       interfaces/http/
         authMiddleware.ts          # Xác thực token và tải User hiện hành
         authRoutes.ts              # Endpoint auth/users và login rate limit
         masterDataRoutes.ts        # API phòng ban/danh mục F02
         documentRoutes.ts          # API vòng đời tài liệu F03 và multipart parser
         searchRoutes.ts            # GET /search, xác thực và rate limit F06
+        ragRoutes.ts               # POST /rag/query, xác thực, validation và rate limit F07
+        historyRoutes.ts           # GET /chats, POST /feedback và GET /admin/metrics F08
+        publicDocumentRoutes.ts    # Admin quản lý share và guest đọc document public F03.2
         validation.ts              # Zod schema strict cho body/query/path
       infrastructure/
         mongodb/
@@ -69,6 +81,9 @@ apps/
           documentRepository.ts    # Mongo documents/index và recently-opened đã lọc ACL
           processingRepository.ts  # Lease, raw extraction, chunk/index và stale recovery
           searchRepository.ts      # ACL-first IDs, text/literal search và Atlas Vector Search
+          ragRepository.ts         # Lưu lượt hỏi đáp và index timeline collection chats
+          historyRepository.ts     # Feedback upsert/TTL và metrics aggregation F08
+          publicDocumentShareRepository.ts # Token hash, active-share unique index F03.2
         storage/
           StorageProvider.ts       # Contract private file storage
           StorageService.ts        # Boundary duy nhất cho domain document/processing
@@ -77,8 +92,10 @@ apps/
         nks/NksAdminAuthProvider.ts # Adapter xác thực credential Admin qua API account.nks.vn
         ollama/EmbeddingProvider.ts
         ollama/OcrProvider.ts       # OCR ảnh qua Ollama vision, timeout/retry hữu hạn
-        ollama/LlmProvider.ts      # Ollama chat adapter timeout/retry cho AI Summary/RAG
-        gemini/GeminiLlmProvider.ts # Gemini REST adapter tùy chọn cho AI Summary
+        ollama/LlmProvider.ts      # Ollama chat adapter timeout/retry/JSON cho AI Summary/RAG
+        gemini/GeminiLlmProvider.ts # Gemini REST adapter tùy chọn cho AI Summary/RAG
+        gemini/GeminiEmbeddingProvider.ts # Gemini REST batch embedding, tách task document/query
+        gemini/GeminiOcrProvider.ts # Gemini Vision OCR ảnh tùy chọn
         queue/ProcessingQueue.ts
         queue/InMemoryProcessingQueue.ts # Queue dedupe và worker handler trong process
       scripts/
@@ -111,6 +128,8 @@ apps/
       unit/documentSummaryGenerator.test.ts # Summary bounded, disabled/failure và prompt injection
       unit/ollamaLlmProvider.test.ts # Chat request, timeout/retry và response sai
       unit/geminiLlmProvider.test.ts # Header API key, request/response, timeout và retry Gemini
+      unit/geminiEmbeddingProvider.test.ts # Batch embedding Gemini, task/dimensions/retry
+      unit/geminiOcrProvider.test.ts # OCR Gemini, giới hạn ảnh và output
       unit/processingSummaryIntegration.test.ts # Canonical content -> summary -> READY commit
       unit/ollamaEmbeddingProvider.test.ts # Timeout/retry/batch Ollama
       unit/processingQueue.test.ts # Dedupe và queue depth
@@ -119,6 +138,11 @@ apps/
       integration/tablePipeline.test.ts # Extracted table -> document_contents -> semantic -> chunk
       unit/searchService.test.ts    # RRF, ranking, grouping, excerpt và embedding validation
       integration/search.test.ts    # API contract, ACL-before-retrieval, filter/lỗi/rate limit
+      unit/ragService.test.ts        # Grounding, NO_CONTEXT, injection, ACL recheck và citation F07
+      integration/rag.test.ts        # API/auth/ACL/validation/provider failure/rate limit F07
+      unit/historyService.test.ts    # Owner/Admin, citation ACL, audit, feedback và metrics F08
+      integration/historyFeedback.test.ts # API history/feedback/metrics và concurrency F08
+      integration/publicDocumentShare.test.ts # Admin publish/revoke, public read-only, validation và concurrency
       helpers/inMemoryAuth.ts       # Adapter cô lập cho test F01
       helpers/inMemoryMasterData.ts # Adapter cô lập cho test F02
     tsconfig.build.json             # Chỉ emit source vào dist
@@ -139,14 +163,21 @@ apps/
     src/app/documents/page.tsx         # UI User tìm kiếm/lọc/list/download tài liệu trong quyền
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
     src/app/search/page.tsx            # Redirect route Search cũ về kho tài liệu User
+    src/app/ask/page.tsx               # Redirect route hỏi đáp cũ về kho tài liệu User
+    src/app/history/page.tsx           # Danh sách/chi tiết lịch sử, citation hiện hành và feedback F08
+    src/app/admin/history/page.tsx     # Route lịch sử toàn hệ thống cho Admin F08
+    src/components/ChatHistoryView.tsx # Giao diện lịch sử dùng chung User/Admin; Admin không gửi feedback
+    src/app/admin/metrics/page.tsx     # Số liệu quản trị tối thiểu F08
+    src/app/public/documents/[shareToken]/page.tsx # View public read-only, không cần đăng nhập
     src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
     src/components/DocumentViewToggle.tsx # Chuyển Grid/List dùng chung cho kho User/Admin
     src/components/documentView.ts # Lưu lựa chọn view và format metadata list
-    src/components/RecentlyOpenedDocuments.tsx # Danh sách dưới trang kiểu Word, gồm tài liệu gần đây và bookmark theo tài khoản
+    src/components/RecentlyOpenedDocuments.tsx # View cá nhân chỉ hiện khi chọn lọc Gần đây/Đã đánh dấu
     src/components/DocumentBookmarkButton.tsx # Nút bookmark dùng chung trên card, list, chi tiết và tài liệu cá nhân
     src/components/documentBookmarks.ts # Tải, cập nhật và đồng bộ trạng thái bookmark giữa các khu vực UI
     src/components/documentEvents.ts # Sự kiện client báo thay đổi tài liệu để làm mới recent/bookmark
     src/components/DocumentAiSummary.tsx # Summary READY/PENDING/FAILED trong trang chi tiết
+    src/components/FloatingDocumentChat.tsx # Chatbox RAG nổi dùng chung trên các trang User/Admin, có citation F07
     src/components/ProfileImageEditor.tsx # Crop/pan/zoom/rotate/flip avatar trước khi gửi NKS
     src/components/ProfileImageUpload.tsx # Chọn và xem trước ảnh CCCD gốc, không crop
     src/components/passwordGenerator.ts # Sinh mật khẩu Web Crypto và chuẩn hóa khoảng trắng

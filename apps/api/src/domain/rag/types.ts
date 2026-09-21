@@ -1,0 +1,63 @@
+export interface RagFilters {
+  department_id?: string;
+  category_id?: string;
+  document_ids?: string[];
+}
+
+export interface RagInput {
+  question: string;
+  session_id?: string;
+  filters?: RagFilters;
+}
+
+export interface RagCitation {
+  document_id: string;
+  document_code?: string;
+  document_title: string;
+  version?: string;
+  page_number?: number;
+  source_location?: string;
+  chunk_id: string;
+  excerpt: string;
+}
+
+export type ChatStatus = "COMPLETED" | "CATALOG" | "NO_CONTEXT" | "FAILED";
+
+export interface ChatRecordInput {
+  session_id: string;
+  user_id: string;
+  question: string;
+  answer?: string;
+  status: ChatStatus;
+  retrieved_chunk_ids: string[];
+  citations: RagCitation[];
+  retrieval_config: {
+    keyword_candidate_k: number;
+    vector_candidate_k: number;
+    rrf_k: number;
+    top_k: number;
+    min_vector_score: number;
+    search_mode: "HYBRID";
+  };
+  llm_provider?: "ollama" | "gemini";
+  llm_model?: string;
+  latency_ms: number;
+  error_code?: string;
+  created_at: Date;
+}
+
+export interface ChatRepository {
+  ensureIndexes(): Promise<void>;
+  create(input: ChatRecordInput): Promise<{ id: string }>;
+}
+
+export interface RagResult {
+  chat_id: string;
+  session_id: string;
+  status: "COMPLETED" | "CATALOG" | "NO_CONTEXT";
+  answer: string;
+  citations: RagCitation[];
+  documents?: { document_id: string; document_title: string; document_code?: string; version?: string }[];
+  total_documents?: number;
+  latency_ms: number;
+}

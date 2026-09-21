@@ -1,6 +1,7 @@
 import { FILE_TYPE_FILTER_GROUPS, FileTypeFilterGroupId } from "@document-rag/contracts";
 
 export interface DocumentListFilterValues {
+  personalView: "" | "recent" | "bookmarks";
   query: string;
   departmentId: string;
   categoryId: string;
@@ -14,14 +15,14 @@ export interface DocumentListFilterValues {
 }
 
 export const emptyDocumentListFilters: DocumentListFilterValues = {
-  query: "", departmentId: "", categoryId: "", status: "",
+  personalView: "", query: "", departmentId: "", categoryId: "", status: "",
   fileTypeGroup: "", accessLevel: "", createdFrom: "", createdTo: "",
   sortBy: "created_at", sortOrder: "desc"
 };
 
 export function countActiveDocumentFilters(filters: DocumentListFilterValues): number {
   return [
-    filters.query.trim(), filters.departmentId, filters.categoryId, filters.status,
+    filters.personalView, filters.query.trim(), filters.departmentId, filters.categoryId, filters.status,
     filters.fileTypeGroup, filters.accessLevel, filters.createdFrom || filters.createdTo,
   ].filter(Boolean).length;
 }

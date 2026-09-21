@@ -7,6 +7,10 @@ export function getRequestId(req: Request): string {
   return (req as RequestWithId).requestId ?? "unknown";
 }
 
+export function safeRequestPath(path: string): string {
+  return path.replace(/^((?:\/api\/v1)?\/public\/documents\/)[^/]+/u, "$1[REDACTED]");
+}
+
 export function requestLogger(
   req: Request,
   res: Response,
@@ -22,7 +26,7 @@ export function requestLogger(
       JSON.stringify({
         request_id: requestId,
         method: req.method,
-        path: req.path,
+        path: safeRequestPath(req.path),
         status: res.statusCode,
         duration_ms: Date.now() - start,
       }),

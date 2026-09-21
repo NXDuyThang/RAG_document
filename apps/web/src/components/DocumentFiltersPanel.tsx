@@ -19,6 +19,7 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
     const [sortBy, sortOrder] = value.split(":") as [DocumentListFilterValues["sortBy"], DocumentListFilterValues["sortOrder"]];
     setDraft((current) => ({ ...current, sortBy, sortOrder }));
   };
+  const setPersonalView = (personalView: DocumentListFilterValues["personalView"]) => setDraft({ ...emptyDocumentListFilters, personalView });
   const submit = (event: FormEvent) => { event.preventDefault(); onApply(draft); };
   const reset = () => { setDraft(emptyDocumentListFilters); setAdvancedOpen(false); onReset(); };
   const activeFilterCount = countActiveDocumentFilters(values);
@@ -27,12 +28,12 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
     <form className="document-filters" onSubmit={submit}>
       <div className="document-filter-primary">
         <label className="document-filter-search">{searchContent ? "Tìm theo tên và nội dung tài liệu" : "Tìm theo tên tài liệu"}
-          <input value={draft.query} onChange={(event) => set("query", event.target.value)} maxLength={300} placeholder={searchContent ? "Nhập tên hoặc nội dung cần tìm..." : "Nhập một phần tên tài liệu..."} />
+          <input value={draft.query} onChange={(event) => set("query", event.target.value)} maxLength={300} disabled={Boolean(draft.personalView)} placeholder={searchContent ? "Nhập tên hoặc nội dung cần tìm..." : "Nhập một phần tên tài liệu..."} />
         </label>
         <label className="document-filter-sort">Sắp xếp
           {searchContent && draft.query.trim()
             ? <select aria-label="Sắp xếp kết quả tìm kiếm" value="relevance" disabled><option value="relevance">Theo độ liên quan</option></select>
-            : <select aria-label="Sắp xếp tài liệu" value={`${draft.sortBy}:${draft.sortOrder}`} onChange={(event) => setSort(event.target.value)}>
+            : <select aria-label="Sắp xếp tài liệu" value={`${draft.sortBy}:${draft.sortOrder}`} disabled={Boolean(draft.personalView)} onChange={(event) => setSort(event.target.value)}>
                 <option value="created_at:desc">Mới tạo trước</option>
                 <option value="title:asc">Tên A → Z</option>
                 <option value="title:desc">Tên Z → A</option>
@@ -47,10 +48,11 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
         </div>
       </div>
       {advancedOpen && <div id="document-advanced-filters" className="document-filter-advanced">
-        <label>Phòng ban<select value={draft.departmentId} onChange={(event) => set("departmentId", event.target.value)}><option value="">Tất cả</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
-        <label>Danh mục<select value={draft.categoryId} onChange={(event) => set("categoryId", event.target.value)}><option value="">Tất cả</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
-        {showStatus && <label>Trạng thái<select value={draft.status} onChange={(event) => set("status", event.target.value)}><option value="">Tất cả</option><option value="PENDING">PENDING</option><option value="PROCESSING">PROCESSING</option><option value="READY">READY</option><option value="FAILED">FAILED</option></select></label>}
-        <label>Loại tệp<select value={draft.fileTypeGroup} onChange={(event) => set("fileTypeGroup", event.target.value)}><option value="">Tất cả</option>{FILE_TYPE_FILTER_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.fileTypes.join("/")}</option>)}</select></label>
+        <label>Hiển thị<select value={draft.personalView} onChange={(event) => setPersonalView(event.target.value as DocumentListFilterValues["personalView"])}><option value="">Tất cả tài liệu</option><option value="recent">Tài liệu gần đây</option><option value="bookmarks">Tài liệu đã đánh dấu</option></select></label>
+        <label>Phòng ban<select value={draft.departmentId} disabled={Boolean(draft.personalView)} onChange={(event) => set("departmentId", event.target.value)}><option value="">Tất cả</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
+        <label>Danh mục<select value={draft.categoryId} disabled={Boolean(draft.personalView)} onChange={(event) => set("categoryId", event.target.value)}><option value="">Tất cả</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
+        {showStatus && <label>Trạng thái<select value={draft.status} disabled={Boolean(draft.personalView)} onChange={(event) => set("status", event.target.value)}><option value="">Tất cả</option><option value="PENDING">PENDING</option><option value="PROCESSING">PROCESSING</option><option value="READY">READY</option><option value="FAILED">FAILED</option></select></label>}
+        <label>Loại tệp<select value={draft.fileTypeGroup} disabled={Boolean(draft.personalView)} onChange={(event) => set("fileTypeGroup", event.target.value)}><option value="">Tất cả</option>{FILE_TYPE_FILTER_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.fileTypes.join("/")}</option>)}</select></label>
       </div>}
       <span className="document-filter-status" aria-live="polite">{activeFilterCount > 0 ? `${activeFilterCount} điều kiện đang được áp dụng` : "Chưa áp dụng điều kiện lọc"}</span>
     </form>

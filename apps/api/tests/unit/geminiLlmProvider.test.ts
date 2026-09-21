@@ -18,11 +18,18 @@ test("retries rate limits and server errors but not invalid successful responses
   await expect(new GeminiLlmProvider("https://example.com/v1beta/", "key", "model", 3).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).resolves.toBe("ok");
   expect(retrying).toHaveBeenCalledTimes(3); jest.restoreAllMocks();
   const malformed = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { candidates: [] }));
-  await expect(new GeminiLlmProvider("https://example.com/v1beta/", "key", "model", 3).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).rejects.toThrow("invalid summary");
+  await expect(new GeminiLlmProvider("https://example.com/v1beta/", "key", "model", 3).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).rejects.toThrow("invalid completion");
   expect(malformed).toHaveBeenCalledTimes(1);
 });
 
 test("aborts after the configured timeout", async () => {
   jest.spyOn(global, "fetch").mockImplementation(async (_input, init) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))));
   await expect(new GeminiLlmProvider("https://example.com/v1beta/", "key", "model", 1).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 5 })).rejects.toThrow("aborted");
+});
+
+test("requests native JSON output for structured RAG responses", async () => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { candidates: [{ content: { parts: [{ text: "{}" }] } }] }));
+  await new GeminiLlmProvider("https://example.com/v1beta/", "key", "model", 1).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000, responseFormat: "json" });
+  const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+  expect(body.generationConfig.responseMimeType).toBe("application/json");
 });

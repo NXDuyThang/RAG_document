@@ -1,10 +1,88 @@
 # Current State
 
-- Cập nhật: 2026-09-17.
+- Cập nhật: 2026-09-21.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: Backlog P0–P2 đã hoàn tất ở mức source/test; còn các acceptance vận hành nêu trong phần Blocker.
+- Feature hiện tại: F03.2 đã hoàn tất ở mức source/test; index public-share cần được xác nhận khi khởi động trên MongoDB môi trường vận hành. Acceptance RAG thật của F07 vẫn còn trong phần Blocker.
+
+## F07 — Câu trả lời danh mục trong chatbox — 2026-09-21
+
+- Câu trả lời đếm/liệt kê chỉ nói “tài liệu”, không hiện trạng thái kỹ thuật `READY`. Backend vẫn chỉ lấy tài liệu `READY` và còn quyền đọc.
+- Integration test kiểm tra câu chữ cho cả câu hỏi đếm và liệt kê. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
+
+## F07/F08 — Chatbox và lịch sử cho Admin — 2026-09-21
+
+- Admin có chatbox nổi trên các trang quản trị và mục `Lịch sử hỏi đáp` tại `/admin/history`. Trang lịch sử dùng chung phần hiển thị với User, lấy lịch sử toàn hệ thống qua API đã xác thực và audit; Admin không có thao tác feedback thay User.
+- Liên kết danh mục/citation trong chatbox và lịch sử Admin mở trang `/admin/documents/{id}`. Không thay API hoặc data model; backend vẫn kiểm tra quyền tài liệu và lọc lại citation khi đọc lịch sử.
+- Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
+
+## F07 — Mở rộng hội thoại và đoạn tham chiếu — 2026-09-21
+
+- Màn hình chào chatbox chỉ còn hai câu hỏi mẫu về số lượng và danh sách tài liệu; bỏ hai câu hỏi mẫu về tóm tắt quy trình và liên quan hồ sơ.
+- Chatbox toàn màn hình dùng toàn bộ chiều ngang cho vùng hội thoại và ô nhập. Vùng nhập không có khung ngoài riêng; nút gửi là icon nằm bên trong ô nhập.
+- Icon gửi hiển thị trực tiếp trên nền ô nhập, không có hình tròn bao quanh; vùng bấm và nhãn truy cập vẫn được giữ.
+- Citation trả trọn nội dung từng chunk còn quyền đọc thay vì cắt ở 500 ký tự; giao diện giữ xuống dòng và cho mở rộng toàn bộ nguồn. Bỏ biến `RAG_CITATION_EXCERPT_CHARS` vì không còn giới hạn ký tự hiển thị.
+- Thêm unit test cho đoạn nguồn dài hơn 500 ký tự. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
+
+## F07 — Tinh chỉnh giao diện chatbox — 2026-09-21
+
+- Chế độ toàn màn hình giữ vùng đọc trong cột 820px; scrollbar hội thoại dùng màu Dark Mode và khóa cuộn trang nền khi mở toàn màn hình.
+- Header dùng icon mở rộng/thu nhỏ có nhãn và tooltip, cùng nút đóng `X` ở góc trên phải. Nút tròn góc dưới chỉ hiện khi chatbox đóng. Đoạn trích dẫn tăng line-height lên 1.65.
+- Chỉ thay đổi giao diện, không đổi API hoặc data model. Validation toàn repository: lint, typecheck, 303 unit tests, 117 integration tests và production build PASS.
+
+## F07 — Mở rộng chatbox trong phạm vi tài liệu — 2026-09-21
+
+- Chatbox có chế độ toàn màn hình, bốn câu hỏi mẫu tĩnh và nguồn trích dẫn đóng mặc định, mở bằng thao tác người dùng. Prompt RAG yêu cầu câu trả lời đầy đủ hơn khi context có bằng chứng, vẫn từ chối khi không đủ nguồn.
+- `POST /rag/query` trả thêm `CATALOG` cho câu hỏi đếm/liệt kê metadata tài liệu `READY` trong quyền, có `total_documents` và tối đa 30 mục liên kết toàn tài liệu. Không gọi LLM cho nhánh này; hỏi nội dung vẫn cần citation. Lịch sử danh mục chỉ giữ thông báo chung để không giữ lại tên/số lượng sau khi quyền đổi.
+- Câu hỏi thời tiết và một số chủ đề ngoài phạm vi phổ biến được từ chối trước retrieval; các chủ đề khác vẫn phải qua quy tắc chỉ trả lời từ tài liệu trong prompt. Bộ nhận diện ý định và bộ lọc chủ đề hiện là quy tắc từ khóa, chưa hiểu mọi cách diễn đạt.
+- Validation: lint, typecheck, 303 unit tests, 117 integration tests và production build PASS. Acceptance với dữ liệu/model thật vẫn chờ reindex corpus như ghi ở phần Gemini.
+
+## Chuyển AI runtime sang Gemini — 2026-09-21
+
+- Theo ADR-022, embedding cho chunk và truy vấn, AI Summary, RAG generation và OCR tùy chọn đều dùng Gemini; runtime không khởi tạo Ollama. Cần cấu hình `GEMINI_API_KEY` trong backend để dùng các tác vụ AI. Thiếu key không làm API/đăng nhập ngừng khởi động; tác vụ AI sẽ báo lỗi phụ thuộc cho tới khi có key hợp lệ.
+- `gemini-embedding-001` trả vector 768 chiều với `RETRIEVAL_DOCUMENT` cho chunk và `RETRIEVAL_QUERY` cho truy vấn; đã kiểm tra hợp đồng bằng câu thử vô hại. API hiện tại dùng trường `taskType` và `outputDimensionality` trong từng request của `batchEmbedContents` vì thử nghiệm live cho thấy cấu hình batch-level bị bỏ qua.
+- Dữ liệu cũ vẫn cần reindex có kiểm soát trước khi semantic/RAG hoạt động đầy đủ: kiểm tra read-only tại môi trường hiện tại thấy 6 tài liệu `READY`, 344 chunk có `embedding_model=nomic-embed-text-v2-moe:latest`. Chưa gửi nội dung thật sang Gemini hoặc thay đổi vector hiện có. Mỗi document cần xác nhận chủ dữ liệu chấp thuận chuyển nội dung chunk ra Google, rồi reindex/đối chiếu theo `docs/HANDOFF.md`.
+- Validation toàn repository: lint, typecheck, 303 unit tests, 115 integration tests và production build PASS. Chưa chạy end-to-end Search/RAG với corpus đã reindex hoặc kiểm chứng OCR thật.
+
+## F03 — Chế độ xem tài liệu cá nhân trong bộ lọc — 2026-09-21
+
+- Trang danh sách User/Admin không còn hiển thị sẵn khu vực `Tài liệu của bạn`. Trong `Bộ lọc` > `Hiển thị`, chọn `Tài liệu gần đây` hoặc `Tài liệu đã đánh dấu` rồi `Áp dụng` để thay danh sách thường bằng view tương ứng; `Xóa bộ lọc` quay lại tất cả tài liệu.
+- Các điều kiện metadata/tìm kiếm khác tạm khóa khi chọn view cá nhân vì hai endpoint hiện có chỉ hỗ trợ giới hạn số dòng, chưa hỗ trợ phối hợp filter/phân trang. Giữ giới hạn hiện hành: 8 tài liệu gần đây và 20 bookmark; quyền vẫn do backend kiểm tra.
+- Không đổi API/data model; thêm unit test cho hai view trong trạng thái bộ lọc. Validation toàn repository: lint, typecheck, 298 unit tests, 115 integration tests và production build PASS.
+
+## F08 — Điều chỉnh bố cục lịch sử hỏi đáp — 2026-09-21
+
+- Danh sách lịch sử chiếm toàn bộ chiều rộng khi chưa chọn lượt hỏi. Sau khi chọn, danh sách vẫn rộng hơn trước và khung câu trả lời/nguồn mới xuất hiện; bỏ placeholder chi tiết hiển thị sẵn.
+- Không đổi API/data model; kiểm tra lại toàn repository: lint, typecheck, 297 unit tests, 115 integration tests và production build PASS.
+
+## F03.2 — Public document read-only — 2026-09-21
+
+- Admin có thể tạo/thu hồi một URL public read-only cho document `READY`; token 256-bit chỉ trả một lần và MongoDB chỉ lưu SHA-256 với unique index chống tạo đồng thời.
+- Khách xem tại `/public/documents/{shareToken}` không cần đăng nhập. Response chỉ có metadata tối thiểu và raw text canonical; không có download, preview bytes, media, relation, ID nội bộ, ACL, storage key hoặc checksum.
+- Thu hồi idempotent; share bị vô hiệu ngay khi thu hồi, document bị xóa hoặc rời `READY`. UI Admin hiển thị trạng thái, tự copy URL mới và cho phép thu hồi.
+- Validation toàn repository: lint, typecheck, 297 unit tests, 115 integration tests và production build PASS. Build sinh thành công route động `/public/documents/[shareToken]`.
+- Sửa hồi quy khởi động API: MongoDB Atlas từ chối partial index dùng `$exists: false`; chuyển share active sang `active: true`, xác nhận startup tạo index thành công, `/api/v1/health` trả 200 và login qua web proxy trả 401 đúng cho credential kiểm tra sai. Kiểm tra lại toàn repository: lint, typecheck, 297 unit tests, 115 integration tests và production build PASS.
+
+## F08 — Lịch sử, phản hồi và số liệu — 2026-09-20
+
+- Bổ sung `GET /chats` và `GET /chats/{chatId}`: User chỉ đọc lịch sử của mình, Admin đọc theo nhiệm vụ và được audit. Citation snapshot được lọc lại theo ACL/trạng thái tài liệu hiện tại; response/UI báo khi nguồn không còn khả dụng mà không làm mất câu hỏi/câu trả lời.
+- Bổ sung `POST /feedback` upsert theo `chat_id + user_id`, validation reason/comment, cấm Admin phản hồi thay User và chống race bằng unique index; feedback không tự trở thành prompt hoặc dữ liệu fine-tune.
+- Bổ sung `GET /admin/metrics` chỉ trả count tài liệu chưa xóa, user, query và feedback; trang `/history` và `/admin/metrics` cung cấp UI tương ứng.
+- Chat và feedback có TTL theo `CHAT_RETENTION_DAYS` (mặc định 90 ngày); startup backfill hạn cho chat cũ. Demo 1 không thêm API xóa lịch sử.
+- Validation toàn repository: lint, typecheck, 297 unit tests, 111 integration tests và production build PASS. Build sinh thành công route `/history` và `/admin/metrics`.
+
+## F07 — RAG có trích dẫn, Gemini/Ollama — 2026-09-20
+
+- `POST /api/v1/rag/query` xác thực JWT, validate question/session/filter và dùng hybrid retrieval sau ACL/`READY`; `document_ids` ngoài quyền được xử lý như không tồn tại. Backend kiểm tra quyền lại trước khi dựng context và sau model call, nên thay đổi quyền trong lúc sinh câu trả lời không làm lộ answer/citation.
+- `RagService` giới hạn candidate/Top K/context/concurrency/output bằng environment, loại chunk trùng, không gọi chat model khi thiếu bằng chứng, chống prompt injection bằng system rule và chỉ nhận JSON có citation key thuộc context. Citation DTO do backend dựng từ chunk; `COMPLETED` luôn có nguồn, còn thiếu nguồn trả câu cố định `NO_CONTEXT`.
+- `RAG_LLM_PROVIDER=gemini|ollama` chọn generation qua `LlmProvider`; môi trường hiện tại đã cấu hình Gemini và có thể quay lại Ollama bằng environment/redeploy. Embedding truy vấn và hybrid retrieval vẫn dùng Ollama + Atlas. Gemini key chỉ ở backend environment/header, không nằm trong URL/log/DTO.
+- Mỗi lượt được lưu vào `chats` cùng retrieval config, provider/model, chunk IDs, latency và citation snapshot; startup tạo index user/session. Provider/retrieval lỗi lưu mã an toàn và trả `503`; rate limit cùng circuit breaker không trả câu trả lời giả.
+- Trang `/ask` cho User đặt câu hỏi, phân biệt câu trả lời có nguồn/không đủ nguồn và mở toàn tài liệu từ citation; không tạo anchor cấp câu/đoạn. API/UI lịch sử và feedback được triển khai tiếp ở F08.
+- Hỏi đáp được hiển thị bằng icon chat cố định ở góc phải dưới các trang User; bấm icon mở/thu nhỏ chatbox nhiều lượt trong cùng `session_id`, giữ từng câu trả lời và nguồn ngay trong luồng hội thoại. Điểm menu riêng được bỏ và `/ask` cũ chuyển về kho tài liệu. Đây là thay đổi UI, không bổ sung streaming hoặc thay đổi hợp đồng RAG.
+- Validation sau khi chuyển sang chatbox nổi: lint, typecheck, 297 unit tests, 111 integration tests và production build PASS.
+- Test mới bao phủ hợp lệ, body sai, chưa xác thực, document ngoài quyền/không tồn tại, `NO_CONTEXT` không gọi LLM, prompt injection, JSON/citation lỗi và retry, ACL bị thu hồi trong lúc sinh, provider/embedding lỗi, circuit breaker và rate limit. Acceptance với dữ liệu/model thật chưa chạy vì blocker dataset/index hiện có.
+- Validation toàn repository: lint, typecheck, 291 unit tests, 101 integration tests và production build PASS. Build trong sandbox bị chặn `spawn EPERM` khi Next.js tạo worker; chạy lại ngoài sandbox hoàn tất và sinh route `/ask` thành công.
 
 ## F03/F05 — Trang View Document có URL riêng — 2026-09-17
 
@@ -91,7 +169,7 @@
 ### P2 — Vai trò AI toàn hệ thống — 2026-09-10
 
 - `docs/AI_ROLE.md` xác định chuỗi giá trị AI từ OCR, embedding, semantic/hybrid retrieval, AI Summary đến RAG có nguồn và feedback; mỗi bước nêu lợi ích người dùng, output kiểm chứng, fallback và trạng thái triển khai thật.
-- Ranh giới được chốt rõ: NKS/JWT, ACL, validation, trạng thái xử lý, sort/filter, RRF, relation chính thức và canonical content không do AI quyết định. RAG/F08 vẫn được ghi là đặc tả chưa triển khai, không mô tả như capability đang chạy.
+- Ranh giới được chốt rõ: NKS/JWT, ACL, validation, trạng thái xử lý, sort/filter, RRF, relation chính thức và canonical content không do AI quyết định. History/feedback F08 đã được triển khai nhưng không tự biến phản hồi thành ground truth.
 - ADR-017 và các tài liệu phạm vi/kiến trúc/bảo mật/bàn giao dẫn chiếu cùng chính sách. Sub-feature chỉ thay đổi tài liệu, không đổi API/data model/runtime. Validation toàn repository: source/status audit, lint, typecheck, 223 unit tests, 87 integration tests và production build PASS.
 
 ### F04 — AI Summary sau upload — 2026-09-10
@@ -393,6 +471,8 @@
 - Integration test dùng adapter in-memory có cùng contract repository; kết nối và lệnh `ping` bằng production artifact tới Atlas đã PASS trong lượt này.
 - F04 chưa thể chuyển `DONE`: `data/demo/documents.csv` có 25 dòng `PENDING_DOWNLOAD`, không có tệp nguồn trong repository. Tự tải/đổi manifest thuộc luồng thu thập, xác minh dữ liệu F09 và không được giả định trong F04. Phải đợi bước 2 của mục Bước tiếp theo.
 - F06 đã hoàn thành ở mức source và fixture xác định; chưa chạy acceptance semantic/hybrid trực tiếp trên Atlas vì chưa có document nguồn đã xác minh đạt `READY` và cần xác nhận Atlas Vector Search index ở môi trường vận hành.
+- F07 đã hoàn thành ở mức source/test nhưng chưa chuyển `DONE`: chưa có tài liệu nguồn `READY` và `rag_questions.csv` ở trạng thái `VERIFIED` để đo citation validity, no-answer accuracy và groundedness; chưa chạy end-to-end Atlas + Ollama embedding + Gemini thật. Việc gọi Gemini thật còn cần xác nhận chủ dữ liệu đã chấp thuận gửi question/chunk đã lọc quyền ra Google.
+- F08 không còn blocker mã nguồn. Cần xác nhận startup tạo/backfill TTL index trên MongoDB môi trường vận hành; TTL của MongoDB chạy bất đồng bộ nên việc xóa vật lý không xảy ra chính xác ngay tại thời điểm hết hạn.
 
 ## File liên quan
 

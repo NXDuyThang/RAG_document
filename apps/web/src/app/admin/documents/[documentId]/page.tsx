@@ -87,6 +87,10 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [documentHighlight, setDocumentHighlight] = useState("");
   const [linkMode, setLinkMode] = useState<"INTERNAL" | "EXTERNAL">("INTERNAL");
   const [showRelationForm, setShowRelationForm] = useState(false);
+  const [publicShareActive, setPublicShareActive] = useState(false);
+  const [publicShareCreatedAt, setPublicShareCreatedAt] = useState<string | null>(null);
+  const [publicShareUrl, setPublicShareUrl] = useState("");
+  const [publicShareMessage, setPublicShareMessage] = useState("");
   const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc) && !isEditing);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
@@ -104,10 +108,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   async function load() {
     try {
-      const [docRes, listRes, relRes] = await Promise.all([
+      const [docRes, listRes, relRes, shareRes] = await Promise.all([
         fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } }),
         fetch(`${apiBase}/documents`, { headers: { authorization: `Bearer ${token}` } }),
-        fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } })
+        fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } }),
+        fetch(`${apiBase}/documents/${documentId}/public-share`, { headers: { authorization: `Bearer ${token}` } })
       ]);
       
       if (!docRes.ok) throw new Error("Tài liệu không tồn tại hoặc không đủ quyền truy cập.");
@@ -133,6 +138,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       
       const relBody = await relRes.json();
       setRelations(relBody.data);
+      if (shareRes.ok) {
+        const shareBody = await shareRes.json();
+        setPublicShareActive(Boolean(shareBody.data?.active));
+        setPublicShareCreatedAt(shareBody.data?.created_at ?? null);
+      }
     } catch (e: any) {
       setError(e.message || "Lỗi tải dữ liệu");
     }
@@ -164,6 +174,31 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     const blob = await response.blob(); const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.click();
     URL.revokeObjectURL(url); setBusy(false);
+  }
+
+  async function createPublicShare() {
+    setBusy(true); setError(""); setPublicShareMessage(""); setPublicShareUrl("");
+    try {
+      const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error?.message || "Không thể tạo liên kết công khai.");
+      const url = `${window.location.origin}/public/documents/${body.data.token}`;
+      setPublicShareActive(true); setPublicShareCreatedAt(body.data.created_at); setPublicShareUrl(url);
+      try { await navigator.clipboard.writeText(url); setPublicShareMessage("Đã tạo và sao chép liên kết công khai."); }
+      catch { setPublicShareMessage("Đã tạo liên kết. Hãy sao chép URL hiển thị bên dưới."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể tạo liên kết công khai."); }
+    finally { setBusy(false); }
+  }
+
+  async function revokePublicShare() {
+    if (!confirm("Thu hồi liên kết công khai? Người đang có liên kết sẽ không thể xem tài liệu nữa.")) return;
+    setBusy(true); setError(""); setPublicShareMessage("");
+    try {
+      const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error("Không thể thu hồi liên kết công khai.");
+      setPublicShareActive(false); setPublicShareCreatedAt(null); setPublicShareUrl(""); setPublicShareMessage("Đã thu hồi liên kết công khai.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể thu hồi liên kết công khai."); }
+    finally { setBusy(false); }
   }
 
   async function createRelation(e: FormEvent<HTMLFormElement>) {
@@ -424,7 +459,9 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   return (
     <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
-      <div className="document-detail-toolbar"><a href="/admin/documents">← Quay lại trang tài liệu</a>{doc && <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />}</div>
+      <div className="document-detail-toolbar"><a href="/admin/documents">← Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><button type="button" className={publicShareActive ? "danger-btn" : "btn-secondary"} disabled={busy || (!publicShareActive && doc.status !== "READY")} onClick={() => void (publicShareActive ? revokePublicShare() : createPublicShare())}>{publicShareActive ? "Thu hồi liên kết public" : "Tạo liên kết public"}</button><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
+      {publicShareMessage && <p className="public-share-message" aria-live="polite">{publicShareMessage}</p>}
+      {publicShareActive && <div className="public-share-status"><strong>Đang chia sẻ công khai</strong>{publicShareCreatedAt && <span>Tạo ngày {formatDate(publicShareCreatedAt)}</span>}{publicShareUrl && <label>URL vừa tạo<input value={publicShareUrl} readOnly onFocus={(event) => event.currentTarget.select()} /></label>}</div>}
       {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       

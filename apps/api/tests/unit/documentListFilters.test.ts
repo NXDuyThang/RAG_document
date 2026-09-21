@@ -34,6 +34,16 @@ describe("document list filter query", () => {
     )).toBe(true);
   });
 
+  it("treats recent and bookmarked documents as exclusive personal views", () => {
+    for (const personalView of ["recent", "bookmarks"] as const) {
+      const filters = { ...emptyDocumentListFilters, personalView };
+      expect(countActiveDocumentFilters(filters)).toBe(1);
+      expect(isDefaultDocumentListFilters(filters)).toBe(false);
+      expect(shouldShowDocumentFilterReset(filters, emptyDocumentListFilters)).toBe(true);
+      expect(buildDocumentListQuery(filters, 1)).not.toContain("personalView");
+    }
+  });
+
   it("serializes metadata filters and full local date boundaries", () => {
     const query = new URLSearchParams(buildDocumentListQuery({
       ...emptyDocumentListFilters,

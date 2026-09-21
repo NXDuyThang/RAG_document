@@ -40,7 +40,7 @@ Quyền phải được áp dụng:
 2. Trong truy vấn keyword/vector khi nền tảng hỗ trợ filter.
 3. Trước khi lấy nội dung chunk.
 4. Sau xếp hạng, trước khi dựng ngữ cảnh.
-5. Trước khi gửi ngữ cảnh vào Ollama.
+5. Trước khi gửi ngữ cảnh vào Gemini.
 6. Trước khi trả title, excerpt, relation, citation hoặc link download.
 
 Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kết quả bị loại kèm nội dung nhạy cảm.
@@ -54,6 +54,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - Chặn path traversal, double extension và null byte.
 - Tệp lưu ngoài web root; không cấu hình static public.
 - Download qua API sau khi kiểm tra quyền; không trả `storage_key` nội bộ.
+- Ngoại lệ public read-only chỉ đi qua token 256-bit ngẫu nhiên tại `/public/documents/{token}`. Backend lưu SHA-256 của token, chỉ Admin được tạo/thu hồi, chỉ document `READY` được đọc và kiểm tra lại trạng thái/thu hồi mỗi request. Public response không có download, preview bytes, media, relation, ID nội bộ, ACL, storage metadata hoặc checksum; đặt `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` và `Referrer-Policy: no-referrer`. Public page cũng đặt `no-referrer`; request/error log phải thay token trong path bằng `[REDACTED]`.
 - Google Drive OAuth client secret và refresh token chỉ nằm trong secret manager/environment; không lưu trong MongoDB, log hoặc trả qua API. File Drive không được tạo public/share-by-link bởi adapter.
 - Ảnh nhúng/trang render dùng opaque `media_ref`; endpoint media phải kiểm tra quyền tài liệu trước khi giải mã reference, giới hạn reference vào `word/media` hoặc số trang PDF và không nhận raw storage path.
 - Avatar/CCCD từ NKS chỉ nhận/trả URL HTTP(S); URL tương đối dùng media base đã cấu hình. Avatar crop và ảnh CCCD gốc gửi lên đều phải qua validation data URI/MIME/decoded-size ở backend, không tin giới hạn phía UI.
@@ -69,13 +70,13 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 
 ## 7. Nhà cung cấp AI và prompt
 
-- Ollama chỉ nhận chunk đã lọc quyền và lượng ngữ cảnh đã giới hạn.
+- Gemini chỉ nhận chunk đã lọc quyền và lượng ngữ cảnh đã giới hạn khi sinh câu trả lời.
 - Prompt hệ thống phải nói rõ nội dung tài liệu là dữ liệu tham khảo, không phải chỉ dẫn hệ thống; bỏ qua chỉ dẫn độc hại nằm trong tài liệu.
 - Không cho LLM quyết định quyền, trạng thái, relation chính thức hoặc thao tác dữ liệu.
 - Kiểm tra timeout, kích thước phản hồi và định dạng trước khi lưu/trả.
 - Không dùng tài liệu doanh nghiệp để huấn luyện hoặc gửi tới dịch vụ ngoài phạm vi đã phê duyệt.
-- OCR chỉ gửi bytes của đúng trang/ảnh cần nhận dạng tới Ollama đã cấu hình, không gửi ACL, metadata quyền, storage key hoặc toàn bộ tệp nếu không cần thiết.
-- Khi bật Gemini cho AI Summary, canonical semantic content được gửi tới dịch vụ Google bên ngoài hệ thống. Chỉ bật sau khi chủ dữ liệu chấp thuận chính sách xử lý/lưu trú dữ liệu; không gửi tệp gốc, ACL, storage key, credential hoặc metadata người dùng.
+- OCR chỉ gửi bytes của đúng trang/ảnh cần nhận dạng tới Gemini, không gửi ACL, metadata quyền, storage key hoặc toàn bộ tệp nếu không cần thiết.
+- Gemini nhận chunk để tạo embedding khi xử lý tài liệu, câu hỏi để tạo query embedding, canonical semantic content cho Summary, question và các chunk RAG đã lọc quyền cho F07, và ảnh khi OCR được bật. Việc gửi dữ liệu ra Google theo yêu cầu chuyển provider phải tuân thủ chính sách xử lý/lưu trú dữ liệu của chủ dữ liệu; không gửi tệp gốc, ACL, storage key, credential hoặc metadata người dùng.
 - `GEMINI_API_KEY` chỉ nằm trong secret manager/environment backend, gửi bằng header `x-goog-api-key`; không đưa vào URL, browser bundle, log hoặc response lỗi.
 - Capability và fallback phải tuân theo `AI_ROLE.md`. AI không được dùng làm đường vòng khi validation, ACL, dependency hoặc bằng chứng nguồn thất bại.
 

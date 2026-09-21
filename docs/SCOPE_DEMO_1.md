@@ -14,6 +14,7 @@
 - Nhận PDF có lớp văn bản hoặc trang scan, DOCX, DOC, XLS và XLSX.
 - Kiểm tra quyền tải lên, phần mở rộng, MIME, dung lượng và metadata bắt buộc.
 - Lưu tệp gốc trong vùng không public; lưu checksum, phiên bản và trạng thái.
+- Admin có thể phát hành/thu hồi URL public read-only riêng cho document `READY`. URL không cho tải tệp gốc, không lộ relation tới tài liệu khác và không đổi nghĩa access level `PUBLIC` nội bộ.
 - Xem danh sách, chi tiết và bản trình bày PDF bằng PDF.js; PDF dùng tệp gốc, DOC/DOCX/XLS/XLSX dùng PDF rendition do LibreOffice headless tạo sau khi kiểm tra quyền. Tệp gốc vẫn có thể tải xuống, cập nhật metadata, xóa và xử lý lại.
 - Admin chỉnh sửa bản văn bản có cấu trúc dùng cho trình xem web theo kiểu soạn thảo trực tiếp (đoạn, tiêu đề, danh sách, bảng và định dạng cơ bản); thao tác này không sửa tệp gốc và không phải workflow soạn thảo/phê duyệt.
 - Trạng thái xử lý: `PENDING`, `PROCESSING`, `READY`, `FAILED`.
@@ -27,9 +28,9 @@
 ### 1.4 Xử lý và tìm kiếm
 
 - Trích xuất văn bản và giữ trang/tiêu đề/vị trí nguồn khi có thể.
-- OCR cơ bản bằng model ảnh Ollama cho trang PDF không có đủ text và ảnh nhúng DOCX; ảnh chỉ được tải qua API đã kiểm tra quyền tài liệu.
+- OCR cơ bản bằng Gemini Vision cho trang PDF không có đủ text và ảnh nhúng DOCX khi bật; ảnh chỉ được tải qua API đã kiểm tra quyền tài liệu.
 - Chuẩn hóa Unicode và khoảng trắng ở mức tối thiểu; không viết lại nội dung.
-- Chia đoạn có overlap; tạo embedding bằng Ollama.
+- Chia đoạn có overlap; tạo embedding bằng Gemini qua `EmbeddingProvider`.
 - Lưu chunk và embedding trong MongoDB Atlas; dùng Atlas Vector Search.
 - Tìm kiếm từ khóa, ngữ nghĩa và kết hợp; lọc theo metadata và quyền.
 - Sau xử lý, tạo AI Summary ngắn từ canonical semantic content như dữ liệu dẫn xuất; lỗi summary không chặn tài liệu đạt `READY`.
@@ -37,9 +38,10 @@
 ### 1.5 RAG
 
 - Cấu hình Top K, giới hạn ngữ cảnh và timeout bằng biến môi trường.
-- Ollama chỉ nhận các chunk đã qua kiểm tra quyền.
+- Gemini chỉ nhận các chunk đã qua kiểm tra quyền; cả embedding truy vấn và chat generation đều dùng Gemini. Chunk cũ phải được reindex bằng cùng model trước khi truy hồi vector.
 - Câu trả lời có trích dẫn tên tài liệu, mã, phiên bản và trang/vị trí khi có.
 - Nếu không đủ nguồn, hệ thống trả thông báo không đủ thông tin thay vì suy đoán.
+- Chatbox có thể đếm/liệt kê tài liệu `READY` người hỏi được xem từ metadata đã lọc quyền; đây là kết quả danh mục, không phải câu trả lời nội dung RAG. Câu hỏi mẫu trong giao diện là chuỗi tĩnh, không do AI tự gợi ý.
 
 ### 1.6 Theo dõi
 

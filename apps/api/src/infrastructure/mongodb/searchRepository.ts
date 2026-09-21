@@ -1,7 +1,7 @@
 import { Collection, Db, ObjectId, type Document, type Filter } from "mongodb";
 import type { UserRecord } from "../../domain/auth/types";
 import { DocumentAccessService } from "../../domain/access/DocumentAccessService";
-import type { SearchCandidate, SearchDocument, SearchInput, SearchRepository } from "../../domain/search/types";
+import type { AuthorizedDocumentFilters, SearchCandidate, SearchDocument, SearchRepository } from "../../domain/search/types";
 import { countLiteralOccurrences, identifierTerms, keywordTextQuery } from "../../domain/search/queryTerms";
 import type { ChunkContentType } from "../../domain/processing/types";
 import { buildMongoReadableDocumentFilter, type MongoAccessDocument } from "./documentAccessFilters";
@@ -58,7 +58,7 @@ export class MongoSearchRepository implements SearchRepository {
     await this.chunks.createIndex({ content: "text" }, { name: "chunks_content_text", default_language: "none" });
   }
 
-  async findAuthorizedDocuments(user: UserRecord, filters: Pick<SearchInput, "department_id" | "category_id" | "file_type" | "file_types">): Promise<SearchDocument[]> {
+  async findAuthorizedDocuments(user: UserRecord, filters: AuthorizedDocumentFilters): Promise<SearchDocument[]> {
     const query: Filter<SearchDocumentDb> = {
       ...buildMongoReadableDocumentFilter(this.access, user, "CONSUME"),
       status: "READY",
@@ -68,6 +68,7 @@ export class MongoSearchRepository implements SearchRepository {
     if (filters.category_id) query.category_id = new ObjectId(filters.category_id);
     if (filters.file_type) query.file_type = filters.file_type;
     if (filters.file_types) query.file_type = { $in: filters.file_types };
+    if (filters.document_ids) query._id = { $in: filters.document_ids.map((id) => new ObjectId(id)) };
     const documents = await this.documents.find(query, { projection: { document_code: 1, title: 1, description: 1, version: 1 } }).sort({ _id: 1 }).toArray();
     return documents.map((document) => ({ id: document._id.toHexString(), document_code: document.document_code, title: document.title, description: document.description, version: document.version }));
   }

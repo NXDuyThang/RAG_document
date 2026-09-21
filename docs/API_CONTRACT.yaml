@@ -904,6 +904,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -912,6 +914,82 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/DependencyUnavailable'
+
+  /documents/{documentId}/public-share:
+    get:
+      tags: [Documents]
+      operationId: getPublicDocumentShareStatus
+      summary: Lấy trạng thái liên kết công khai; chỉ Admin và không trả token
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Trạng thái chia sẻ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicDocumentShareStatusResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Documents]
+      operationId: createPublicDocumentShare
+      summary: Phát hành liên kết công khai read-only cho tài liệu READY
+      description: Token chỉ được trả một lần; gửi lại khi đang active trả 409.
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '201':
+          description: Đã tạo liên kết
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicDocumentShareCreatedResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Documents]
+      operationId: revokePublicDocumentShare
+      summary: Thu hồi liên kết công khai; idempotent khi không có share active
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '204': { description: Đã thu hồi hoặc không có liên kết active }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /public/documents/{shareToken}:
+    get:
+      tags: [Public Documents]
+      operationId: getPublicDocument
+      summary: Xem nội dung read-only bằng token công khai
+      description: Không trả ID nội bộ, ACL, relation, storage metadata hoặc tệp gốc.
+      security: []
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+      responses:
+        '200':
+          description: Nội dung công khai tối thiểu
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+            X-Robots-Tag:
+              schema: { type: string, example: 'noindex, nofollow' }
+            Referrer-Policy:
+              schema: { type: string, example: no-referrer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicDocumentResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /documents/{documentId}/media/{mediaRef}:
     get:
@@ -1345,6 +1423,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1459,7 +1539,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     DependencyUnavailable:
-      description: MongoDB, storage hoặc Ollama tạm thời không khả dụng
+      description: MongoDB, storage, embedding hoặc LLM provider tạm thời không khả dụng
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -1793,6 +1873,41 @@ components:
         created_by: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    PublicDocumentShareStatusResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [active, created_at]
+          properties:
+            active: { type: boolean }
+            created_at: { type: string, format: date-time, nullable: true }
+    PublicDocumentShareCreatedResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [token, created_at]
+          properties:
+            token: { type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: Chỉ trả một lần khi tạo. }
+            created_at: { type: string, format: date-time }
+    PublicDocumentResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [document_code, title, description, file_type, version, updated_at, content]
+          properties:
+            document_code: { type: string, nullable: true }
+            title: { type: string }
+            description: { type: string, nullable: true }
+            file_type: { $ref: '#/components/schemas/FileType' }
+            version: { type: string, nullable: true }
+            updated_at: { type: string, format: date-time }
+            content: { type: string, description: Nội dung trích xuất read-only; không phải bytes tệp gốc. }
     UpdateDocumentRequest:
       type: object
       minProperties: 1
@@ -2168,29 +2283,44 @@ components:
       properties:
         data:
           type: object
-          required: [chat_id, status, answer, citations]
+          required: [chat_id, session_id, status, answer, citations, latency_ms]
           properties:
             chat_id: { type: string }
             session_id: { type: string }
-            status: { type: string, enum: [COMPLETED, NO_CONTEXT] }
+            status: { type: string, enum: [COMPLETED, CATALOG, NO_CONTEXT] }
             answer: { type: string }
             citations:
               type: array
               items: { $ref: '#/components/schemas/Citation' }
+            documents:
+              type: array
+              description: Chỉ có với câu hỏi danh mục; tối đa 30 tài liệu READY còn quyền đọc.
+              items:
+                type: object
+                required: [document_id, document_title]
+                properties:
+                  document_id: { type: string }
+                  document_title: { type: string }
+                  document_code: { type: string }
+                  version: { type: string }
+            total_documents: { type: integer, description: Tổng số tài liệu READY phù hợp còn quyền đọc; chỉ có với CATALOG. }
             latency_ms: { type: integer }
 
     Chat:
       type: object
-      required: [id, session_id, question, status, citations, latency_ms, created_at]
+      required: [id, session_id, question, status, citations, citations_unavailable, latency_ms, created_at]
       properties:
         id: { type: string }
         session_id: { type: string }
         question: { type: string }
         answer: { type: string, nullable: true }
-        status: { type: string, enum: [COMPLETED, NO_CONTEXT, FAILED] }
+        status: { type: string, enum: [COMPLETED, CATALOG, NO_CONTEXT, FAILED] }
         citations:
           type: array
           items: { $ref: '#/components/schemas/Citation' }
+        citations_unavailable:
+          type: boolean
+          description: True khi ít nhất một citation snapshot bị ẩn do ACL, trạng thái hoặc việc xóa tài liệu hiện tại.
         latency_ms: { type: integer }
         created_at: { type: string, format: date-time }
     ChatListResponse:
@@ -2206,6 +2336,7 @@ components:
       type: object
       required: [chat_id, rating]
       additionalProperties: false
+      description: NOT_HELPFUL bắt buộc reason; HELPFUL không nhận reason. OTHER bắt buộc comment khác rỗng sau trim.
       oneOf:
         - properties:
             rating: { type: string, enum: [HELPFUL] }
@@ -2221,7 +2352,7 @@ components:
         comment: { type: string, maxLength: 2000 }
     Feedback:
       type: object
-      required: [id, chat_id, user_id, rating, created_at]
+      required: [id, chat_id, user_id, rating, reason, comment, created_at, updated_at]
       properties:
         id: { type: string }
         chat_id: { type: string }

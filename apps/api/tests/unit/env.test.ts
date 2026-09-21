@@ -22,21 +22,16 @@ function validEnvironment(): NodeJS.ProcessEnv {
     CHUNK_SIZE_WORDS: "700",
     CHUNK_OVERLAP_WORDS: "100",
     PROCESSING_STALE_MINUTES: "30",
-    OLLAMA_BASE_URL: "http://127.0.0.1:11434",
-    OLLAMA_CHAT_MODEL: "test-chat-model",
-    OLLAMA_EMBEDDING_MODEL: "test-embedding-model",
     EMBEDDING_DIMENSIONS: "768",
-    OLLAMA_TIMEOUT_MS: "30000",
     AI_SUMMARY_ENABLED: "true",
-    AI_SUMMARY_PROVIDER: "ollama",
+    AI_SUMMARY_PROVIDER: "gemini",
     AI_SUMMARY_TIMEOUT_MS: "60000",
     AI_SUMMARY_MAX_INPUT_CHARS: "24000",
     AI_SUMMARY_MAX_OUTPUT_CHARS: "2000",
     GEMINI_API_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/",
-    GEMINI_API_KEY: "",
+    GEMINI_API_KEY: "test-key",
     GEMINI_SUMMARY_MODEL: "gemini-2.5-flash",
     OCR_ENABLED: "true",
-    OLLAMA_OCR_MODEL: "test-vision-model",
     OCR_MAX_PAGES: "20",
     OCR_MIN_TEXT_CHARACTERS: "40",
     OCR_TIMEOUT_MS: "120000",
@@ -47,6 +42,14 @@ function validEnvironment(): NodeJS.ProcessEnv {
     RAG_TOP_K: "6",
     RAG_MAX_CONTEXT_TOKENS: "6000",
     RAG_MIN_VECTOR_SCORE: "0.55",
+    RAG_LLM_PROVIDER: "gemini",
+    RAG_LLM_TIMEOUT_MS: "60000",
+    RAG_MAX_CONCURRENT_REQUESTS: "4",
+    RAG_MAX_ANSWER_CHARS: "4000",
+    RAG_CIRCUIT_FAILURE_THRESHOLD: "3",
+    RAG_CIRCUIT_OPEN_MS: "30000",
+    GEMINI_RAG_MODEL: "gemini-2.5-flash",
+    CHAT_RETENTION_DAYS: "90",
     LOG_LEVEL: "info",
     LOGIN_RATE_LIMIT_PER_15_MINUTES: "10",
     SEARCH_RATE_LIMIT_PER_MINUTE: "60",
@@ -83,6 +86,15 @@ describe("environment configuration", () => {
     );
   });
 
+  it("rejects a non-positive chat retention period", () => {
+    const source = validEnvironment();
+    source.CHAT_RETENTION_DAYS = "0";
+
+    expect(() => validateEnv(source)).toThrow(
+      "Invalid environment variables: CHAT_RETENTION_DAYS",
+    );
+  });
+
   it.each([
     "AI_SUMMARY_TIMEOUT_MS",
     "AI_SUMMARY_MAX_INPUT_CHARS",
@@ -96,12 +108,20 @@ describe("environment configuration", () => {
     );
   });
 
-  it("requires a Gemini API key only when Gemini summary is enabled", () => {
+  it("keeps authentication available when the Gemini key is not yet configured", () => {
     const source = validEnvironment();
-    source.AI_SUMMARY_PROVIDER = "gemini";
-    expect(() => validateEnv(source)).toThrow("Invalid environment variables: GEMINI_API_KEY");
-    source.GEMINI_API_KEY = "test-key";
+    source.GEMINI_API_KEY = "";
+    expect(validateEnv(source).GEMINI_API_KEY).toBe("");
     expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("gemini");
+  });
+
+  it("rejects Ollama as the active AI provider", () => {
+    const source = validEnvironment();
+    source.RAG_LLM_PROVIDER = "ollama";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: RAG_LLM_PROVIDER");
+    source.RAG_LLM_PROVIDER = "gemini";
+    source.AI_SUMMARY_PROVIDER = "ollama";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: AI_SUMMARY_PROVIDER");
   });
 
   it("rejects an invalid MongoDB DNS server", () => {
@@ -124,8 +144,8 @@ describe("environment configuration", () => {
 
   it("requires an OCR model when OCR is enabled", () => {
     const source = validEnvironment();
-    source.OLLAMA_OCR_MODEL = "";
-    expect(() => validateEnv(source)).toThrow("Invalid environment variables: OLLAMA_OCR_MODEL");
+    source.GEMINI_OCR_MODEL = "";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: GEMINI_OCR_MODEL");
   });
 
   it("accepts PDF rendition configuration", () => {

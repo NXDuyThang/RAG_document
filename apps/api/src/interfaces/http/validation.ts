@@ -133,12 +133,29 @@ export const schemas = {
   updateCategory: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), description: z.string().trim().max(1000).nullable().optional(), status: masterStatus.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   documentId: z.object({ documentId: objectId }),
   documentMedia: z.object({ documentId: objectId, mediaRef: z.string().regex(/^(?:docx-[A-Za-z0-9_-]+|pdf-page-[1-9]\d{0,5})$/u).max(500) }),
+  publicShareToken: z.object({ shareToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/u, "Invalid public share token") }),
   listDocuments: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional(), file_types: queryFileTypes, access_level: accessLevel.optional(), created_from: z.coerce.date().optional(), created_to: z.coerce.date().optional(), sort_by: z.enum(["created_at", "title"]).default("created_at"), sort_order: z.enum(["asc", "desc"]).default("desc") })
     .refine((value) => !value.created_from || !value.created_to || value.created_from <= value.created_to, { path: ["created_to"], message: "created_to must be on or after created_from" })
     .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
   recentlyOpened: z.strictObject({ limit: z.coerce.number().int().min(1).max(20).default(8) }),
   search: z.strictObject({ query: z.string().trim().min(1).max(1000), mode: z.enum(["KEYWORD", "SEMANTIC", "HYBRID"]).default("HYBRID"), department_id: objectId.optional(), category_id: objectId.optional(), file_type: fileType.optional(), file_types: queryFileTypes, page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) })
     .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
+  ragQuery: z.strictObject({
+    question: z.string().trim().min(1).max(3000),
+    session_id: z.string().trim().min(1).max(100).optional(),
+    filters: z.strictObject({
+      department_id: objectId.optional(),
+      category_id: objectId.optional(),
+      document_ids: z.array(objectId).max(50).optional(),
+    }).optional(),
+  }),
+  listChats: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), session_id: z.string().trim().min(1).max(100).optional(), user_id: objectId.optional() }),
+  chatId: z.object({ chatId: objectId }),
+  feedback: z.strictObject({ chat_id: objectId, rating: z.enum(["HELPFUL", "NOT_HELPFUL"]), reason: z.enum(["WRONG_SOURCE", "MISSING_INFORMATION", "IRRELEVANT", "OTHER"]).optional(), comment: z.string().trim().max(2000).optional() }).superRefine((value, context) => {
+    if (value.rating === "NOT_HELPFUL" && !value.reason) context.addIssue({ code: z.ZodIssueCode.custom, path: ["reason"], message: "Reason is required for NOT_HELPFUL feedback" });
+    if (value.rating === "HELPFUL" && value.reason) context.addIssue({ code: z.ZodIssueCode.custom, path: ["reason"], message: "Reason is only valid for NOT_HELPFUL feedback" });
+    if (value.reason === "OTHER" && !value.comment) context.addIssue({ code: z.ZodIssueCode.custom, path: ["comment"], message: "Comment is required when reason is OTHER" });
+  }),
   uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
   updateDocument: z.strictObject({ document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), title: z.string().trim().min(1).max(300).optional(), description: z.string().trim().max(2000).nullable().optional().transform(v => v === "" ? undefined : v), category_id: objectId.optional(), department_id: objectId.optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional(), version: z.string().trim().max(50).nullable().optional().transform(v => v === "" ? undefined : v) }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   updateStructuredDocument: z.strictObject({ expected_revision: z.number().int().min(0), structured_document: structuredDocument }),

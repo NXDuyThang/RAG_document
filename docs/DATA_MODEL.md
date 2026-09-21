@@ -186,6 +186,30 @@ Chỉ mục:
 - Unique `{ user_id: 1, document_id: 1 }`.
 - `{ user_id: 1, bookmarked_at: -1 }`.
 
+## 5.3. document_public_shares
+
+```ts
+{
+  _id: ObjectId;
+  document_id: ObjectId;
+  token_hash: string;
+  active: boolean;
+  created_by: ObjectId;
+  created_at: Date;
+  revoked_by?: ObjectId;
+  revoked_at?: Date;
+}
+```
+
+Token là 256-bit ngẫu nhiên; chỉ lưu SHA-256, không lưu token thô. Chỉ Admin tạo/thu hồi và mỗi document chỉ có tối đa một share chưa thu hồi. Backend kiểm tra lại document `READY`, chưa xóa và share chưa thu hồi ở từng request. Response public chỉ có metadata tối thiểu cùng raw text canonical, không trả document ID, ACL, relation, storage key, checksum hoặc bytes tệp gốc.
+
+Cleanup tài liệu xóa các share liên quan; trong khoảng soft-delete tới cleanup, public service vẫn từ chối vì document đã bị đánh dấu xóa.
+
+Chỉ mục:
+
+- Unique `{ token_hash: 1 }`.
+- Unique một phần `{ document_id: 1 }` khi `active: true` (MongoDB không hỗ trợ `$exists: false` trong partial index). Thu hồi đặt `active: false` cùng `revoked_at`.
+
 ## 6. document_chunks
 
 ```ts
@@ -231,6 +255,8 @@ Chỉ mục:
 - Atlas Vector Search index trên `embedding`; filter fields phải cho phép lọc `document_id` hoặc metadata quyền được chọn trong thiết kế F06.
 
 `document_chunks` là dữ liệu dẫn xuất để tìm kiếm và có thể xóa/tạo lại từ `document_contents`. Không sửa chunk trực tiếp. Không coi metadata quyền trong chunk là nguồn sự thật độc lập. Quyền hiện hành được xác định từ Document; nếu denormalize để tối ưu, F02/F06 phải có cơ chế đồng bộ và test chống quyền cũ.
+
+Sau ADR-022, chunk mới có `embedding_model=GEMINI_EMBEDDING_MODEL` và `embedding` đúng `EMBEDDING_DIMENSIONS`. Chunk Ollama cũ phải được reindex từ `document_contents`; cùng số chiều không làm hai vector model tương thích.
 
 Khi dựng DTO search/citation, `page_number` trong OpenAPI lấy từ `page_from`; `source_location` dùng cho DOCX hoặc vị trí không có số trang. Không được tự tạo số trang nếu parser không cung cấp.
 
@@ -399,14 +425,16 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
     min_vector_score: number;
     search_mode: "KEYWORD" | "SEMANTIC" | "HYBRID";
   };
+  llm_provider?: "ollama" | "gemini";
   llm_model?: string;
   latency_ms: number;
   error_code?: string;
   created_at: Date;
+  expires_at: Date;                // created_at + CHAT_RETENTION_DAYS
 }
 ```
 
-Chỉ mục: `{ user_id: 1, created_at: -1 }`, `{ session_id: 1, created_at: 1 }`.
+Chỉ mục: `{ user_id: 1, created_at: -1, _id: -1 }`, `{ session_id: 1, created_at: -1, _id: -1 }`, `{ created_at: -1, _id: -1 }` cho Admin và TTL `{ expires_at: 1 }` với `expireAfterSeconds: 0`. Cặp `created_at + _id` là tie-break ổn định cho phân trang.
 
 ## 10. feedback
 
@@ -420,10 +448,13 @@ Chỉ mục: `{ user_id: 1, created_at: -1 }`, `{ session_id: 1, created_at: 1 }
   comment?: string;
   created_at: Date;
   updated_at: Date;
+  expires_at: Date;                // cùng hạn với chat tương ứng
 }
 ```
 
-Chỉ mục: unique `{ chat_id: 1, user_id: 1 }` để một người chỉ có một đánh giá hiện hành cho một lượt trả lời.
+Chỉ mục: unique `{ chat_id: 1, user_id: 1 }` để một người chỉ có một đánh giá hiện hành cho một lượt trả lời; TTL `{ expires_at: 1 }` với `expireAfterSeconds: 0` để feedback không sống lâu hơn chat.
+
+Retention lịch sử cấu hình bằng `CHAT_RETENTION_DAYS`, mặc định 90 ngày. Startup backfill `expires_at` cho chat cũ trước khi tạo TTL index. MongoDB TTL dọn bất đồng bộ nên thời điểm xóa vật lý có thể trễ ngắn so với hạn; Demo 1 không cung cấp API xóa lịch sử thủ công.
 
 ## 11. audit_logs
 

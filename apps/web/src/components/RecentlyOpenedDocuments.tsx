@@ -10,10 +10,9 @@ import { documentsChangedEvent } from "./documentEvents";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 type ShelfDocument = RecentlyOpenedDocumentDto | BookmarkedDocumentDto;
 
-export default function RecentlyOpenedDocuments({ admin = false }: { admin?: boolean }) {
+export default function RecentlyOpenedDocuments({ admin = false, view }: { admin?: boolean; view: "recent" | "bookmarks" }) {
   const [recent, setRecent] = useState<RecentlyOpenedDocumentDto[]>([]);
   const [bookmarks, setBookmarks] = useState<BookmarkedDocumentDto[]>([]);
-  const [activeTab, setActiveTab] = useState<"recent" | "bookmarks">("recent");
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
 
@@ -37,13 +36,13 @@ export default function RecentlyOpenedDocuments({ admin = false }: { admin?: boo
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal).catch((reason: unknown) => {
-      if (!(reason instanceof DOMException && reason.name === "AbortError")) setError("Không thể tải tài liệu gần đây và đã đánh dấu.");
+      if (!(reason instanceof DOMException && reason.name === "AbortError")) setError("Không thể tải danh sách tài liệu đã chọn.");
     });
     return () => controller.abort();
   }, [load]);
 
   useEffect(() => {
-    const refresh = () => { void load().catch(() => setError("Không thể tải tài liệu gần đây và đã đánh dấu.")); };
+    const refresh = () => { void load().catch(() => setError("Không thể tải danh sách tài liệu đã chọn.")); };
     window.addEventListener(documentBookmarksChangedEvent, refresh);
     window.addEventListener(documentsChangedEvent, refresh);
     window.addEventListener("focus", refresh);
@@ -73,17 +72,13 @@ export default function RecentlyOpenedDocuments({ admin = false }: { admin?: boo
     finally { setBusyId(""); }
   }
 
-  const documents: ShelfDocument[] = activeTab === "recent" ? recent : bookmarks;
+  const documents: ShelfDocument[] = view === "recent" ? recent : bookmarks;
   return <section className="document-activity" aria-labelledby="document-activity-heading">
     <div className="document-activity-heading">
-      <h3 id="document-activity-heading">Tài liệu của bạn</h3>
-      <div className="document-activity-tabs" role="tablist" aria-label="Loại tài liệu cá nhân">
-        <button type="button" role="tab" aria-selected={activeTab === "recent"} className={activeTab === "recent" ? "active" : ""} onClick={() => setActiveTab("recent")}>Gần đây ({recent.length})</button>
-        <button type="button" role="tab" aria-selected={activeTab === "bookmarks"} className={activeTab === "bookmarks" ? "active" : ""} onClick={() => setActiveTab("bookmarks")}>Đã đánh dấu ({bookmarks.length})</button>
-      </div>
+      <h3 id="document-activity-heading">{view === "recent" ? "Tài liệu gần đây" : "Tài liệu đã đánh dấu"}</h3>
     </div>
     {error && <p className="document-activity-error" aria-live="polite">{error}</p>}
-    {documents.length === 0 ? <p className="document-activity-empty">{activeTab === "recent" ? "Chưa có tài liệu mở gần đây." : "Chưa có tài liệu được đánh dấu."}</p> : <div className="document-activity-list" role="tabpanel">
+    {documents.length === 0 ? <p className="document-activity-empty">{view === "recent" ? "Chưa có tài liệu mở gần đây." : "Chưa có tài liệu được đánh dấu."}</p> : <div className="document-activity-list">
       {documents.map((document) => {
         const bookmarked = bookmarks.some((item) => item.id === document.id);
         const timestamp = "recently_opened_at" in document ? document.recently_opened_at : document.bookmarked_at;

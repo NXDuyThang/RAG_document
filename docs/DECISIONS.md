@@ -115,3 +115,23 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-14; thay thế phần chọn provider của ADR-003/ADR-016, không thay đổi embedding, OCR hoặc RAG.
 - Quyết định: AI Summary chọn `ollama` hoặc `gemini` bằng `AI_SUMMARY_PROVIDER`, vẫn đi qua `LlmProvider`; Ollama là mặc định. Gemini dùng REST `generateContent`, API key chỉ đọc từ `GEMINI_API_KEY` ở môi trường runtime và không xuất hiện trong URL, source, log hoặc DTO.
 - Lý do: cho phép dùng Gemini để tạo bản tóm tắt theo yêu cầu mới mà không khóa domain processing vào SDK/provider, không thay đổi nguồn canonical và không làm lỗi model chặn tài liệu đạt `READY`.
+
+## ADR-020 — Gemini hoặc Ollama cho RAG generation
+
+- Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-20; mở rộng ADR-003/ADR-019 cho F07 nhưng không thay embedding hoặc OCR.
+- Quyết định: F07 chọn `gemini` hoặc `ollama` bằng `RAG_LLM_PROVIDER` qua cùng `LlmProvider`; triển khai hiện tại cấu hình Gemini và có thể chuyển lại Ollama chỉ bằng environment/redeploy. `GEMINI_RAG_MODEL` tách khỏi model Summary. Embedding truy vấn, embedding chunk và hybrid retrieval tiếp tục dùng Ollama/Atlas.
+- Bảo mật: chỉ question và context đã pre-filter ACL, giới hạn Top K/context mới được gửi provider. Backend kiểm tra ACL lại trước và sau model call, tự dựng citation từ chunk, không gửi JWT, ACL, storage key, secret hoặc tệp gốc. Chỉ bật Gemini sau khi chủ dữ liệu chấp thuận xử lý dữ liệu ngoài hệ thống.
+- Lý do: cho phép vận hành F07 trong giai đoạn hiện tại mà không khóa domain RAG vào một nhà cung cấp và giữ đường quay lại Ollama không cần sửa nghiệp vụ.
+
+## ADR-021 — Public read-only dùng share token riêng
+
+- Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-21; là ngoại lệ có kiểm soát cho ADR-004/ADR-006.
+- `access_level=PUBLIC` tiếp tục nghĩa là công khai nội bộ cho User đã xác thực. Public Internet dùng `document_public_shares`, token ngẫu nhiên 256-bit và chỉ lưu SHA-256.
+- Chỉ Admin tạo/thu hồi và document phải `READY`. Public route chỉ trả metadata tối thiểu cùng raw text canonical, không cung cấp tệp gốc, relation, media hoặc dữ liệu ACL/nội bộ. Thu hồi, xóa hoặc rời `READY` làm link mất hiệu lực ngay.
+
+## ADR-022 — Chuyển toàn bộ AI runtime sang Gemini
+
+- Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-21; thay thế lựa chọn provider Ollama trong ADR-003/ADR-016/ADR-019/ADR-020 và phần Ollama của Demo 1. Giữ `EmbeddingProvider`, `LlmProvider`, `OcrProvider` làm boundary; không đổi MongoDB Atlas, quyền, tệp gốc hoặc canonical content.
+- Chunk tài liệu được nhúng bằng `gemini-embedding-001` với `RETRIEVAL_DOCUMENT`; truy vấn Search/RAG dùng cùng model, cùng `EMBEDDING_DIMENSIONS` với `RETRIEVAL_QUERY`. Mặc định 768 chiều để khớp Atlas index hiện có. Summary và RAG generation dùng Gemini; OCR khi bật dùng Gemini Vision. Không còn request runtime tới Ollama.
+- Dữ liệu đã nhúng bằng Ollama phải được reindex từ canonical content trước khi semantic Search/RAG có nguồn Gemini. Không trộn vector hai model hoặc giả định cùng 768 chiều là tương thích. Reindex theo từng tài liệu được kiểm tra, không tự phát hành batch trên dữ liệu thật.
+- Gửi chunk, câu hỏi, nội dung tóm tắt và ảnh OCR tới Google theo tác vụ; key chỉ ở backend, không log dữ liệu nhạy cảm. Việc chuyển này có thể phát sinh chi phí và phải kiểm tra hạn mức/model/index trong môi trường vận hành.

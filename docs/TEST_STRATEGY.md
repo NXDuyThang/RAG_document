@@ -28,7 +28,7 @@ Không dùng tiêu chí mơ hồ như “không mất quá nhiều nội dung”
 - Upload lỗi → FAILED; retry không tạo chunk trùng.
 - CRUD user/department/category/document/relation với 401/403/404/409.
 - Keyword/vector/hybrid search có access filter.
-- Ollama được mock ở test thông thường với response/timeout/error xác định.
+- Gemini được mock ở test thông thường với response/timeout/error xác định; adapter embedding/OCR/generation kiểm tra contract mà không gửi dữ liệu thật. Kiểm tra live chỉ dùng câu thử vô hại.
 - Xóa document xử lý chunk, relation và file.
 
 ### 2.3 End-to-end
@@ -87,7 +87,7 @@ Trong môi trường thử nghiệm được mô tả rõ:
 
 - API thông thường: p95 ≤ 2 giây với 50 người dùng đồng thời.
 - Search: p95 ≤ 3 giây với tối đa 100.000 chunk.
-- RAG: p95 ≤ 15 giây hoặc lỗi được kiểm soát; phụ thuộc phần cứng Ollama.
+- RAG: p95 ≤ 15 giây hoặc lỗi được kiểm soát; phụ thuộc Gemini embedding/generation và Atlas retrieval.
 - Upload API trả Document/PENDING trong ≤ 3 giây.
 - PDF text-based tối đa 100 trang đạt READY theo mục tiêu ≤ 5 phút trong cấu hình demo đã ghi nhận.
 

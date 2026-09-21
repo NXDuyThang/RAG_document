@@ -36,6 +36,7 @@ export default function DocumentsPage() {
   const bookmarks = useDocumentBookmarks(apiBase, token);
 
   const loadDocuments = useCallback(async () => {
+    if (filters.personalView) return;
     setBusy(true); setError("");
     try {
       const endpoint = isSearching
@@ -77,11 +78,12 @@ export default function DocumentsPage() {
   }
 
   return (
-    <UserLayout title={isSearching ? "Kết quả tìm kiếm" : "Tài liệu được phép truy cập"} count={isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
+    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Tài liệu được phép truy cập"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
       <div className="document-list-page">
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
+        {filters.personalView ? <RecentlyOpenedDocuments view={filters.personalView} /> : <>
         {!busy && !error && (isSearching ? searchResults.length === 0 : documents.length === 0) && <p className="document-empty">Không có tài liệu phù hợp trong quyền truy cập của bạn.</p>}
         {!isSearching && <DocumentViewToggle value={viewMode} disabled={busy} onChange={changeView} />}
         {!isSearching && viewMode === "grid" && <div className="grid-view">
@@ -128,7 +130,7 @@ export default function DocumentsPage() {
           ))}
         </section>}
         <div className="document-pagination"><button className="secondary" disabled={busy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {isSearching ? searchMeta.page : meta.page} / {Math.max(isSearching ? searchMeta.total_pages : meta.total_pages, 1)} · {isSearching ? `${searchMeta.total_matches} vị trí` : `${meta.total} tài liệu`}</span><button className="secondary" disabled={busy || page >= (isSearching ? searchMeta.total_pages : meta.total_pages)} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
-        <RecentlyOpenedDocuments />
+        </>}
       </div>
     </UserLayout>
   );

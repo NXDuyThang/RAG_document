@@ -245,6 +245,26 @@ export interface BookmarkedDocumentDto extends DocumentDto {
   bookmarked_at: string;
 }
 
+export interface PublicDocumentShareStatusResponse {
+  data: { active: boolean; created_at: string | null };
+}
+
+export interface PublicDocumentShareCreatedResponse {
+  data: { token: string; created_at: string };
+}
+
+export interface PublicDocumentResponse {
+  data: {
+    document_code: string | null;
+    title: string;
+    description: string | null;
+    file_type: FileType;
+    version: string | null;
+    updated_at: string;
+    content: string;
+  };
+}
+
 export type RelationType = "REFERENCES" | "ATTACHMENT" | "REPLACES" | "RELATED";
 
 export interface DocumentRelationDto {
@@ -298,4 +318,77 @@ export interface SearchResultDto {
 export interface SearchResponse {
   data: SearchResultDto[];
   meta: { page: number; limit: number; total: number; total_matches: number; total_documents: number; total_occurrences: number; total_pages: number };
+}
+
+export interface RagCitationDto {
+  document_id: string;
+  document_code?: string;
+  document_title: string;
+  version?: string;
+  page_number?: number;
+  source_location?: string;
+  chunk_id: string;
+  excerpt: string;
+}
+
+export interface RagRequest {
+  question: string;
+  session_id?: string;
+  filters?: { department_id?: string; category_id?: string; document_ids?: string[] };
+}
+
+export interface RagResponse {
+  data: {
+    chat_id: string;
+    session_id: string;
+    status: "COMPLETED" | "CATALOG" | "NO_CONTEXT";
+    answer: string;
+    citations: RagCitationDto[];
+    documents?: { document_id: string; document_title: string; document_code?: string; version?: string }[];
+    total_documents?: number;
+    latency_ms: number;
+  };
+}
+
+export interface ChatDto {
+  id: string;
+  session_id: string;
+  question: string;
+  answer: string | null;
+  status: "COMPLETED" | "CATALOG" | "NO_CONTEXT" | "FAILED";
+  citations: RagCitationDto[];
+  citations_unavailable: boolean;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface ChatListResponse {
+  data: ChatDto[];
+  meta: { page: number; limit: number; total: number; total_pages: number };
+}
+
+export type FeedbackRating = "HELPFUL" | "NOT_HELPFUL";
+export type FeedbackReason = "WRONG_SOURCE" | "MISSING_INFORMATION" | "IRRELEVANT" | "OTHER";
+
+export interface FeedbackRequest {
+  chat_id: string;
+  rating: FeedbackRating;
+  reason?: FeedbackReason;
+  comment?: string;
+}
+
+export interface FeedbackDto extends Omit<FeedbackRequest, "reason" | "comment"> {
+  id: string;
+  user_id: string;
+  reason: FeedbackReason | null;
+  comment: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminMetricsDto {
+  documents_by_status: Record<"PENDING" | "PROCESSING" | "READY" | "FAILED", number>;
+  total_users: number;
+  total_queries: number;
+  feedback: { helpful: number; not_helpful: number };
 }

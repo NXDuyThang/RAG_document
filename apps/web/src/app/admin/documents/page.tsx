@@ -126,13 +126,14 @@ export default function AdminDocumentsPage() {
 
   const documentListPath = `/documents?${buildDocumentListQuery(filters, page)}`;
   const loadDocuments = useCallback(async () => {
+    if (filters.personalView) return;
     setListBusy(true); setError("");
     try {
       const response = await request(documentListPath);
       setDocuments(response.data); setMeta(response.meta);
     } catch { setError("Không thể tải danh sách tài liệu."); }
     finally { setListBusy(false); }
-  }, [documentListPath, request]);
+  }, [documentListPath, filters.personalView, request]);
 
   // Initial load
   useEffect(() => { void loadReferenceData(); }, [loadReferenceData]);
@@ -141,13 +142,14 @@ export default function AdminDocumentsPage() {
 
   // Auto reload for processing documents
   useEffect(() => {
+    if (filters.personalView) return;
     const hasProcessing = documents.some(d => d.status === "PENDING" || d.status === "PROCESSING");
     if (!hasProcessing) return;
     const interval = setInterval(() => {
       request(documentListPath).then(res => { setDocuments(res.data); setMeta(res.meta); }).catch(() => {});
     }, 3000);
     return () => clearInterval(interval);
-  }, [documentListPath, documents, request]);
+  }, [documentListPath, documents, filters.personalView, request]);
 
   function uploadWithProgress(path: string, form: FormData): Promise<any> {
     return new Promise((resolve, reject) => {
@@ -243,7 +245,7 @@ export default function AdminDocumentsPage() {
   return (
     <AdminLayout
       title="Tài liệu"
-      count={meta.total}
+      count={filters.personalView ? undefined : meta.total}
       activePath="/admin/documents"
       sidebarAction={
         <button className="primary-btn" onClick={() => setIsUploadOpen(true)}>
@@ -256,6 +258,7 @@ export default function AdminDocumentsPage() {
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && !isUploadOpen && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
+        {filters.personalView ? <RecentlyOpenedDocuments admin view={filters.personalView} /> : <>
         {!listBusy && documents.length === 0 && !error && <p className="document-empty">Không có tài liệu phù hợp với bộ lọc.</p>}
         <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
         {viewMode === "grid" && <div className="grid-view">
@@ -305,7 +308,7 @@ export default function AdminDocumentsPage() {
           </table>
         </div>}
         <div className="document-pagination"><button className="secondary" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {meta.page} / {Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><button className="secondary" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
-        <RecentlyOpenedDocuments admin />
+        </>}
       </div>
 
       {isUploadOpen && (

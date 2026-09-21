@@ -14,11 +14,18 @@ test("retries 5xx responses but not malformed successful responses", async () =>
   await expect(new OllamaLlmProvider("http://127.0.0.1:11434", "model", 2).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).resolves.toBe("ok");
   expect(retrying).toHaveBeenCalledTimes(2); jest.restoreAllMocks();
   const malformed = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: {} }));
-  await expect(new OllamaLlmProvider("http://127.0.0.1:11434", "model", 3).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).rejects.toThrow("invalid summary");
+  await expect(new OllamaLlmProvider("http://127.0.0.1:11434", "model", 3).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).rejects.toThrow("invalid completion");
   expect(malformed).toHaveBeenCalledTimes(1);
 });
 
 test("aborts after the configured timeout", async () => {
   jest.spyOn(global, "fetch").mockImplementation(async (_input, init) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))));
   await expect(new OllamaLlmProvider("http://127.0.0.1:11434", "model", 1).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 5 })).rejects.toThrow("aborted");
+});
+
+test("requests native JSON output for structured RAG responses", async () => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: { content: "{}" } }));
+  await new OllamaLlmProvider("http://127.0.0.1:11434", "model", 1).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000, responseFormat: "json" });
+  const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+  expect(body.format).toBe("json");
 });

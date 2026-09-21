@@ -1,5 +1,18 @@
 # Handoff
 
+## Chatbox F07
+
+- Kết quả `CATALOG` dùng metadata tài liệu `READY` từ `SearchRepository.findAuthorizedDocuments`; câu hỏi danh mục phù hợp theo tiêu đề, mã hoặc mô tả. Danh sách hiển thị tối đa 30 tài liệu đầu, `total_documents` vẫn là tổng số phù hợp. Không cần cấu hình môi trường mới.
+- Câu hỏi danh mục không dùng embedding/LLM. Câu hỏi nội dung tiếp tục cần chunk có quyền, model và citation. Cần reindex embedding cũ trước khi kiểm thử RAG với corpus thật; xem mục tái lập chỉ mục bên dưới.
+- Lịch sử trả thông báo chung cho `CATALOG`, không lưu tên hoặc tổng số vì quyền có thể thay đổi sau câu hỏi. Chatbox giữ câu trả lời danh mục trong phiên trang hiện tại.
+
+## Public document read-only
+
+- API startup phải tạo index của `document_public_shares`; tài khoản MongoDB cần quyền `createIndex`. Unique partial index `document_id` lọc `active: true`; không dùng `$exists: false` vì MongoDB Atlas từ chối biểu thức đó và API sẽ không khởi động (khi đó cả đăng nhập cũng lỗi).
+- Admin chỉ tạo link cho document `READY`. Token chỉ xuất hiện trong response tạo một lần; database chỉ giữ SHA-256 nên không thể lấy lại URL cũ. Nếu mất URL, Admin thu hồi rồi tạo link mới.
+- URL Web là `/public/documents/{token}`; Web gọi `GET /api/v1/public/documents/{token}` không kèm JWT. Cả Web và API public phải đi qua HTTPS trong production vì token là bearer capability.
+- Thu hồi share, soft-delete document hoặc chuyển document khỏi `READY` làm link mất hiệu lực ở request tiếp theo. Không thêm route public download/preview/media/relation.
+
 ## Tái lập chỉ mục nội dung
 
 - Admin có thể gọi `POST /api/v1/documents/{documentId}/process/reindex` cho tài liệu `READY` đã có `document_contents` để bổ sung schema chunk mới hoặc tạo lại embedding mà không tải lại tệp.
@@ -30,7 +43,7 @@ Không cần đọc toàn bộ repository trước khi bắt đầu một featur
 
 - Node.js LTS và npm.
 - MongoDB Atlas project/cluster có quyền tạo search index.
-- Ollama chạy cục bộ.
+- Gemini API key được cấu hình trong backend environment; không cần Ollama cục bộ.
 - Thư mục lưu tệp có quyền ghi và không nằm trong public web root.
 
 Biến môi trường phải được mô tả trong `.env.example`; không đưa giá trị bí mật vào tài liệu hoặc commit.
@@ -52,7 +65,7 @@ Biến môi trường phải được mô tả trong `.env.example`; không đư
 4. Chạy `npm run dev` để khởi động Web và API đồng thời.
 5. Kiểm tra `GET /api/v1/health`; endpoint này là liveness và không yêu cầu JWT.
 
-F00 chỉ validate cấu hình MongoDB/Ollama khi API khởi động, chưa kết nối các dependency này. Build production chạy `contracts`, sau đó `api`, rồi `web`; API artifact nằm tại `apps/api/dist/server.js`.
+API validate cấu hình MongoDB/Gemini khi khởi động; endpoint health không kiểm tra độ sẵn sàng của Gemini. Build production chạy `contracts`, sau đó `api`, rồi `web`; API artifact nằm tại `apps/api/dist/server.js`.
 
 ### Vận hành F01
 
@@ -92,10 +105,10 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 ### Vận hành F04
 
 - API khởi động bảo đảm index thường của `document_chunks`/`document_extractions`, chuyển lease hết hạn sang `FAILED/PROCESSING_STALE`, rồi enqueue các tài liệu `PENDING` chưa xóa.
-- OCR mặc định tắt. Để bật OCR cơ bản, đặt `OCR_ENABLED=true`, cài model ảnh đúng `OLLAMA_OCR_MODEL`, rồi cấu hình `OCR_MAX_PAGES`, `OCR_MIN_TEXT_CHARACTERS`, `OCR_TIMEOUT_MS` và `OCR_MAX_IMAGE_BYTES`. Model phải hỗ trợ trường `images` của Ollama `/api/chat`; OCR không dùng `OLLAMA_CHAT_MODEL` hay embedding model thay thế ngầm.
+- OCR mặc định tắt. Để bật OCR cơ bản qua Gemini Vision, đặt `OCR_ENABLED=true`, cấu hình `GEMINI_OCR_MODEL`, `OCR_MAX_PAGES`, `OCR_MIN_TEXT_CHARACTERS`, `OCR_TIMEOUT_MS` và `OCR_MAX_IMAGE_BYTES`. Ảnh được gửi tới Google qua `generateContent` dạng inline data có giới hạn kích thước.
 - PDF/DOCX đã xử lý trước khi có OCR/media reference phải dùng `process/reextract`; `reindex` không thể dựng ảnh hoặc text OCR từ canonical cũ. Endpoint `GET /documents/{id}/media/{mediaRef}` kiểm tra ACL trước khi đọc tệp gốc và không chấp nhận raw storage path.
-- Ollama phải có model đúng `OLLAMA_EMBEDDING_MODEL`; vector trả về phải đúng `EMBEDDING_DIMENSIONS`. Pipeline chỉ gửi nội dung chunk theo batch, không gửi metadata quyền hay tệp gốc.
-- AI Summary dùng Ollama mặc định hoặc Gemini khi đặt `AI_SUMMARY_PROVIDER=gemini`. Với Gemini, cấu hình `GEMINI_API_BASE_URL`, `GEMINI_SUMMARY_MODEL` và secret `GEMINI_API_KEY` chỉ ở backend runtime/secret manager; không commit key. Các giới hạn dùng `AI_SUMMARY_TIMEOUT_MS`, `AI_SUMMARY_MAX_INPUT_CHARS`, `AI_SUMMARY_MAX_OUTPUT_CHARS`; input là canonical semantic content đã cắt giới hạn, không phải tệp gốc. Khi provider lỗi, document vẫn `READY` với `ai_summary_status=FAILED`; reindex/reextract sẽ thử lại. Không log prompt, key hoặc summary.
+- Gemini Embedding dùng `GEMINI_EMBEDDING_MODEL` (mặc định `gemini-embedding-001`) và `EMBEDDING_DIMENSIONS` (mẫu 768); vector trả về phải đúng kích thước. Chunk dùng `RETRIEVAL_DOCUMENT`, Search/RAG dùng `RETRIEVAL_QUERY`. Pipeline chỉ gửi nội dung chunk theo batch, không gửi metadata quyền hay tệp gốc. Không cần Ollama local.
+- AI Summary dùng Gemini; cấu hình `GEMINI_API_BASE_URL`, `GEMINI_SUMMARY_MODEL` và secret `GEMINI_API_KEY` chỉ ở backend runtime/secret manager; không commit key. Các giới hạn dùng `AI_SUMMARY_TIMEOUT_MS`, `AI_SUMMARY_MAX_INPUT_CHARS`, `AI_SUMMARY_MAX_OUTPUT_CHARS`; input là canonical semantic content đã cắt giới hạn, không phải tệp gốc. Khi provider lỗi, document vẫn `READY` với `ai_summary_status=FAILED`; reindex/reextract sẽ thử lại. Không log prompt, key hoặc summary.
 - Sau khi bật AI Summary và restart API, startup tự chuyển các tài liệu `READY` chưa có summary hoặc từng `DISABLED` sang re-index `CONTENT`, rồi hàng đợi tạo summary bằng provider hiện hành. Đây là migration một lần cho dữ liệu dẫn xuất; summary `READY` hoặc `FAILED` không tự chạy lại. Trong thời gian re-index, tài liệu tạm rời `READY` nên không tham gia Search/RAG. Nếu thiếu `document_contents`, summary được đánh dấu `FAILED/SUMMARY_NO_CANONICAL_CONTENT` và Admin phải re-extract đúng tài liệu từ tệp gốc.
 - Tạo Atlas Vector Search index tên bằng `MONGODB_VECTOR_INDEX` trên collection `document_chunks`. Với cấu hình mẫu `EMBEDDING_DIMENSIONS=768`, dùng definition:
 
@@ -118,8 +131,25 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 - API vẫn cung cấp `GET /api/v1/search` với ba mode `KEYWORD`, `SEMANTIC`, `HYBRID` để giữ tương thích backend. UI nhiều tài liệu cũ không còn điểm vào; `/search` và `/admin/search` chuyển hướng về kho tương ứng. Trang chi tiết `READY` mở mặc định ở `Xem văn bản có liên kết`; tìm keyword tương đối/tuyệt đối chỉ xuất hiện tại chế độ này. Chỉ PDF hiển thị thêm `Xem văn bản gốc`.
 - Startup tạo text index `documents_search_text` trên mã/tiêu đề/mô tả và `document_chunks_search_text` trên nội dung với `default_language: none` để không stem sai tiếng Việt. Cả Search F06 và từ khóa trong `GET /documents` dùng lại `documents_search_text`; không tạo text index thứ hai trên collection `documents`.
 - Semantic/hybrid dùng Atlas Vector Search index `MONGODB_VECTOR_INDEX` mô tả ở F04. Filter `document_id` phải tồn tại trong definition; API luôn lấy danh sách document `READY` có quyền trước rồi đưa danh sách đó vào keyword và vector retrieval.
-- `SEARCH_KEYWORD_CANDIDATES`, `SEARCH_VECTOR_CANDIDATES`, `SEARCH_RRF_K`, `EMBEDDING_DIMENSIONS`, `OLLAMA_EMBEDDING_MODEL` và `SEARCH_RATE_LIMIT_PER_MINUTE` phải khớp môi trường. Keyword vẫn dùng được khi Ollama lỗi; semantic/hybrid trả `503 DEPENDENCY_UNAVAILABLE`.
+- `SEARCH_KEYWORD_CANDIDATES`, `SEARCH_VECTOR_CANDIDATES`, `SEARCH_RRF_K`, `EMBEDDING_DIMENSIONS`, `GEMINI_EMBEDDING_MODEL` và `SEARCH_RATE_LIMIT_PER_MINUTE` phải khớp môi trường. Keyword vẫn dùng được khi Gemini lỗi; semantic/hybrid trả `503 DEPENDENCY_UNAVAILABLE`.
 - Structured log Search chỉ có mode, latency và các count; không ghi query, chunk đầy đủ, vector hoặc ACL. Search response chỉ trả metadata tài liệu an toàn, excerpt tối đa và trang/vị trí nguồn.
+
+### Vận hành F07
+
+- Endpoint `POST /api/v1/rag/query` và trang `/ask` dùng hybrid retrieval F06. Chỉ document `READY`, chưa xóa và trong ACL mới vào candidate pool; backend đọc lại quyền trước khi dựng context và sau model call trước khi trả answer/citation.
+- Runtime AI dùng Gemini cho RAG generation, query/document embedding, AI Summary và OCR tùy chọn. Cấu hình `GEMINI_RAG_MODEL`, `GEMINI_EMBEDDING_MODEL`, `GEMINI_SUMMARY_MODEL`, `GEMINI_OCR_MODEL`, `GEMINI_API_KEY`; `AI_SUMMARY_PROVIDER` và `RAG_LLM_PROVIDER` chỉ nhận `gemini`. Thiếu key không chặn khởi động hoặc đăng nhập, nhưng các tác vụ AI sẽ thất bại cho đến khi backend có key hợp lệ.
+- Chunk cũ nhúng bằng Ollama không tương thích vector Gemini dù đều 768 chiều. Trước khi nghiệm thu semantic/RAG, Admin phải reindex từng document `READY` từ canonical content qua `POST /documents/{id}/process/reindex`, chờ `READY`, kiểm tra `embedding_model=GEMINI_EMBEDDING_MODEL` và vector/index đúng chiều; không chạy batch tự động. Tài liệu không có canonical content cần re-extract riêng. Giữ checksum/tệp gốc và đối chiếu kết quả trước khi tiếp tục document kế tiếp.
+- Chỉ bật Gemini sau khi chủ dữ liệu chấp thuận việc question và chunk đã lọc quyền được gửi tới Google. API key không được đưa vào URL, source, browser, log hoặc DTO. F07 không gửi JWT, ACL, storage key, metadata người dùng hay tệp gốc.
+- Các giới hạn vận hành gồm `RAG_TOP_K`, `RAG_MAX_CONTEXT_TOKENS`, `RAG_MIN_VECTOR_SCORE`, `RAG_LLM_TIMEOUT_MS`, `RAG_MAX_CONCURRENT_REQUESTS`, `RAG_MAX_ANSWER_CHARS`, `RAG_CIRCUIT_FAILURE_THRESHOLD`, `RAG_CIRCUIT_OPEN_MS` và `RAG_RATE_LIMIT_PER_MINUTE`. Trích dẫn trả toàn bộ chunk đã kiểm tra quyền, không cắt ở 500 ký tự.
+- `COMPLETED` chỉ được trả khi model dùng ít nhất một citation key hợp lệ; citation DTO do backend dựng từ chunk. Thiếu bằng chứng trả `NO_CONTEXT` mà không gọi chat model; provider/retrieval lỗi trả `503`, không dùng kiến thức model để bù nguồn.
+- Startup tạo index timeline và TTL của `chats`; F08 dùng cùng repository để đọc lịch sử.
+
+### Vận hành F08
+
+- `CHAT_RETENTION_DAYS` là số ngày giữ chat và feedback, mặc định 90. Khi startup, chat cũ chưa có `expires_at` được backfill từ `created_at`; MongoDB TTL xóa bất đồng bộ. Thay đổi giá trị chỉ áp dụng trực tiếp cho chat mới; muốn đổi hạn hàng loạt cho dữ liệu cũ phải dùng migration được duyệt riêng.
+- `GET /chats` chỉ trả lịch sử của User; Admin có thể xem toàn hệ thống hoặc lọc `user_id`, và lượt xem Admin được ghi audit không chứa question/answer. Khi đọc, citation snapshot luôn được lọc lại bằng ACL/trạng thái hiện tại; câu hỏi/câu trả lời vẫn giữ nhưng UI báo nguồn không còn khả dụng.
+- `POST /feedback` là upsert idempotent theo `chat_id + user_id`; unique index và retry duplicate-key chống race. Admin không được phản hồi thay User. Feedback chỉ dùng cho đo lường thủ công, không được đưa thẳng vào prompt hoặc fine-tune.
+- `GET /admin/metrics` chỉ trả count tài liệu chưa soft-delete, user, query và hai loại feedback; không trả nội dung câu hỏi, câu trả lời hoặc tài liệu. Demo 1 không có API xóa lịch sử thủ công.
 
 ### Chuẩn hóa bảng F04
 

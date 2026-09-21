@@ -171,7 +171,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       setShareState("COPIED");
       window.setTimeout(() => setShareState("IDLE"), 2_000);
     } catch {
-      setError("Không thể sao chép liên kết. Vui lòng sao chép URL trên thanh địa chỉ.");
+      setError("Không thể sao chép liên kết nội bộ. Vui lòng sao chép URL trên thanh địa chỉ.");
     }
   }
 
@@ -357,7 +357,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       <div className="document-detail-toolbar">
         <a href="/documents">← Quay lại trang tài liệu</a>
         {doc && <div className="document-detail-actions">
-          <button type="button" className="btn-secondary" onClick={() => void copyShareUrl()}>{shareState === "COPIED" ? "Đã sao chép" : "Sao chép liên kết"}</button>
+          <button type="button" className="btn-secondary" onClick={() => void copyShareUrl()}>{shareState === "COPIED" ? "Đã sao chép" : "Sao chép liên kết nội bộ"}</button>
           <button type="button" className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>{busy ? "Đang tải…" : "Tải bản gốc"}</button>
           <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
         </div>}

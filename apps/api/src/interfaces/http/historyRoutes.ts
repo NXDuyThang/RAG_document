@@ -1,0 +1,32 @@
+import { Router } from "express";
+import { getRequestId } from "../../common/middleware/requestLogger";
+import { AuthService } from "../../domain/auth/AuthService";
+import { HistoryService } from "../../domain/history/HistoryService";
+import type { ChatListQuery, FeedbackInput } from "../../domain/history/types";
+import { authenticate, requireAdmin } from "./authMiddleware";
+import { schemas, validate } from "./validation";
+
+export function createHistoryRouter(auth: AuthService, service: HistoryService): Router {
+  const router = Router();
+  const logged = authenticate(auth);
+  router.get("/chats", logged, validate("query", schemas.listChats), async (req, res, next) => {
+    try {
+      const query = req.validated as ChatListQuery;
+      const result = await service.list(query, req.currentUser!, getRequestId(req));
+      res.json({ data: result.chats, meta: { page: query.page, limit: query.limit, total: result.total, total_pages: Math.ceil(result.total / query.limit) } });
+    } catch (error) { next(error); }
+  });
+  router.get("/chats/:chatId", logged, validate("params", schemas.chatId), async (req, res, next) => {
+    try { res.json({ data: await service.get((req.validated as { chatId: string }).chatId, req.currentUser!, getRequestId(req)) }); }
+    catch (error) { next(error); }
+  });
+  router.post("/feedback", logged, validate("body", schemas.feedback), async (req, res, next) => {
+    try { res.json({ data: await service.upsertFeedback(req.validated as FeedbackInput, req.currentUser!) }); }
+    catch (error) { next(error); }
+  });
+  router.get("/admin/metrics", logged, requireAdmin(auth), validate("query", schemas.emptyQuery), async (req, res, next) => {
+    try { res.json({ data: await service.adminMetrics(req.currentUser!) }); }
+    catch (error) { next(error); }
+  });
+  return router;
+}

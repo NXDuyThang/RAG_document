@@ -16,8 +16,7 @@ Express API (TypeScript)
     |
     |-- MongoDB Atlas + Atlas Vector Search
     |-- Private File Storage
-    |-- Ollama (Embedding + OCR + Chat mặc định)
-    `-- Gemini API (AI Summary tùy chọn)
+    `-- Gemini API (Embedding + OCR tùy chọn + AI Summary + RAG generation)
 ```
 
 Không có PostgreSQL, MySQL hoặc vector database riêng trong Demo 1.
@@ -30,7 +29,7 @@ Không có PostgreSQL, MySQL hoặc vector database riêng trong Demo 1.
 - Màn hình đăng nhập, tìm kiếm, chi tiết tài liệu, RAG, lịch sử và quản trị.
 - Không quyết định quyền; chỉ hiển thị dữ liệu backend đã cho phép.
 
-Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`, `/history`, cùng khu `/admin/users`, `/admin/departments`, `/admin/categories` và `/admin/documents`. Tên route có thể điều chỉnh ở F00 nhưng phải cập nhật `CODEBASE_MAP.md`; không gộp quyền vào logic UI.
+Route hiện hành gồm `/`, `/documents`, `/documents/[id]`, `/history`, `/profile`, khu `/admin/*`, và `/public/documents/[shareToken]` read-only không dùng layout đã đăng nhập. `/search` và `/ask` cũ chỉ redirect; quyền luôn do backend quyết định.
 
 ### 2.2 API
 
@@ -54,9 +53,9 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 
 ### 2.5 Nhà cung cấp AI
 
-- `OllamaEmbeddingProvider` tạo embedding cho chunk và câu hỏi.
+- `GeminiEmbeddingProvider` tạo embedding cho chunk (`RETRIEVAL_DOCUMENT`) và câu hỏi (`RETRIEVAL_QUERY`) qua cùng model/kích thước.
 - `OcrProvider` chép lại text từ trang/ảnh khi OCR cơ bản được bật.
-- AI Summary chọn `OllamaLlmProvider` hoặc `GeminiLlmProvider` qua `AI_SUMMARY_PROVIDER`; F07 vẫn dùng boundary `LlmProvider` khi được triển khai.
+- AI Summary và F07 dùng `GeminiLlmProvider` qua boundary `LlmProvider`; OCR tùy chọn dùng `GeminiOcrProvider` qua `OcrProvider`. Ollama không còn được khởi tạo trong runtime theo ADR-022.
 - Model, base URL, credential, timeout và Top K lấy từ biến môi trường; Gemini key chỉ tồn tại ở backend runtime.
 - Controller không được gọi Ollama hoặc Gemini trực tiếp.
 - `AI_ROLE.md` là bản đồ capability xuyên suốt: phân biệt rõ chức năng đã có, chức năng mới ở mức đặc tả và nghiệp vụ không giao cho AI.
@@ -74,7 +73,7 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 2. API kiểm tra JWT, vai trò, dữ liệu, MIME, dung lượng và checksum.
 3. Lưu tệp gốc, tạo Document `PENDING` và đưa job vào queue.
 4. Worker chuyển `PROCESSING`, trích xuất, chuẩn hóa tối thiểu và chia đoạn.
-5. Tạo embedding bằng Ollama; lưu chunk và embedding trong MongoDB.
+5. Tạo embedding bằng Gemini; lưu chunk và embedding trong MongoDB.
 6. Thử tạo AI Summary từ canonical semantic content; lỗi summary không chặn ingestion.
 7. Thành công pipeline chính: chuyển `READY`. Thất bại: xóa dữ liệu xử lý dở dang, chuyển `FAILED` và lưu mã lỗi an toàn.
 
@@ -84,8 +83,8 @@ Route dự kiến: `/login`, `/documents`, `/documents/[id]`, `/search`, `/ask`,
 2. Chỉ truy vấn tài liệu `READY` phù hợp quyền.
 3. Xếp hạng hai tập keyword/vector rồi hợp nhất bằng RRF theo ADR-010.
 4. RAG chọn Top K đã cấu hình, kiểm tra quyền lần cuối trước khi dựng ngữ cảnh.
-5. Ollama nhận câu hỏi và ngữ cảnh; backend kiểm tra định dạng kết quả.
-6. Backend chỉ trả trích dẫn mà người dùng có quyền mở.
+5. Gemini nhận câu hỏi và ngữ cảnh; backend kiểm tra JSON và citation key.
+6. Backend kiểm tra quyền lần cuối sau model call và chỉ trả trích dẫn mà người dùng còn quyền mở.
 
 ## 5. Quy tắc phụ thuộc
 
@@ -106,14 +105,24 @@ JWT_ACCESS_TTL
 STORAGE_DRIVER
 STORAGE_LOCAL_ROOT
 MAX_UPLOAD_BYTES
-OLLAMA_BASE_URL
-OLLAMA_CHAT_MODEL
-OLLAMA_EMBEDDING_MODEL
-OLLAMA_TIMEOUT_MS
+GEMINI_API_BASE_URL
+GEMINI_API_KEY
+GEMINI_EMBEDDING_MODEL
+GEMINI_EMBEDDING_TIMEOUT_MS
+GEMINI_SUMMARY_MODEL
+GEMINI_OCR_MODEL
+EMBEDDING_DIMENSIONS
 RAG_TOP_K
 RAG_MIN_VECTOR_SCORE
 SEARCH_KEYWORD_CANDIDATES
 SEARCH_VECTOR_CANDIDATES
 SEARCH_RRF_K
 RAG_MAX_CONTEXT_TOKENS
+RAG_LLM_PROVIDER
+RAG_LLM_TIMEOUT_MS
+RAG_MAX_CONCURRENT_REQUESTS
+RAG_MAX_ANSWER_CHARS
+RAG_CIRCUIT_FAILURE_THRESHOLD
+RAG_CIRCUIT_OPEN_MS
+GEMINI_RAG_MODEL
 ```

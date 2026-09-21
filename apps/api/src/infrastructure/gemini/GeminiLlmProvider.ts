@@ -19,17 +19,17 @@ export class GeminiLlmProvider implements LlmProvider {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: request.systemPrompt }] },
             contents: [{ role: "user", parts: [{ text: request.userPrompt }] }],
-            generationConfig: { temperature: 0.2 },
+            generationConfig: { temperature: 0.2, ...(request.responseFormat === "json" ? { responseMimeType: "application/json" } : {}) },
           }),
           signal: controller.signal,
         });
         if (!response.ok) {
-          if (response.status !== 429 && response.status < 500) throw new NonRetryableGeminiError("Gemini rejected the summary request");
+          if (response.status !== 429 && response.status < 500) throw new NonRetryableGeminiError("Gemini rejected the completion request");
           throw new Error(`Gemini returned ${response.status}`);
         }
         const body = await response.json() as GeminiResponse;
         const content = body.candidates?.[0]?.content?.parts?.map((part) => typeof part.text === "string" ? part.text : "").join("").trim();
-        if (!content) throw new NonRetryableGeminiError("Gemini returned an invalid summary");
+        if (!content) throw new NonRetryableGeminiError("Gemini returned an invalid completion");
         return content;
       } catch (error) {
         lastError = error;

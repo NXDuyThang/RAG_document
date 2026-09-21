@@ -9,9 +9,12 @@ async function start(): Promise<void> {
   await defaultRepositories.documents.ensureIndexes();
   await defaultRepositories.recentlyOpened.ensureIndexes();
   await defaultRepositories.bookmarks.ensureIndexes();
+  await defaultRepositories.publicDocumentShares.ensureIndexes();
   await defaultRepositories.processingRepository.ensureIndexes();
   await defaultRepositories.relations.ensureIndexes();
   await defaultRepositories.searchRepository.ensureIndexes();
+  await defaultRepositories.chatRepository.ensureIndexes();
+  await defaultRepositories.feedbackRepository.ensureIndexes();
   await defaultRepositories.processingService.recoverOnStartup();
   const summaryBackfillIds = await defaultRepositories.processingService.prepareMissingSummaries();
   if (summaryBackfillIds.length > 0) console.log(JSON.stringify({ event: "document_summary_backfill_queued", count: summaryBackfillIds.length }));

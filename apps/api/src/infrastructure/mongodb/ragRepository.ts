@@ -1,0 +1,66 @@
+import { Collection, Db, ObjectId } from "mongodb";
+import type { ChatRecordInput, ChatRepository } from "../../domain/rag/types";
+import type { ChatHistoryRepository, ChatListQuery, StoredChatRecord } from "../../domain/history/types";
+
+interface ChatDb extends Omit<ChatRecordInput, "user_id" | "retrieved_chunk_ids" | "citations"> {
+  _id: ObjectId;
+  user_id: ObjectId;
+  retrieved_chunk_ids: ObjectId[];
+  citations: Array<Omit<ChatRecordInput["citations"][number], "document_id" | "chunk_id"> & { document_id: ObjectId; chunk_id: ObjectId }>;
+  expires_at?: Date;
+}
+
+export class MongoChatRepository implements ChatRepository, ChatHistoryRepository {
+  private readonly chats: Collection<ChatDb>;
+  constructor(db: Db, private readonly retentionDays = 90) { this.chats = db.collection<ChatDb>("chats"); }
+
+  async ensureIndexes(): Promise<void> {
+    await this.chats.updateMany({ expires_at: { $exists: false } }, [{ $set: { expires_at: { $dateAdd: { startDate: "$created_at", unit: "day", amount: this.retentionDays } } } }]);
+    await this.chats.createIndexes([
+      { key: { user_id: 1, created_at: -1, _id: -1 }, name: "chats_user_timeline_v2" },
+      { key: { session_id: 1, created_at: -1, _id: -1 }, name: "chats_session_timeline_v2" },
+      { key: { created_at: -1, _id: -1 }, name: "chats_admin_timeline" },
+      { key: { expires_at: 1 }, expireAfterSeconds: 0, name: "chats_retention_ttl" },
+    ]);
+  }
+
+  async create(input: ChatRecordInput): Promise<{ id: string }> {
+    const document: Omit<ChatDb, "_id"> = {
+      ...input,
+      user_id: new ObjectId(input.user_id),
+      retrieved_chunk_ids: input.retrieved_chunk_ids.map((id) => new ObjectId(id)),
+      citations: input.citations.map((citation) => ({ ...citation, document_id: new ObjectId(citation.document_id), chunk_id: new ObjectId(citation.chunk_id) })),
+      expires_at: new Date(input.created_at.getTime() + this.retentionDays * 86_400_000),
+    };
+    const result = await this.chats.insertOne(document as ChatDb);
+    return { id: result.insertedId.toHexString() };
+  }
+
+  async list(query: ChatListQuery & { owner_user_id?: string }): Promise<{ chats: StoredChatRecord[]; total: number }> {
+    const filter: Record<string, unknown> = {};
+    if (query.owner_user_id) filter.user_id = new ObjectId(query.owner_user_id);
+    if (query.session_id) filter.session_id = query.session_id;
+    const [chats, total] = await Promise.all([
+      this.chats.find(filter).sort({ created_at: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).toArray(),
+      this.chats.countDocuments(filter),
+    ]);
+    return { chats: chats.map((chat) => this.fromDb(chat)), total };
+  }
+
+  async findById(id: string): Promise<StoredChatRecord | null> {
+    if (!ObjectId.isValid(id)) return null;
+    const chat = await this.chats.findOne({ _id: new ObjectId(id) });
+    return chat ? this.fromDb(chat) : null;
+  }
+
+  private fromDb(chat: ChatDb): StoredChatRecord {
+    return {
+      ...chat,
+      id: chat._id.toHexString(),
+      user_id: chat.user_id.toHexString(),
+      retrieved_chunk_ids: chat.retrieved_chunk_ids.map((id) => id.toHexString()),
+      citations: chat.citations.map((citation) => ({ ...citation, document_id: citation.document_id.toHexString(), chunk_id: citation.chunk_id.toHexString() })),
+      expires_at: chat.expires_at ?? new Date(chat.created_at.getTime() + this.retentionDays * 86_400_000),
+    };
+  }
+}
