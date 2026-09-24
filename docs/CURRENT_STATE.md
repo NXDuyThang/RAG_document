@@ -1,10 +1,19 @@
 # Current State
 
-- Cập nhật: 2026-09-21.
+- Cập nhật: 2026-09-24.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
 - Feature hiện tại: F03.2 đã hoàn tất ở mức source/test; index public-share cần được xác nhận khi khởi động trên MongoDB môi trường vận hành. Acceptance RAG thật của F07 vẫn còn trong phần Blocker.
+
+## F03.2 — Mở và chia sẻ đúng tài liệu — 2026-09-24
+
+- URL public mới dùng `/s/{shortCode}` ngẫu nhiên 144-bit và mở không cần đăng nhập; route cũ vẫn tương thích. Modal giữ URL ổn định, cấu hình expiry/download và revoke. Public view read-only không có sidebar quản trị; download và relation target đều được backend kiểm tra share grant.
+- Public viewer dùng cùng structured content presentation với tab `Nội dung` của trang tài liệu: heading, đoạn, bảng, style và ảnh. Media public đi qua share validation trước khi đọc storage. Hover relation/link được chèn trong nội dung hiển thị tên tài liệu đích nếu target được phép lộ metadata.
+- Không hiển thị danh sách relation ở cuối public document. Tooltip inline chỉ hiện tên tài liệu liên kết. Admin có trang `/admin/shares` để xem trạng thái, hạn dùng, download grant, copy và thu hồi các share.
+- Link tài liệu nội bộ khi chưa đăng nhập hoặc hết phiên mang `returnTo`; sau đăng nhập quay lại đúng path/query/hash thay vì về Dashboard. Bộ kiểm tra chặn open redirect, route không thuộc hệ thống và route Admin đối với User thường.
+- Relation giữ mô hình cấp tài liệu; field optional `target_element_id` chỉ là hint điều hướng do Admin cung cấp. Internal viewer dùng hint để cuộn/focus/highlight element đã có ID. Public relation chỉ trả hint khi target có public share hợp lệ; target private chỉ hiện thông báo generic.
+- Validation toàn repository: lint, typecheck, 308 unit tests, 119 integration tests và production build PASS. Build sinh cả route `/s/[shareToken]` và route tương thích `/public/documents/[shareToken]`.
 
 ## F08 — Lịch sử hỏi đáp theo tài khoản — 2026-09-21
 
@@ -63,8 +72,8 @@
 
 ## F03.2 — Public document read-only — 2026-09-21
 
-- Admin có thể tạo/thu hồi một URL public read-only cho document `READY`; token 256-bit chỉ trả một lần và MongoDB chỉ lưu SHA-256 với unique index chống tạo đồng thời.
-- Khách xem tại `/public/documents/{shareToken}` không cần đăng nhập. Response chỉ có metadata tối thiểu và raw text canonical; không có download, preview bytes, media, relation, ID nội bộ, ACL, storage key hoặc checksum.
+- Admin có thể tạo/cập nhật/thu hồi một URL public read-only ổn định cho document `READY`; record có `allow_download`, `expires_at`, `revoked_at`, short code và hash.
+- Khách xem không cần đăng nhập. Response có metadata tối thiểu, raw text và relation đã sanitize; download chỉ được cấp khi record cho phép. Không trả ID nội bộ, ACL, storage key, checksum, preview bytes hoặc media.
 - Thu hồi idempotent; share bị vô hiệu ngay khi thu hồi, document bị xóa hoặc rời `READY`. UI Admin hiển thị trạng thái, tự copy URL mới và cho phép thu hồi.
 - Validation toàn repository: lint, typecheck, 297 unit tests, 115 integration tests và production build PASS. Build sinh thành công route động `/public/documents/[shareToken]`.
 - Sửa hồi quy khởi động API: MongoDB Atlas từ chối partial index dùng `$exists: false`; chuyển share active sang `active: true`, xác nhận startup tạo index thành công, `/api/v1/health` trả 200 và login qua web proxy trả 401 đúng cho credential kiểm tra sai. Kiểm tra lại toàn repository: lint, typecheck, 297 unit tests, 115 integration tests và production build PASS.

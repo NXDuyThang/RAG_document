@@ -133,7 +133,9 @@ export const schemas = {
   updateCategory: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), description: z.string().trim().max(1000).nullable().optional(), status: masterStatus.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   documentId: z.object({ documentId: objectId }),
   documentMedia: z.object({ documentId: objectId, mediaRef: z.string().regex(/^(?:docx-[A-Za-z0-9_-]+|pdf-page-[1-9]\d{0,5})$/u).max(500) }),
-  publicShareToken: z.object({ shareToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/u, "Invalid public share token") }),
+  publicShareToken: z.object({ shareToken: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/u, "Invalid public share token") }),
+  publicShareMedia: z.object({ shareToken: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/u, "Invalid public share token"), mediaRef: z.string().regex(/^(?:docx-[A-Za-z0-9_-]+|pdf-page-[1-9]\d{0,5})$/u).max(500) }),
+  publicShareOptions: z.strictObject({ allow_download: z.boolean().default(false), expires_at: z.coerce.date().optional() }).refine((value) => !value.expires_at || value.expires_at.getTime() > Date.now(), { path: ["expires_at"], message: "expires_at must be in the future" }),
   listDocuments: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional(), file_types: queryFileTypes, access_level: accessLevel.optional(), created_from: z.coerce.date().optional(), created_to: z.coerce.date().optional(), sort_by: z.enum(["created_at", "title"]).default("created_at"), sort_order: z.enum(["asc", "desc"]).default("desc") })
     .refine((value) => !value.created_from || !value.created_to || value.created_from <= value.created_to, { path: ["created_to"], message: "created_to must be on or after created_from" })
     .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
@@ -169,6 +171,7 @@ export const createRelationSchema = z.strictObject({
   }, "target_url chỉ hỗ trợ HTTP hoặc HTTPS").optional().nullable(),
   relation_type: z.enum(["REFERENCES", "ATTACHMENT", "REPLACES", "RELATED"]),
   note: z.string().trim().max(1000).optional()
+  ,target_element_id: z.string().trim().min(1).max(200).optional().nullable()
 }).refine((data) => Boolean(data.target_document_id) !== Boolean(data.target_url), {
   message: "Phải cung cấp đúng một trong target_document_id hoặc target_url",
   path: ["target_document_id"]

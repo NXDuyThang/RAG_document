@@ -7,6 +7,7 @@ export interface DocumentRelationRecord {
   target_url: string | null;
   relation_type: RelationType;
   note: string | null;
+  target_element_id?: string | null;
   created_by: string;
   created_at: Date;
 }
@@ -19,6 +20,7 @@ export function toDocumentRelationDto(r: DocumentRelationRecord, targetDocument?
     target_url: r.target_url,
     relation_type: r.relation_type,
     note: r.note,
+    target_element_id: r.target_element_id ?? null,
     created_by: r.created_by,
     created_at: r.created_at.toISOString(),
     target_document: targetDocument,

@@ -11,6 +11,8 @@ import { isSpreadsheetDocumentType } from "../../../components/documentPresentat
 import DocumentAiSummary from "../../../components/DocumentAiSummary";
 import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
 import { useDocumentBookmarks } from "../../../components/documentBookmarks";
+import { buildLoginUrl } from "../../../components/authNavigation";
+import DocumentShareDialog from "../../../components/DocumentShareDialog";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -30,7 +32,7 @@ interface Document {
   ai_summary?: string | null;
   ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
 }
-interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
+interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
 
 type ViewMode = "INFO" | "TEXT" | "ORIGINAL" | "SUMMARY";
 
@@ -78,15 +80,14 @@ function safeExternalUrl(value: string | null) {
 const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeHtmlText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export default function DocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string } }) {
+export default function DocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string; focus?: string } }) {
   const { documentId } = params;
   const embedded = searchParams?.embedded === "viewer";
   const [doc, setDoc] = useState<Document | null>(null);
-  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
+  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null, targetAccessDenied?: boolean }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("TEXT");
-  const [shareState, setShareState] = useState<"IDLE" | "COPIED">("IDLE");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
   const [documentHighlight, setDocumentHighlight] = useState("");
@@ -101,13 +102,23 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
 
   async function load() {
+    if (!token) {
+      window.location.replace(buildLoginUrl(window.location));
+      return;
+    }
     try {
       const [docRes, relRes] = await Promise.all([
         fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } }),
         fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } })
       ]);
 
-      if (!docRes.ok) throw new Error("Không có quyền tải tài liệu này.");
+      if (docRes.status === 401) {
+        sessionStorage.removeItem("access_token");
+        window.location.replace(buildLoginUrl(window.location));
+        return;
+      }
+      if (docRes.status === 403 || docRes.status === 404) throw new Error("Bạn không có quyền truy cập tài liệu này.");
+      if (!docRes.ok) throw new Error("Không thể tải tài liệu lúc này.");
 
       const docBody = await docRes.json();
       const document = docBody.data as Document | undefined;
@@ -155,6 +166,15 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     return () => window.clearInterval(interval);
   }, [doc?.ai_summary_status, doc?.status, documentId, token]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
+  useEffect(() => {
+    if (!structuredDoc || !searchParams?.focus) return;
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(searchParams.focus!));
+    if (!target) return;
+    target.classList.add("document-link-focus");
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const timeout = window.setTimeout(() => target.classList.remove("document-link-focus"), 4_000);
+    return () => window.clearTimeout(timeout);
+  }, [searchParams?.focus, structuredDoc]);
 
   async function download(id: string, name: string) {
     setBusy(true);
@@ -165,20 +185,10 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     URL.revokeObjectURL(url); setBusy(false);
   }
 
-  async function copyShareUrl() {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setShareState("COPIED");
-      window.setTimeout(() => setShareState("IDLE"), 2_000);
-    } catch {
-      setError("Không thể sao chép liên kết nội bộ. Vui lòng sao chép URL trên thanh địa chỉ.");
-    }
-  }
-
   function relationDestination(relation: Relation, targetDocument: Document | null) {
     const isIncoming = relation.target_document_id === documentId;
     const externalUrl = safeExternalUrl(relation.target_url);
-    const href = externalUrl ?? (targetDocument ? `/documents/${targetDocument.id}` : null);
+    const href = externalUrl ?? (targetDocument ? `/documents/${targetDocument.id}${relation.target_element_id ? `?focus=${encodeURIComponent(relation.target_element_id)}` : ""}` : null);
     const title = targetDocument?.title ?? relation.note ?? externalUrl ?? "Liên kết tài liệu";
     return { isIncoming, externalUrl, href, title };
   }
@@ -187,13 +197,13 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     if (relations.length === 0) return <p className="document-relations-empty">Chưa có liên kết tài liệu.</p>;
 
     return <div className={compact ? "document-relation-list document-relation-list--compact" : "document-relation-list"}>
-      {relations.map(({ relation, targetDocument }) => {
+      {relations.map(({ relation, targetDocument, targetAccessDenied }) => {
         const destination = relationDestination(relation, targetDocument);
         const relationLabel = relationLabels[relation.relation_type] ?? relation.relation_type;
-        const preview = targetDocument?.description || relation.note || (destination.externalUrl ? "Tài liệu công khai trên Internet." : "Mở trang View Document của tài liệu này.");
+        const preview = targetAccessDenied ? "Tài liệu này yêu cầu quyền truy cập." : targetDocument?.description || relation.note || (destination.externalUrl ? "Tài liệu công khai trên Internet." : "Mở trang View Document của tài liệu này.");
         const content = <>
           <span className="document-relation-kind">{relationLabel} {destination.isIncoming ? "←" : "→"}</span>
-          <strong>{destination.title}</strong>
+          <strong>{targetAccessDenied ? "Tài liệu yêu cầu quyền truy cập" : destination.title}</strong>
           {targetDocument?.document_code && <small>{targetDocument.document_code}</small>}
           <span className="document-relation-preview" role="tooltip">{preview}</span>
         </>;
@@ -219,7 +229,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       let result = inputText;
       relations.forEach(({ relation, targetDocument }) => {
         const externalUrl = safeExternalUrl(relation.target_url);
-        const href = targetDocument ? `/documents/${targetDocument.id}` : externalUrl;
+        const href = targetDocument ? `/documents/${targetDocument.id}${relation.target_element_id ? `?focus=${encodeURIComponent(relation.target_element_id)}` : ""}` : externalUrl;
         const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
         if (!href || !matchText) return;
         const chars = Array.from(matchText.normalize("NFC").replace(/\s+/g, ''));
@@ -230,7 +240,8 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
         });
         const regex = new RegExp(`(${regexParts.join('\\s*')})`, "gi");
         const externalAttributes = externalUrl ? ' target="_blank" rel="noopener noreferrer"' : '';
-        result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
+        const hoverTitle = targetDocument?.title ?? "Mở liên kết bên ngoài";
+        result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}" title="${escapeHtmlAttribute(hoverTitle)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
       });
       return result;
     }
@@ -357,7 +368,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       <div className="document-detail-toolbar">
         <a href="/documents">← Quay lại trang tài liệu</a>
         {doc && <div className="document-detail-actions">
-          <button type="button" className="btn-secondary" onClick={() => void copyShareUrl()}>{shareState === "COPIED" ? "Đã sao chép" : "Sao chép liên kết nội bộ"}</button>
+          <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={false} />
           <button type="button" className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>{busy ? "Đang tải…" : "Tải bản gốc"}</button>
           <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
         </div>}
@@ -420,6 +431,8 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
               <p className="document-view-unavailable">Tài liệu chưa được xử lý hoặc chưa sẵn sàng để xem trực tiếp. Bạn có thể quay lại khi trạng thái là READY.</p>
             )}
           </section>
+        ) : error ? (
+          <section className="document-view-unavailable" role="alert"><h2>Không thể mở tài liệu</h2><p>{error}</p><a className="btn-secondary" href="/documents">Về danh sách tài liệu</a></section>
         ) : (
           <div style={{ color: "#94a3b8" }}>Đang tải dữ liệu tài liệu...</div>
         )}

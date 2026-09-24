@@ -1,30 +1,35 @@
-# F03.2 — Public document read-only
+# F03.2 — Chia sẻ tài liệu
 
 ## Mục tiêu
 
-Admin phát hành và thu hồi URL công khai riêng cho tài liệu `READY`; khách không cần đăng nhập chỉ xem nội dung read-only đã trích xuất.
+Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL. Admin có thể phát hành, cấu hình và thu hồi URL public read-only riêng cho tài liệu `READY`.
 
 ## Quy tắc
 
-- Không đổi nghĩa `access_level=PUBLIC` nội bộ.
-- Token ngẫu nhiên 256-bit, URL-safe; MongoDB chỉ lưu SHA-256.
-- Mỗi document có tối đa một share active; tạo trùng/concurrent trả `409`.
-- Thu hồi idempotent và có hiệu lực ở request kế tiếp.
-- Document bị xóa hoặc rời `READY` không còn đọc public được.
-- Public DTO không chứa document ID, ACL, relation, storage key, checksum, tệp gốc, preview bytes hoặc media.
-- Public route đặt `no-store`, `noindex`, `no-referrer` và không có chức năng download/RAG/search.
+- Internal URL `/documents/{documentId}` yêu cầu đăng nhập. Login chỉ nhận `returnTo` là path cùng origin thuộc allowlist và quay lại đúng pathname/query/hash.
+- Public URL `/s/{shortCode}` dùng short code ngẫu nhiên 144-bit, URL-safe, không chứa document ID/JWT/storage ID. `short_code` cần được lưu để Admin xem/copy lại; `token_hash` SHA-256 vẫn được giữ để tương thích link cũ.
+- Mỗi document có tối đa một share active. Gửi lại cấu hình cập nhật chính record/link đó, không tự sinh link mới.
+- Share có `allow_download`, `expires_at`, `revoked_at`. Backend kiểm tra lại share và document `READY`, chưa xóa ở mọi request.
+- Download public chỉ hoạt động khi `allow_download=true`; ẩn nút phía frontend không thay thế kiểm tra backend.
+- Public DTO không trả document ID, ACL, storage key, checksum hoặc media nội bộ. Relation chỉ trả metadata target khi target có public share còn hiệu lực; target private chỉ trả trạng thái yêu cầu đăng nhập.
+- Public route đặt `no-store`, `noindex`, `no-referrer`; không dùng Admin layout và không có CRUD/RAG/debug.
+- Lỗi public được phân biệt: `NOT_FOUND`, `EXPIRED`, `REVOKED`, `DOCUMENT_ARCHIVED`.
 
 ## API
 
-- `GET /documents/{documentId}/public-share`: trạng thái cho Admin, không trả token.
-- `POST /documents/{documentId}/public-share`: tạo token, chỉ trả token một lần.
-- `DELETE /documents/{documentId}/public-share`: thu hồi.
-- `GET /public/documents/{shareToken}`: metadata tối thiểu và raw text read-only, không yêu cầu JWT.
+- `GET /documents/{documentId}/public-share`: trạng thái và cấu hình/link hiện hành cho Admin.
+- `GET /document-shares`: danh sách quản trị tập trung gồm active/expired/revoked/document unavailable.
+- `POST /documents/{documentId}/public-share`: tạo hoặc cập nhật idempotent `{ allow_download, expires_at? }`.
+- `DELETE /documents/{documentId}/public-share`: thu hồi idempotent.
+- `GET /public/documents/{shareToken}`: metadata, raw text và relation đã lọc, không yêu cầu JWT.
+- `GET /public/documents/{shareToken}/media/{mediaRef}`: ảnh dùng trong structured content, luôn kiểm tra share trước khi đọc private storage.
+- `GET /public/documents/{shareToken}/download`: tải bản gốc sau khi kiểm tra share grant.
 
 ## Kiểm thử bắt buộc
 
-- Admin tạo share cho document `READY` và khách đọc không cần đăng nhập.
-- Token sai định dạng, chưa xác thực, User không đủ quyền và document không tồn tại.
-- Document chưa `READY` và hai yêu cầu tạo đồng thời.
-- Thu hồi, thu hồi lặp và URL mất hiệu lực ngay.
-- Public response không lộ field nội bộ và không có endpoint tải tệp.
+- Login return URL đúng và chống open redirect.
+- Admin tạo/cập nhật share `READY`; User/anonymous không thể quản trị share.
+- Link ổn định khi cập nhật; revoke/expire có hiệu lực ở request kế tiếp.
+- `allow_download=false` bị chặn trực tiếp ở API; `true` tải được.
+- Public relation không lộ title/code/summary/note của target private; target có share hợp lệ mới được trả metadata và short code.
+- Public viewer không dựng danh sách relation ở cuối nội dung; relation chỉ xuất hiện inline khi cụm chữ khớp và tooltip chỉ hiện tên tài liệu đích.

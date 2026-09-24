@@ -2,9 +2,10 @@
 import { FormEvent, useState } from "react";
 import type { LoginResponse } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY } from "../components/AccountIdentity";
+import { postLoginDestination } from "../components/authNavigation";
 import { AUTH_SERVICE_MESSAGE, loginErrorMessage } from "./loginError";
 
-export default function LoginPage() {
+export default function LoginPage({ searchParams }: { searchParams?: { returnTo?: string | string[] } }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -25,7 +26,7 @@ export default function LoginPage() {
       const body = await response.json() as LoginResponse;
       sessionStorage.setItem("access_token", body.data.access_token);
       sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
-      window.location.href = body.data.user.role === "ADMIN" ? "/admin/users" : "/documents";
+      window.location.href = postLoginDestination(searchParams?.returnTo, body.data.user.role);
     } catch {
       setError(AUTH_SERVICE_MESSAGE);
     } finally { 

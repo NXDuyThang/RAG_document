@@ -919,7 +919,7 @@ paths:
     get:
       tags: [Documents]
       operationId: getPublicDocumentShareStatus
-      summary: Lấy trạng thái liên kết công khai; chỉ Admin và không trả token
+      summary: Lấy trạng thái, cấu hình và short code ổn định; chỉ Admin
       x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
@@ -932,14 +932,26 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
     post:
       tags: [Documents]
       operationId: createPublicDocumentShare
       summary: Phát hành liên kết công khai read-only cho tài liệu READY
-      description: Token chỉ được trả một lần; gửi lại khi đang active trả 409.
+      description: Tạo hoặc cập nhật share active; cập nhật không đổi short code.
       x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [allow_download]
+              properties:
+                allow_download: { type: boolean }
+                expires_at: { type: string, format: date-time }
       responses:
         '201':
           description: Đã tạo liên kết
@@ -963,18 +975,29 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /document-shares:
+    get:
+      tags: [Documents]
+      operationId: listDocumentShares
+      summary: Quản lý tập trung các liên kết chia sẻ; chỉ Admin
+      x-required-roles: [ADMIN]
+      responses:
+        '200': { description: Danh sách tối đa 200 share gần nhất cùng trạng thái hiệu lực }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /public/documents/{shareToken}:
     get:
       tags: [Public Documents]
       operationId: getPublicDocument
       summary: Xem nội dung read-only bằng token công khai
-      description: Không trả ID nội bộ, ACL, relation, storage metadata hoặc tệp gốc.
+      description: Không trả ID nội bộ, ACL hoặc storage metadata. Relation target private được làm mờ.
       security: []
       parameters:
         - name: shareToken
           in: path
           required: true
-          schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
       responses:
         '200':
           description: Nội dung công khai tối thiểu
@@ -990,6 +1013,44 @@ paths:
               schema: { $ref: '#/components/schemas/PublicDocumentResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '410': { description: Liên kết hết hạn hoặc đã thu hồi }
+
+  /public/documents/{shareToken}/download:
+    get:
+      tags: [Public Documents]
+      operationId: downloadPublicDocument
+      summary: Tải bản gốc khi share grant cho phép
+      security: []
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
+      responses:
+        '200': { description: Bytes tệp gốc }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { description: Liên kết hết hạn hoặc đã thu hồi }
+
+  /public/documents/{shareToken}/media/{mediaRef}:
+    get:
+      tags: [Public Documents]
+      operationId: getPublicDocumentMedia
+      summary: Đọc ảnh của structured content sau khi kiểm tra share grant
+      security: []
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
+        - name: mediaRef
+          in: path
+          required: true
+          schema: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: Bytes ảnh trong tài liệu }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { description: Liên kết hết hạn hoặc đã thu hồi }
 
   /documents/{documentId}/media/{mediaRef}:
     get:
@@ -1879,9 +1940,12 @@ components:
       properties:
         data:
           type: object
-          required: [active, created_at]
+          required: [active, short_code, allow_download, expires_at, created_at]
           properties:
             active: { type: boolean }
+            short_code: { type: string, nullable: true }
+            allow_download: { type: boolean }
+            expires_at: { type: string, format: date-time, nullable: true }
             created_at: { type: string, format: date-time, nullable: true }
     PublicDocumentShareCreatedResponse:
       type: object
@@ -1889,9 +1953,11 @@ components:
       properties:
         data:
           type: object
-          required: [token, created_at]
+          required: [short_code, allow_download, expires_at, created_at]
           properties:
-            token: { type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: Chỉ trả một lần khi tạo. }
+            short_code: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
+            allow_download: { type: boolean }
+            expires_at: { type: string, format: date-time, nullable: true }
             created_at: { type: string, format: date-time }
     PublicDocumentResponse:
       type: object
@@ -1899,7 +1965,7 @@ components:
       properties:
         data:
           type: object
-          required: [document_code, title, description, file_type, version, updated_at, content]
+          required: [document_code, title, description, file_type, version, updated_at, content, allow_download, relations, structured]
           properties:
             document_code: { type: string, nullable: true }
             title: { type: string }
@@ -1908,6 +1974,9 @@ components:
             version: { type: string, nullable: true }
             updated_at: { type: string, format: date-time }
             content: { type: string, description: Nội dung trích xuất read-only; không phải bytes tệp gốc. }
+            allow_download: { type: boolean }
+            relations: { type: array, items: { type: object } }
+            structured: { type: object, nullable: true, description: Structured content đã bỏ documentId nội bộ. }
     UpdateDocumentRequest:
       type: object
       minProperties: 1
@@ -2160,6 +2229,7 @@ components:
         target_url: { type: string, format: uri, nullable: true, maxLength: 2000 }
         relation_type: { $ref: '#/components/schemas/RelationType' }
         note: { type: string, nullable: true }
+        target_element_id: { type: string, nullable: true, maxLength: 200 }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
     CreateRelationRequest:
@@ -2174,6 +2244,7 @@ components:
         target_url: { type: string, format: uri, nullable: true, maxLength: 2000, pattern: '^https?://' }
         relation_type: { $ref: '#/components/schemas/RelationType' }
         note: { type: string, maxLength: 1000 }
+        target_element_id: { type: string, maxLength: 200, nullable: true }
 
     SearchResult:
       type: object

@@ -11,6 +11,7 @@ export interface CreateRelationInput {
   target_url?: string | null;
   relation_type: RelationType;
   note?: string;
+  target_element_id?: string | null;
 }
 
 export class RelationService {
@@ -69,6 +70,7 @@ export class RelationService {
       target_url: targetUrl,
       relation_type: input.relation_type,
       note,
+      target_element_id: input.target_element_id?.trim() || null,
       created_by: actor.id,
       created_at: new Date(),
     });
@@ -123,7 +125,7 @@ export class RelationService {
     }
 
     const uniqueRelations = Array.from(new Map(relations.map(r => [r.id, r])).values());
-    const validRelations: { relation: DocumentRelationRecord; targetDocument: any }[] = [];
+    const validRelations: { relation: DocumentRelationRecord; targetDocument: any; targetAccessDenied?: boolean }[] = [];
 
     for (const r of uniqueRelations) {
       const otherDocId = r.source_document_id === documentId ? r.target_document_id : r.source_document_id;
@@ -137,7 +139,7 @@ export class RelationService {
         const otherDoc = await this.documents.get(otherDocId, actor as UserRecord);
         validRelations.push({ relation: r, targetDocument: otherDoc });
       } catch {
-        // ignore if not found or unauthorized
+        validRelations.push({ relation: { ...r, source_document_id: r.source_document_id === documentId ? documentId : "", target_document_id: null, note: null, target_element_id: null }, targetDocument: null, targetAccessDenied: true });
       }
     }
 

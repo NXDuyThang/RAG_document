@@ -3,6 +3,7 @@
 import React from "react";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 import FloatingDocumentChat from "./FloatingDocumentChat";
+import { buildLoginUrl } from "./authNavigation";
 
 interface UserLayoutProps {
   title: string;
@@ -32,7 +33,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
         alert("Hết phiên làm việc. Vui lòng đăng nhập lại!");
         sessionStorage.removeItem("access_token");
         clearAccountProfile();
-        window.location.href = "/";
+        window.location.href = buildLoginUrl(window.location);
       }
       return response;
     };

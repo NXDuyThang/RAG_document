@@ -142,7 +142,7 @@ apps/
       integration/rag.test.ts        # API/auth/ACL/validation/provider failure/rate limit F07
       unit/historyService.test.ts    # Owner/Admin, citation ACL, audit, feedback và metrics F08
       integration/historyFeedback.test.ts # API history/feedback/metrics và concurrency F08
-      integration/publicDocumentShare.test.ts # Admin publish/revoke, public read-only, validation và concurrency
+      integration/publicDocumentShare.test.ts # Stable short link, revoke/expire, download grant và relation chống leak
       helpers/inMemoryAuth.ts       # Adapter cô lập cho test F01
       helpers/inMemoryMasterData.ts # Adapter cô lập cho test F02
     tsconfig.build.json             # Chỉ emit source vào dist
@@ -168,7 +168,13 @@ apps/
     src/app/admin/history/page.tsx     # Route lịch sử cá nhân của Admin F08
     src/components/ChatHistoryView.tsx # Giao diện lịch sử dùng chung User/Admin; Admin không gửi feedback
     src/app/admin/metrics/page.tsx     # Số liệu quản trị tối thiểu F08
-    src/app/public/documents/[shareToken]/page.tsx # View public read-only, không cần đăng nhập
+    src/app/public/documents/[shareToken]/page.tsx # Route public read-only cũ, giữ tương thích liên kết
+    src/app/s/[shareToken]/page.tsx # URL public ưu tiên dạng ngắn, không cần đăng nhập
+    src/components/PublicDocumentView.tsx # View public dùng chung, tách khỏi layout quản trị
+    src/components/PublicStructuredDocumentView.tsx # Structured content public dùng presentation helpers và inline relation tooltip
+    src/app/admin/shares/page.tsx # Danh sách quản lý share, copy và revoke tập trung
+    src/components/DocumentShareDialog.tsx # Modal internal/public share, expiry, download, copy và revoke
+    src/components/authNavigation.ts # returnTo nội bộ an toàn và đích sau đăng nhập
     src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
     src/components/DocumentViewToggle.tsx # Chuyển Grid/List dùng chung cho kho User/Admin
     src/components/documentView.ts # Lưu lựa chọn view và format metadata list

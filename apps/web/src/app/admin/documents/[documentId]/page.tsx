@@ -12,6 +12,8 @@ import { isSpreadsheetDocumentType } from "../../../../components/documentPresen
 import DocumentAiSummary from "../../../../components/DocumentAiSummary";
 import DocumentBookmarkButton from "../../../../components/DocumentBookmarkButton";
 import { useDocumentBookmarks } from "../../../../components/documentBookmarks";
+import { buildLoginUrl } from "../../../../components/authNavigation";
+import DocumentShareDialog from "../../../../components/DocumentShareDialog";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
@@ -33,7 +35,7 @@ interface Document {
   ai_summary?: string | null;
   ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
 }
-interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_document?: Document; }
+interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
 
 const accessLevelLabels: Record<string, string> = {
   PUBLIC: "Công khai nội bộ",
@@ -72,7 +74,7 @@ function safeExternalUrl(value: string | null) {
 const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeHtmlText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export default function AdminDocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string } }) {
+export default function AdminDocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string; focus?: string } }) {
   const { documentId } = params;
   const embedded = searchParams?.embedded === "viewer";
   const [doc, setDoc] = useState<Document | null>(null);
@@ -87,10 +89,6 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [documentHighlight, setDocumentHighlight] = useState("");
   const [linkMode, setLinkMode] = useState<"INTERNAL" | "EXTERNAL">("INTERNAL");
   const [showRelationForm, setShowRelationForm] = useState(false);
-  const [publicShareActive, setPublicShareActive] = useState(false);
-  const [publicShareCreatedAt, setPublicShareCreatedAt] = useState<string | null>(null);
-  const [publicShareUrl, setPublicShareUrl] = useState("");
-  const [publicShareMessage, setPublicShareMessage] = useState("");
   const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc) && !isEditing);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
@@ -107,15 +105,24 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [allDocs, setAllDocs] = useState<Document[]>([]);
 
   async function load() {
+    if (!token) {
+      window.location.replace(buildLoginUrl(window.location));
+      return;
+    }
     try {
-      const [docRes, listRes, relRes, shareRes] = await Promise.all([
+      const [docRes, listRes, relRes] = await Promise.all([
         fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } }),
         fetch(`${apiBase}/documents`, { headers: { authorization: `Bearer ${token}` } }),
-        fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } }),
-        fetch(`${apiBase}/documents/${documentId}/public-share`, { headers: { authorization: `Bearer ${token}` } })
+        fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } })
       ]);
       
-      if (!docRes.ok) throw new Error("Tài liệu không tồn tại hoặc không đủ quyền truy cập.");
+      if (docRes.status === 401) {
+        sessionStorage.removeItem("access_token");
+        window.location.replace(buildLoginUrl(window.location));
+        return;
+      }
+      if (docRes.status === 403 || docRes.status === 404) throw new Error("Bạn không có quyền truy cập tài liệu này.");
+      if (!docRes.ok) throw new Error("Không thể tải tài liệu lúc này.");
       const [docBody, listBody] = await Promise.all([docRes.json(), listRes.ok ? listRes.json() : Promise.resolve({ data: [] })]);
       setAllDocs(listBody.data || []);
       const document = docBody.data as Document | undefined;
@@ -138,11 +145,6 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       
       const relBody = await relRes.json();
       setRelations(relBody.data);
-      if (shareRes.ok) {
-        const shareBody = await shareRes.json();
-        setPublicShareActive(Boolean(shareBody.data?.active));
-        setPublicShareCreatedAt(shareBody.data?.created_at ?? null);
-      }
     } catch (e: any) {
       setError(e.message || "Lỗi tải dữ liệu");
     }
@@ -165,6 +167,15 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     return () => window.clearInterval(interval);
   }, [doc?.ai_summary_status, doc?.status, documentId, token]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
+  useEffect(() => {
+    if (!structuredDoc || !searchParams?.focus) return;
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(searchParams.focus!));
+    if (!target) return;
+    target.classList.add("document-link-focus");
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const timeout = window.setTimeout(() => target.classList.remove("document-link-focus"), 4_000);
+    return () => window.clearTimeout(timeout);
+  }, [searchParams?.focus, structuredDoc]);
   useEffect(() => { if (viewMode !== "TEXT") setShowRelationForm(false); }, [viewMode]);
 
   async function download(id: string, name: string) {
@@ -174,31 +185,6 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     const blob = await response.blob(); const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.click();
     URL.revokeObjectURL(url); setBusy(false);
-  }
-
-  async function createPublicShare() {
-    setBusy(true); setError(""); setPublicShareMessage(""); setPublicShareUrl("");
-    try {
-      const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error?.message || "Không thể tạo liên kết công khai.");
-      const url = `${window.location.origin}/public/documents/${body.data.token}`;
-      setPublicShareActive(true); setPublicShareCreatedAt(body.data.created_at); setPublicShareUrl(url);
-      try { await navigator.clipboard.writeText(url); setPublicShareMessage("Đã tạo và sao chép liên kết công khai."); }
-      catch { setPublicShareMessage("Đã tạo liên kết. Hãy sao chép URL hiển thị bên dưới."); }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể tạo liên kết công khai."); }
-    finally { setBusy(false); }
-  }
-
-  async function revokePublicShare() {
-    if (!confirm("Thu hồi liên kết công khai? Người đang có liên kết sẽ không thể xem tài liệu nữa.")) return;
-    setBusy(true); setError(""); setPublicShareMessage("");
-    try {
-      const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
-      if (!response.ok) throw new Error("Không thể thu hồi liên kết công khai.");
-      setPublicShareActive(false); setPublicShareCreatedAt(null); setPublicShareUrl(""); setPublicShareMessage("Đã thu hồi liên kết công khai.");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể thu hồi liên kết công khai."); }
-    finally { setBusy(false); }
   }
 
   async function createRelation(e: FormEvent<HTMLFormElement>) {
@@ -335,7 +321,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       let result = inputText;
       relations.forEach(({ relation, targetDocument }) => {
         const externalUrl = safeExternalUrl(relation.target_url);
-        const href = targetDocument ? `/admin/documents/${targetDocument.id}` : externalUrl;
+        const href = targetDocument ? `/admin/documents/${targetDocument.id}${relation.target_element_id ? `?focus=${encodeURIComponent(relation.target_element_id)}` : ""}` : externalUrl;
         const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
         if (!href || !matchText) return;
         if (matchText) {
@@ -350,7 +336,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
           const regex = new RegExp(`(${flexibleCode})`, "gi");
           
           const externalAttributes = externalUrl ? ' target="_blank" rel="noopener noreferrer"' : '';
-          result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
+          const hoverTitle = targetDocument?.title ?? "Mở liên kết bên ngoài";
+          result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}" title="${escapeHtmlAttribute(hoverTitle)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
         }
       });
       return result;
@@ -459,9 +446,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   return (
     <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
-      <div className="document-detail-toolbar"><a href="/admin/documents">← Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><button type="button" className={publicShareActive ? "danger-btn" : "btn-secondary"} disabled={busy || (!publicShareActive && doc.status !== "READY")} onClick={() => void (publicShareActive ? revokePublicShare() : createPublicShare())}>{publicShareActive ? "Thu hồi liên kết public" : "Tạo liên kết public"}</button><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
-      {publicShareMessage && <p className="public-share-message" aria-live="polite">{publicShareMessage}</p>}
-      {publicShareActive && <div className="public-share-status"><strong>Đang chia sẻ công khai</strong>{publicShareCreatedAt && <span>Tạo ngày {formatDate(publicShareCreatedAt)}</span>}{publicShareUrl && <label>URL vừa tạo<input value={publicShareUrl} readOnly onFocus={(event) => event.currentTarget.select()} /></label>}</div>}
+      <div className="document-detail-toolbar"><a href="/admin/documents">← Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} /><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
       {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       

@@ -2,7 +2,10 @@ export interface PublicDocumentShareRecord {
   id: string;
   document_id: string;
   token_hash: string;
+  short_code?: string;
   active: boolean;
+  allow_download: boolean;
+  expires_at?: Date;
   created_by: string;
   created_at: Date;
   revoked_by?: string;
@@ -13,6 +16,9 @@ export interface PublicDocumentShareRepository {
   ensureIndexes(): Promise<void>;
   findActiveByDocumentId(documentId: string): Promise<PublicDocumentShareRecord | null>;
   findActiveByTokenHash(tokenHash: string): Promise<PublicDocumentShareRecord | null>;
-  createActive(documentId: string, tokenHash: string, actorId: string, createdAt: Date): Promise<PublicDocumentShareRecord | null>;
+  findByCodeOrTokenHash(code: string, tokenHash: string): Promise<PublicDocumentShareRecord | null>;
+  listRecent(limit: number): Promise<PublicDocumentShareRecord[]>;
+  createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date): Promise<PublicDocumentShareRecord | null>;
+  updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date): Promise<PublicDocumentShareRecord | null>;
   revokeActive(documentId: string, actorId: string, revokedAt: Date): Promise<boolean>;
 }

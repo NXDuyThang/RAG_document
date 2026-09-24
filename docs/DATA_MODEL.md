@@ -193,7 +193,10 @@ Chỉ mục:
   _id: ObjectId;
   document_id: ObjectId;
   token_hash: string;
+  short_code?: string;         // random URL-safe 144-bit; hiển thị lại link ổn định
   active: boolean;
+  allow_download: boolean;
+  expires_at?: Date;
   created_by: ObjectId;
   created_at: Date;
   revoked_by?: ObjectId;
@@ -201,13 +204,14 @@ Chỉ mục:
 }
 ```
 
-Token là 256-bit ngẫu nhiên; chỉ lưu SHA-256, không lưu token thô. Chỉ Admin tạo/thu hồi và mỗi document chỉ có tối đa một share chưa thu hồi. Backend kiểm tra lại document `READY`, chưa xóa và share chưa thu hồi ở từng request. Response public chỉ có metadata tối thiểu cùng raw text canonical, không trả document ID, ACL, relation, storage key, checksum hoặc bytes tệp gốc.
+Link mới dùng short code ngẫu nhiên 144-bit, không tuần tự và không chứa ID nội bộ. Short code được lưu để Admin mở lại modal và copy cùng URL; hash vẫn được lưu để lookup tương thích token cũ. Chỉ Admin tạo/cấu hình/thu hồi và mỗi document chỉ có tối đa một share chưa thu hồi. Backend kiểm tra document `READY`, chưa xóa, chưa revoke, chưa hết hạn và download grant ở từng request. Relation public chỉ trả metadata của target có public share hợp lệ; target private được làm mờ hoàn toàn.
 
 Cleanup tài liệu xóa các share liên quan; trong khoảng soft-delete tới cleanup, public service vẫn từ chối vì document đã bị đánh dấu xóa.
 
 Chỉ mục:
 
 - Unique `{ token_hash: 1 }`.
+- Unique sparse `{ short_code: 1 }`.
 - Unique một phần `{ document_id: 1 }` khi `active: true` (MongoDB không hỗ trợ `$exists: false` trong partial index). Thu hồi đặt `active: false` cùng `revoked_at`.
 
 ## 6. document_chunks
@@ -379,6 +383,7 @@ Với PDF, reading order phải được dựng từ physical line, region/colum
   target_url?: string;
   relation_type: "REFERENCES" | "ATTACHMENT" | "REPLACES" | "RELATED";
   note?: string;
+  target_element_id?: string;
   created_by: ObjectId;
   created_at: Date;
 }

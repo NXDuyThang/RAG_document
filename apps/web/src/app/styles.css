@@ -173,6 +173,12 @@ label { display: grid; gap: 7px; margin: 15px 0; font-size: .9rem; font-weight: 
 .document-list-view tbody tr:hover { background: #1e293b; }
 .document-list-view td:first-child { min-width: 260px; }
 .document-list-view td:first-child a { display: block; color: #f8fafc; font-weight: 600; text-decoration: none; }
+.dark-theme .share-document-link { color: #f8fafc; text-decoration: none; }
+.dark-theme .share-document-link:hover { color: #fff; text-decoration: underline; }
+.share-management-toolbar { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; margin-bottom: 16px; }
+.share-management-toolbar label { display: grid; gap: 6px; margin: 0; color: #cbd5e1; font-size: .85rem; }
+.share-management-toolbar select { width: min(100%,240px); min-width: 220px; padding: 9px 34px 9px 11px; border-color: #475569; color: #f8fafc; background: #0f172a; }
+@media (max-width: 620px) { .share-management-toolbar { justify-content: stretch; }.share-management-toolbar label,.share-management-toolbar select { width: 100%; } }
 .document-list-view td:first-child a:hover { color: #93c5fd; text-decoration: underline; }
 .document-list-view td:first-child small { display: block; margin-top: 4px; color: #64748b; }
 .document-list-actions { display: flex; justify-content: flex-end; gap: 6px; }
@@ -374,6 +380,7 @@ body:has(.account-profile-page) { overflow: hidden; background: #1a202c; }
 .document-relation-preview { position: absolute; z-index: 5; left: 10px; right: 10px; bottom: calc(100% + 8px); display: none; padding: 11px 12px; border: 1px solid #64748b; border-radius: 8px; color: #e2e8f0; background: #020617; box-shadow: 0 12px 30px rgba(2,6,23,.45); font-size: .82rem; line-height: 1.45; }
 .document-relation-link:hover .document-relation-preview,.document-relation-link:focus-visible .document-relation-preview { display: block; }
 .document-relation-link--disabled { opacity: .72; }
+.document-link-focus { outline: 3px solid #f59e0b !important; outline-offset: 4px; background-color: rgba(245,158,11,.14) !important; transition: background-color .2s ease; }
 .document-relations-empty,.document-view-unavailable { margin: 0; padding: 18px; border: 1px dashed #475569; border-radius: 9px; color: #94a3b8; background: #0f172a; }
 .document-view-content { min-width: 0; padding: 20px; background: #111827; }
 .document-view-content .original-viewer { margin-top: 0; }
@@ -496,12 +503,26 @@ body:has(.account-profile-page) { overflow: hidden; background: #1a202c; }
 @media (max-width: 620px) { .identity-document-heading > button { justify-self: start; } .account-profile-action-dialog.account-profile-cccd-dialog { padding: 16px; } }
 
 .public-share-message,.public-share-status { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #166534; border-radius: 9px; background: rgba(22,101,52,.2); color: #bbf7d0; }
+.share-dialog fieldset { margin: 0 0 16px; padding: 14px; border: 1px solid #475569; border-radius: 8px; }
+.share-dialog fieldset label { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.share-dialog fieldset input,.share-checkbox input { width: auto !important; margin: 0 !important; }
+.share-dialog-note { padding: 10px 12px; border-radius: 8px; color: #bfdbfe; background: rgba(37,99,235,.15); }
+.share-dialog-error { color: #fca5a5; }
+.public-structured-document { min-height: 50vh; padding: clamp(20px,4vw,48px); color: #1e293b; background: #fff; font: 16px/1.7 Arial,Helvetica,sans-serif; overflow-x: auto; }
+.public-structured-fallback { white-space: pre-wrap; }
+.public-structured-image { margin: 16px auto; text-align: center; }
+.public-structured-image img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.public-structured-image figcaption { margin-top: 8px; color: #475569; }
+.public-inline-document-link { position: relative; display: inline; padding: 0 4px; border-radius: 4px; color: #215a42; background: #e3eee8; font-weight: 600; text-decoration: underline; }
+.public-inline-document-tooltip { position: absolute; z-index: 10; left: 0; bottom: calc(100% + 8px); display: none; min-width: 220px; max-width: 340px; padding: 10px 12px; border: 1px solid #64748b; border-radius: 8px; color: #f8fafc; background: #0f172a; box-shadow: 0 12px 30px rgba(2,6,23,.35); text-decoration: none; }
+.public-inline-document-tooltip small { display: block; margin-top: 4px; color: #cbd5e1; }
+.public-inline-document-link:hover .public-inline-document-tooltip,.public-inline-document-link:focus-visible .public-inline-document-tooltip { display: block; }
 .public-share-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .public-share-status span { color: #86efac; font-size: .82rem; }.public-share-status label { flex: 1 1 100%; color: #cbd5e1; font-size: .82rem; }
 .public-share-status input { width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid #475569; border-radius: 7px; background: #0f172a; color: #f8fafc; }
 .public-document-page { min-height: 100vh; padding: 0 20px 48px; background: #f1f5f9; color: #1e293b; font-family: Inter,system-ui,sans-serif; }
 .public-document-header { max-width: 980px; margin: 0 auto 28px; min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid #cbd5e1; }
-.public-document-header a { color: #0f172a; text-decoration: none; font-weight: 800; }.public-document-header span { padding: 6px 10px; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: .78rem; font-weight: 700; }
+.public-document-header a { display: inline-flex; align-items: center; gap: 10px; color: #0f172a; text-decoration: none; font-weight: 800; }.public-document-header > span { padding: 6px 10px; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: .78rem; font-weight: 700; }.public-document-logo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: #1d4ed8; color: #fff; font-size: .72rem; letter-spacing: .04em; }
 .public-document-card,.public-document-error,.public-document-loading { max-width: 900px; margin: 0 auto; }
 .public-document-card { overflow: hidden; border: 1px solid #cbd5e1; border-radius: 14px; background: #fff; box-shadow: 0 12px 35px rgba(15,23,42,.08); }
 .public-document-title { display: flex; align-items: flex-start; gap: 16px; padding: 26px 30px 18px; }.public-document-title > span { padding: 8px 10px; border-radius: 7px; background: #2563eb; color: #fff; font-size: .76rem; font-weight: 800; }.public-document-title h1 { margin: 0; color: #0f172a; font-size: clamp(1.35rem,3vw,2rem); }.public-document-title p { margin: 7px 0 0; color: #64748b; }

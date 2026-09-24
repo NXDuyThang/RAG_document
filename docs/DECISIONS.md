@@ -135,3 +135,10 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Chunk tài liệu được nhúng bằng `gemini-embedding-001` với `RETRIEVAL_DOCUMENT`; truy vấn Search/RAG dùng cùng model, cùng `EMBEDDING_DIMENSIONS` với `RETRIEVAL_QUERY`. Mặc định 768 chiều để khớp Atlas index hiện có. Summary và RAG generation dùng Gemini; OCR khi bật dùng Gemini Vision. Không còn request runtime tới Ollama.
 - Dữ liệu đã nhúng bằng Ollama phải được reindex từ canonical content trước khi semantic Search/RAG có nguồn Gemini. Không trộn vector hai model hoặc giả định cùng 768 chiều là tương thích. Reindex theo từng tài liệu được kiểm tra, không tự phát hành batch trên dữ liệu thật.
 - Gửi chunk, câu hỏi, nội dung tóm tắt và ảnh OCR tới Google theo tác vụ; key chỉ ở backend, không log dữ liệu nhạy cảm. Việc chuyển này có thể phát sinh chi phí và phải kiểm tra hạn mức/model/index trong môi trường vận hành.
+
+## ADR-023 — Share link ổn định có cấu hình
+
+- Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-24; mở rộng ADR-021 và phần public-share của `SCOPE_DEMO_1.md`.
+- Quyết định: link mới dùng short code URL-safe ngẫu nhiên 144-bit lưu cùng SHA-256 để có thể hiển thị/copy lại; không chứa document ID hoặc credential. Một document có tối đa một share active và cập nhật cấu hình không đổi URL. Record có expiry và download grant; public download luôn kiểm tra grant ở backend.
+- Public relation chỉ tiết lộ metadata target khi chính target có share active, chưa hết hạn và còn `READY`; nếu không chỉ trả thông báo yêu cầu đăng nhập. `target_element_id` là hint optional để focus nội dung đã có ID, không tạo liên kết tự động tới đoạn/câu.
+- Lý do: đáp ứng UX link ổn định/revoke/expire/download và ngăn public source làm cầu nối vượt ACL của target.

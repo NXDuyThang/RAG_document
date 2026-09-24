@@ -246,11 +246,11 @@ export interface BookmarkedDocumentDto extends DocumentDto {
 }
 
 export interface PublicDocumentShareStatusResponse {
-  data: { active: boolean; created_at: string | null };
+  data: { active: boolean; short_code: string | null; allow_download: boolean; expires_at: string | null; created_at: string | null };
 }
 
 export interface PublicDocumentShareCreatedResponse {
-  data: { token: string; created_at: string };
+  data: { short_code: string; allow_download: boolean; expires_at: string | null; created_at: string };
 }
 
 export interface PublicDocumentResponse {
@@ -262,6 +262,9 @@ export interface PublicDocumentResponse {
     version: string | null;
     updated_at: string;
     content: string;
+    allow_download: boolean;
+    relations: Array<{ relation_type: RelationType; title: string; document_code?: string | null; summary?: string | null; match_text?: string | null; short_code?: string; target_url?: string; requires_login: boolean; target_element_id?: string | null }>;
+    structured: Omit<StructuredDocumentDto, "documentId"> | null;
   };
 }
 
@@ -274,6 +277,7 @@ export interface DocumentRelationDto {
   target_url: string | null;
   relation_type: RelationType;
   note: string | null;
+  target_element_id?: string | null;
   created_by: string;
   created_at: string;
   target_document?: DocumentDto; // To be populated when reading

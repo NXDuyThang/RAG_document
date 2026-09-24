@@ -10,7 +10,8 @@
 
 - API startup phải tạo index của `document_public_shares`; tài khoản MongoDB cần quyền `createIndex`. Unique partial index `document_id` lọc `active: true`; không dùng `$exists: false` vì MongoDB Atlas từ chối biểu thức đó và API sẽ không khởi động (khi đó cả đăng nhập cũng lỗi).
 - Admin chỉ tạo link cho document `READY`. Token chỉ xuất hiện trong response tạo một lần; database chỉ giữ SHA-256 nên không thể lấy lại URL cũ. Nếu mất URL, Admin thu hồi rồi tạo link mới.
-- URL Web là `/public/documents/{token}`; Web gọi `GET /api/v1/public/documents/{token}` không kèm JWT. Cả Web và API public phải đi qua HTTPS trong production vì token là bearer capability.
+- URL Web mới là `/s/{shortCode}` với code ngẫu nhiên 144-bit; route cũ `/public/documents/{token}` vẫn hoạt động. Web gọi public read/download API không kèm JWT, vì vậy Web/API phải dùng HTTPS. Startup cần tạo thêm unique sparse index `short_code`; record cũ không có short code phải revoke rồi tạo lại nếu cần hiển thị URL trong modal.
+- Khi một route nội bộ hết phiên hoặc được mở khi chưa có JWT, Web chuyển tới `/?returnTo=...`; đăng nhập thành công quay lại đúng path/query/hash đã định mở. Chỉ các route nội bộ đã biết được chấp nhận và User thường không được trả về `/admin/*`.
 - Thu hồi share, soft-delete document hoặc chuyển document khỏi `READY` làm link mất hiệu lực ở request tiếp theo. Không thêm route public download/preview/media/relation.
 
 ## Tái lập chỉ mục nội dung

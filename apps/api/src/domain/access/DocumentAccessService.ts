@@ -17,6 +17,22 @@ export type DocumentAccessFilter = Record<string, unknown>;
 export type IdEncoder = (id: string) => unknown;
 
 export class DocumentAccessService {
+  canViewDocument(user: UserRecord, document: DocumentAccessRecord, context: DocumentAccessContext = "CONSUME"): boolean {
+    return this.canReadDocument(user, document, context);
+  }
+
+  canDownloadDocument(user: UserRecord, document: DocumentAccessRecord): boolean {
+    return this.canReadDocument(user, document, user.role === "ADMIN" ? "MANAGE" : "CONSUME");
+  }
+
+  canShareDocument(user: UserRecord, document: DocumentAccessRecord): boolean {
+    return !document.deleted_at && document.status === "READY" && user.status === "ACTIVE" && user.role === "ADMIN";
+  }
+
+  canEditDocument(user: UserRecord, document: DocumentAccessRecord): boolean {
+    return !document.deleted_at && user.status === "ACTIVE" && user.role === "ADMIN";
+  }
+
   canReadDocument(user: UserRecord, document: DocumentAccessRecord, context: DocumentAccessContext = "CONSUME"): boolean {
     if (user.status !== "ACTIVE" || document.deleted_at) return false;
     if (context === "MANAGE") return user.role === "ADMIN";
@@ -34,6 +50,12 @@ export class DocumentAccessService {
   assertCanManageDocument(user: UserRecord, document: DocumentAccessRecord): void {
     if (document.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
     if (user.status !== "ACTIVE" || user.role !== "ADMIN") throw new ForbiddenError();
+  }
+
+  assertCanShareDocument(user: UserRecord, document: DocumentAccessRecord): void {
+    if (document.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
+    if (user.status !== "ACTIVE" || user.role !== "ADMIN") throw new ForbiddenError();
+    if (document.status !== "READY") throw new ForbiddenError("Chỉ tài liệu READY mới có thể được chia sẻ");
   }
 
   buildReadableDocumentFilter(user: UserRecord, context: DocumentAccessContext = "CONSUME", encodeId: IdEncoder = (id) => id): DocumentAccessFilter {

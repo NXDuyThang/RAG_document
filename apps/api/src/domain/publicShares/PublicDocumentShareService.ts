@@ -1,9 +1,12 @@
 import crypto from "crypto";
-import { ConflictError, ForbiddenError } from "../../common/errors/httpErrors";
-import { NotFoundError } from "../../common/errors/AppError";
+import { AppError, NotFoundError } from "../../common/errors/AppError";
 import type { AuditRepository, UserRecord } from "../auth/types";
+import { DocumentAccessService } from "../access/DocumentAccessService";
 import type { DocumentRepository } from "../documents/types";
 import type { ProcessingRepository } from "../processing/types";
+import type { StorageService } from "../../infrastructure/storage/StorageService";
+import type { RelationRepository } from "../relations/types";
+import { readDocumentMedia } from "../processing/DocumentMedia";
 import type { PublicDocumentShareRepository } from "./types";
 
 export class PublicDocumentShareService {
@@ -11,26 +14,45 @@ export class PublicDocumentShareService {
     private readonly shares: PublicDocumentShareRepository,
     private readonly documents: DocumentRepository,
     private readonly processing: ProcessingRepository,
+    private readonly storage: StorageService,
     private readonly audits?: AuditRepository,
+    private readonly access = new DocumentAccessService(),
+    private readonly relations?: RelationRepository,
   ) {}
 
   async status(documentId: string, actor: UserRecord) {
     await this.assertAdminDocument(documentId, actor);
     const share = await this.shares.findActiveByDocumentId(documentId);
-    return { active: Boolean(share), created_at: share?.created_at.toISOString() ?? null };
+    return { active: Boolean(share), short_code: share?.short_code ?? null, allow_download: share?.allow_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
   }
 
-  async create(documentId: string, actor: UserRecord) {
-    const document = await this.assertAdminDocument(documentId, actor);
-    if (document.status !== "READY") throw new ConflictError("Chỉ tài liệu READY mới có thể phát hành công khai");
-    if (await this.shares.findActiveByDocumentId(documentId)) throw new ConflictError("Tài liệu đã có liên kết công khai đang hoạt động");
+  async list(actor: UserRecord) {
+    if (actor.status !== "ACTIVE" || actor.role !== "ADMIN") throw new AppError(403, "FORBIDDEN", "Bạn không có quyền quản lý chia sẻ");
+    const result = [];
+    for (const share of await this.shares.listRecent(200)) {
+      const document = await this.documents.findById(share.document_id);
+      const state = !share.active || share.revoked_at ? "REVOKED" : share.expires_at && share.expires_at.getTime() <= Date.now() ? "EXPIRED" : !document || document.deleted_at || document.status !== "READY" ? "DOCUMENT_ARCHIVED" : "ACTIVE";
+      result.push({ id: share.id, document_id: share.document_id, document_title: document?.title ?? "Tài liệu không còn khả dụng", document_code: document?.document_code ?? null, short_code: share.short_code ?? null, state, allow_download: share.allow_download, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString(), revoked_at: share.revoked_at?.toISOString() ?? null });
+    }
+    return result;
+  }
 
-    const token = crypto.randomBytes(32).toString("base64url");
+  async create(documentId: string, actor: UserRecord, options: { allow_download: boolean; expires_at?: Date }) {
+    const document = await this.assertAdminDocument(documentId, actor);
+    if (!this.access.canShareDocument(actor, document)) throw new AppError(409, "DOCUMENT_NOT_READY", "Chỉ tài liệu READY mới có thể được chia sẻ");
+    const existing = await this.shares.findActiveByDocumentId(documentId);
+    if (existing) {
+      const updated = await this.shares.updateActive(documentId, options.allow_download, options.expires_at);
+      if (!updated?.short_code) throw new AppError(409, "LEGACY_SHARE_RECREATE_REQUIRED", "Hãy thu hồi liên kết cũ trước khi tạo liên kết có thể hiển thị lại");
+      return this.createdResponse(updated);
+    }
+
+    const shortCode = crypto.randomBytes(18).toString("base64url");
     const createdAt = new Date();
-    const share = await this.shares.createActive(documentId, this.hashToken(token), actor.id, createdAt);
-    if (!share) throw new ConflictError("Tài liệu đã có liên kết công khai đang hoạt động");
+    const share = await this.shares.createActive(documentId, this.hashToken(shortCode), shortCode, actor.id, createdAt, options.allow_download, options.expires_at);
+    if (!share) throw new AppError(409, "SHARE_CONFLICT", "Tài liệu đã có liên kết đang hoạt động");
     await this.audit("DOCUMENT_PUBLIC_SHARE_CREATED", actor.id, documentId);
-    return { token, created_at: share.created_at.toISOString() };
+    return this.createdResponse(share);
   }
 
   async revoke(documentId: string, actor: UserRecord) {
@@ -41,12 +63,12 @@ export class PublicDocumentShareService {
   }
 
   async read(token: string) {
-    const share = await this.shares.findActiveByTokenHash(this.hashToken(token));
-    if (!share) throw new NotFoundError("Không tìm thấy tài liệu công khai");
-    const document = await this.documents.findById(share.document_id);
-    if (!document || document.deleted_at || document.status !== "READY") throw new NotFoundError("Không tìm thấy tài liệu công khai");
+    const { share, document } = await this.resolve(token);
     const content = await this.processing.getRawText(document.id);
-    if (content === null) throw new NotFoundError("Không tìm thấy nội dung tài liệu công khai");
+    if (content === null) throw new AppError(404, "DOCUMENT_ARCHIVED", "Tài liệu hiện không còn khả dụng");
+    const relations = await this.publicRelations(document.id);
+    const structuredDocument = await this.processing.getStructuredDocument(document.id);
+    const structured = structuredDocument ? { type: structuredDocument.type, parserVersion: structuredDocument.parserVersion, revision: structuredDocument.revision, pages: structuredDocument.pages } : null;
     return {
       document_code: document.document_code ?? null,
       title: document.title,
@@ -55,14 +77,66 @@ export class PublicDocumentShareService {
       version: document.version ?? null,
       updated_at: document.updated_at.toISOString(),
       content,
+      allow_download: share.allow_download,
+      relations,
+      structured,
     };
   }
 
+  async download(token: string) {
+    const { share, document } = await this.resolve(token);
+    if (!share.allow_download) throw new AppError(403, "DOWNLOAD_NOT_ALLOWED", "Liên kết này không cho phép tải xuống");
+    const content = await this.storage.read(document.storage_key);
+    return { document, content };
+  }
+
+  async media(token: string, mediaRef: string) {
+    const { document } = await this.resolve(token);
+    const original = await this.storage.read(document.storage_key);
+    const media = await readDocumentMedia(document.file_type, original, mediaRef);
+    if (!media) throw new NotFoundError("Không tìm thấy ảnh trong tài liệu");
+    return media;
+  }
+
+  private async resolve(token: string) {
+    const share = await this.shares.findByCodeOrTokenHash(token, this.hashToken(token));
+    if (!share) throw new AppError(404, "NOT_FOUND", "Liên kết không tồn tại");
+    if (!share.active || share.revoked_at) throw new AppError(410, "REVOKED", "Liên kết này không còn khả dụng");
+    if (share.expires_at && share.expires_at.getTime() <= Date.now()) throw new AppError(410, "EXPIRED", "Liên kết này đã hết hạn");
+    const document = await this.documents.findById(share.document_id);
+    if (!document || document.deleted_at || document.status !== "READY") throw new AppError(404, "DOCUMENT_ARCHIVED", "Tài liệu hiện không còn khả dụng");
+    return { share, document };
+  }
+
+  private async publicRelations(documentId: string) {
+    if (!this.relations) return [];
+    const output: Array<Record<string, unknown>> = [];
+    for (const relation of await this.relations.findOutgoing(documentId)) {
+      if (relation.target_url) {
+        output.push({ relation_type: relation.relation_type, target_url: relation.target_url, title: "Liên kết bên ngoài", requires_login: false, target_element_id: null });
+        continue;
+      }
+      if (!relation.target_document_id) continue;
+      const targetShare = await this.shares.findActiveByDocumentId(relation.target_document_id);
+      const targetDocument = targetShare && (!targetShare.expires_at || targetShare.expires_at.getTime() > Date.now()) ? await this.documents.findById(relation.target_document_id) : null;
+      if (targetShare?.short_code && targetDocument && !targetDocument.deleted_at && targetDocument.status === "READY") {
+        output.push({ relation_type: relation.relation_type, short_code: targetShare.short_code, title: targetDocument.title, document_code: targetDocument.document_code ?? null, summary: targetDocument.description ?? null, match_text: relation.note ?? targetDocument.document_code ?? targetDocument.title, requires_login: false, target_element_id: relation.target_element_id ?? null });
+      } else {
+        output.push({ relation_type: relation.relation_type, title: "Tài liệu liên kết yêu cầu đăng nhập", requires_login: true, target_element_id: null });
+      }
+    }
+    return output;
+  }
+
   private async assertAdminDocument(documentId: string, actor: UserRecord) {
-    if (actor.role !== "ADMIN") throw new ForbiddenError();
     const document = await this.documents.findById(documentId);
     if (!document || document.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
+    if (!this.access.canEditDocument(actor, document)) throw new AppError(403, "FORBIDDEN", "Bạn không có quyền chia sẻ tài liệu này");
     return document;
+  }
+
+  private createdResponse(share: import("./types").PublicDocumentShareRecord) {
+    return { short_code: share.short_code!, allow_download: share.allow_download, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString() };
   }
 
   private hashToken(token: string) {
