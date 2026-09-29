@@ -57,7 +57,7 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 - `department_id` phải tồn tại và đang active với User; Admin có thể không thuộc phòng ban theo schema đã chốt.
 - Rate limit login theo `.env.example`; audit `LOGIN_SUCCESS`, `LOGIN_FAILED`, `USER_CREATED`, `USER_STATUS_CHANGED` và các cập nhật hồ sơ NKS nhưng không ghi password/token/nội dung ảnh.
 - Chỉ Admin truy cập `/users*`; `/auth/me` dành cho mọi người đã xác thực.
-- `npm run sync:nks-admins` reconcile chính xác allowlist Admin NKS trong `NKS_ADMIN_IDENTIFIER`/`NKS_ADMIN_IDENTIFIERS`. Account Admin ngoài allowlist được hạ thành `USER`, gán phòng ban active có tên `NKS_DEFAULT_USER_DEPARTMENT_NAME` và thu hồi token cũ; script dừng trước khi ghi nếu không tìm thấy phòng ban. Tài khoản Admin mới nhận hash ngẫu nhiên không dùng làm credential và không lưu mật khẩu NKS.
+- `npm run sync:nks-admins` reconcile chính xác allowlist Admin NKS trong `NKS_ADMIN_IDENTIFIER`/`NKS_ADMIN_IDENTIFIERS`. `NKS_DEFAULT_USER_DEPARTMENT_NAME` không bắt buộc để API khởi động hoặc phục vụ đăng nhập; biến này chỉ bắt buộc khi chạy lệnh sync vì account Admin ngoài allowlist được hạ thành `USER`, gán phòng ban active có tên tương ứng và thu hồi token cũ. Script dừng trước khi kết nối/ghi dữ liệu nếu biến trống, hoặc trước khi ghi nếu không tìm thấy phòng ban. Tài khoản Admin mới nhận hash ngẫu nhiên không dùng làm credential và không lưu mật khẩu NKS.
 
 ## 7. Luồng xử lý đăng nhập
 

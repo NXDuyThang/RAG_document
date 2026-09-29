@@ -189,7 +189,6 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
     const identifiers = parseNksAdminIdentifiers(validated.NKS_ADMIN_IDENTIFIER, validated.NKS_ADMIN_IDENTIFIERS);
     if (identifiers.some((identifier) => !/^[^\s,]{3,254}$/.test(identifier))) throw new Error("Invalid environment variables: NKS_ADMIN_IDENTIFIERS");
     if (!/^[a-z0-9._-]{3,64}$/i.test(validated.NKS_LOCAL_ADMIN_USERNAME)) throw new Error("Invalid environment variables: NKS_LOCAL_ADMIN_USERNAME");
-    if (!validated.NKS_DEFAULT_USER_DEPARTMENT_NAME.trim()) throw new Error("Invalid environment variables: NKS_DEFAULT_USER_DEPARTMENT_NAME");
   }
 
   if (!validated.LIBREOFFICE_EXECUTABLE.trim()) throw new Error("Invalid environment variables: LIBREOFFICE_EXECUTABLE");

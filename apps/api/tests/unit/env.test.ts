@@ -229,6 +229,17 @@ describe("environment configuration", () => {
     expect(parseNksAdminIdentifiers(validated.NKS_ADMIN_IDENTIFIER, validated.NKS_ADMIN_IDENTIFIERS)).toEqual(["admin@example.com", "second@example.com"]);
   });
 
+  it("does not require the sync-only default department when the NKS API starts", () => {
+    const source = validEnvironment();
+    Object.assign(source, {
+      ADMIN_AUTH_DRIVER: "nks",
+      NKS_ADMIN_IDENTIFIER: "admin@example.com",
+      NKS_LOCAL_ADMIN_USERNAME: "admin",
+      NKS_DEFAULT_USER_DEPARTMENT_NAME: "",
+    });
+    expect(validateEnv(source).NKS_DEFAULT_USER_DEPARTMENT_NAME).toBe("");
+  });
+
   it("rejects malformed additional NKS Admin identifiers", () => {
     const source = validEnvironment();
     Object.assign(source, { ADMIN_AUTH_DRIVER: "nks", NKS_ADMIN_IDENTIFIER: "admin@example.com", NKS_ADMIN_IDENTIFIERS: "invalid identifier", NKS_LOCAL_ADMIN_USERNAME: "admin", NKS_DEFAULT_USER_DEPARTMENT_NAME: "Phòng Tài chính" });

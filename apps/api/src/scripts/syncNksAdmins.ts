@@ -14,6 +14,8 @@ function localUsername(identifier: string): string {
 
 async function sync(): Promise<void> {
   if (env.ADMIN_AUTH_DRIVER !== "nks") throw new Error("ADMIN_AUTH_DRIVER must be nks");
+  const configuredDepartmentName = env.NKS_DEFAULT_USER_DEPARTMENT_NAME.trim();
+  if (!configuredDepartmentName) throw new Error("NKS_DEFAULT_USER_DEPARTMENT_NAME is required to sync NKS Admins");
   const identifiers = parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS);
   const additionalIdentifiers = identifiers
     .filter((identifier) => identifier !== env.NKS_ADMIN_IDENTIFIER.trim().toLowerCase());
@@ -27,7 +29,7 @@ async function sync(): Promise<void> {
   if (!primaryAdmin || primaryAdmin.role !== "ADMIN" || primaryAdmin.status !== "ACTIVE") {
     throw new Error("The mapped primary local Admin must exist and be ACTIVE");
   }
-  const departmentName = env.NKS_DEFAULT_USER_DEPARTMENT_NAME.trim().toLocaleLowerCase("vi");
+  const departmentName = configuredDepartmentName.toLocaleLowerCase("vi");
   const financeDepartment = (await masterData.listDepartments("ACTIVE")).find((department) => department.name.trim().toLocaleLowerCase("vi") === departmentName);
   if (!financeDepartment) throw new Error(`Active department not found: ${env.NKS_DEFAULT_USER_DEPARTMENT_NAME}`);
 
