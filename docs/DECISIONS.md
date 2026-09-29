@@ -142,3 +142,9 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Quyết định: link mới dùng short code URL-safe ngẫu nhiên 144-bit lưu cùng SHA-256 để có thể hiển thị/copy lại; không chứa document ID hoặc credential. Một document có tối đa một share active và cập nhật cấu hình không đổi URL. Record có expiry và download grant; public download luôn kiểm tra grant ở backend.
 - Public relation chỉ tiết lộ metadata target khi chính target có share active, chưa hết hạn và còn `READY`; nếu không chỉ trả thông báo yêu cầu đăng nhập. `target_element_id` là hint optional để focus nội dung đã có ID, không tạo liên kết tự động tới đoạn/câu.
 - Lý do: đáp ứng UX link ổn định/revoke/expire/download và ngăn public source làm cầu nối vượt ACL của target.
+
+## ADR-024 — User được phát hành liên kết public trong ACL
+
+- Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-30; mở rộng ADR-021/ADR-023.
+- Quyết định: User có thể phát hành liên kết public cho document `READY` mà User đang có quyền đọc. User chỉ cấu hình hoặc thu hồi share do chính mình tạo; nếu share active thuộc tài khoản khác thì chỉ được sao chép URL. Admin quản lý được mọi share và mỗi document vẫn chỉ có một share active.
+- Lý do: popup Chia sẻ của User cần cùng khả năng phát hành như Admin nhưng không được vượt ACL hiện tại hoặc chiếm quyền quản lý liên kết của tài khoản khác.

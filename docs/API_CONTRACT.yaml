@@ -957,8 +957,8 @@ paths:
     get:
       tags: [Documents]
       operationId: getPublicDocumentShareStatus
-      summary: Lấy trạng thái, cấu hình và short code ổn định; chỉ Admin
-      x-required-roles: [ADMIN]
+      summary: Lấy trạng thái, cấu hình và short code ổn định cho người có quyền đọc tài liệu
+      x-required-roles: [ADMIN, USER]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       responses:
@@ -976,7 +976,7 @@ paths:
       operationId: createPublicDocumentShare
       summary: Phát hành liên kết công khai read-only cho tài liệu READY
       description: Tạo hoặc cập nhật share active; cập nhật không đổi short code.
-      x-required-roles: [ADMIN]
+      x-required-roles: [ADMIN, USER]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       requestBody:
@@ -1004,7 +1004,7 @@ paths:
       tags: [Documents]
       operationId: revokePublicDocumentShare
       summary: Thu hồi liên kết công khai; idempotent khi không có share active
-      x-required-roles: [ADMIN]
+      x-required-roles: [ADMIN, USER]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       responses:
@@ -1981,9 +1981,10 @@ components:
       properties:
         data:
           type: object
-          required: [active, short_code, allow_download, expires_at, created_at]
+          required: [active, can_manage, short_code, allow_download, expires_at, created_at]
           properties:
             active: { type: boolean }
+            can_manage: { type: boolean, description: Admin hoặc tài khoản đã tạo share active có thể đổi cấu hình và thu hồi. }
             short_code: { type: string, nullable: true }
             allow_download: { type: boolean }
             expires_at: { type: string, format: date-time, nullable: true }

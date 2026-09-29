@@ -20,7 +20,8 @@
 ## F03 — Phạm vi danh sách chia sẻ — 2026-09-29
 
 - User có trang `/shares` và API chỉ trả public share do chính user tạo; Admin tại `/admin/shares` xem tối đa 200 share mới nhất toàn hệ thống cùng tên, username/email của người tạo.
-- Backend phân nhánh theo user hiện hành đã xác thực; UI User chỉ sao chép link cá nhân. Quyền phát hành/đổi cấu hình/thu hồi share vẫn là Admin-only.
+- Backend phân nhánh theo user hiện hành đã xác thực; popup User có cùng luồng internal/public như Admin cho tài liệu `READY` trong ACL. User chỉ đổi cấu hình/thu hồi share do mình tạo; share của tài khoản khác chỉ được sao chép. Admin vẫn quản lý mọi share.
+- Validation sau thay đổi: lint, typecheck, 311 unit tests, 122 integration tests và production build PASS.
 
 ## F03.2 — Mở và chia sẻ đúng tài liệu — 2026-09-24
 

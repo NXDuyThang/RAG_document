@@ -83,19 +83,21 @@ describe("public document share", () => {
   beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); });
   afterEach(() => logSpy.mockRestore());
 
-  it("lets only Admin publish a READY document and returns a minimal public read-only view", async () => {
+  it("lets an authorized User publish a READY document and returns a minimal public read-only view", async () => {
     const { app, ready, adminToken, userToken, audits } = await fixture();
     expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`)).status).toBe(401);
-    expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
     expect((await request(app).get("/api/v1/document-shares")).status).toBe(401);
     expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
 
-    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_download: false });
     expect(created.status).toBe(201);
     expect(created.body.data.short_code).toMatch(/^[A-Za-z0-9_-]{24}$/);
+    const personal = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`);
+    expect(personal.body.data).toHaveLength(1);
+    expect(personal.body.data[0]).toMatchObject({ document_id: ready.id, short_code: created.body.data.short_code });
     const managed = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${adminToken}`);
     expect(managed.status).toBe(200);
-    expect(managed.body.data[0]).toMatchObject({ document_id: ready.id, document_title: ready.title, short_code: created.body.data.short_code, state: "ACTIVE", allow_download: false, shared_by: { display_name: "Admin", username: "admin" } });
+    expect(managed.body.data[0]).toMatchObject({ document_id: ready.id, document_title: ready.title, short_code: created.body.data.short_code, state: "ACTIVE", allow_download: false, shared_by: { display_name: "User", username: "user" } });
 
     const publicView = await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}`);
     expect(publicView.status).toBe(200);
@@ -105,8 +107,18 @@ describe("public document share", () => {
     expect(publicView.body.data).toEqual({ document_code: "QT-01", title: "Quy trình công khai", description: "Bản chỉ đọc", file_type: "PDF", version: "1.0", updated_at: ready.updated_at.toISOString(), content: "Nội dung đã được phép công khai.", allow_download: false, relations: [], structured: null });
     expect(JSON.stringify(publicView.body)).not.toMatch(/secret-storage-key|secret-checksum|RESTRICTED|64d000000000000000000001/);
     expect((await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}/download`)).status).toBe(403);
-    expect(audits.entries.some((entry) => entry.action === "DOCUMENT_PUBLIC_SHARE_CREATED" && entry.actor_user_id === adminId)).toBe(true);
+    expect(audits.entries.some((entry) => entry.action === "DOCUMENT_PUBLIC_SHARE_CREATED" && entry.actor_user_id === userId)).toBe(true);
     expect(JSON.stringify(logSpy.mock.calls)).not.toContain(created.body.data.short_code);
+  });
+
+  it("lets Users copy but not modify a link managed by another account", async () => {
+    const { app, ready, adminToken, userToken } = await fixture();
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const status = await request(app).get(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`);
+    expect(status.status).toBe(200);
+    expect(status.body.data).toMatchObject({ active: true, can_manage: false, short_code: created.body.data.short_code });
+    expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_download: true })).status).toBe(403);
+    expect((await request(app).delete(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
   });
 
   it("shows regular users only links they created and gives Admin the full list with sharer identity", async () => {
@@ -130,11 +142,12 @@ describe("public document share", () => {
     expect(all.body.data.find((share: { id: string }) => share.id === "share-admin")).toMatchObject({ shared_by: { display_name: "Admin", username: "admin" } });
   });
 
-  it("validates tokens and hides missing resources", async () => {
-    const { app, adminToken } = await fixture();
+  it("validates tokens and hides missing or unreadable resources", async () => {
+    const { app, linked, adminToken, userToken } = await fixture();
     expect((await request(app).get("/api/v1/public/documents/not-a-token")).status).toBe(400);
     expect((await request(app).get(`/api/v1/public/documents/${"a".repeat(43)}`)).status).toBe(404);
     expect((await request(app).get("/api/v1/documents/64d000000000000000000099/public-share").set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
+    expect((await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_download: false })).status).toBe(404);
   });
 
   it("rejects non-READY and concurrent duplicate publication", async () => {
@@ -174,7 +187,7 @@ describe("public document share", () => {
     expect(updated.body.data.short_code).toBe(code);
     expect((await request(app).get(`/api/v1/public/documents/${code}/download`)).status).toBe(403);
     const status = await request(app).get(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`);
-    expect(status.body.data.short_code).toBe(code);
+    expect(status.body.data).toMatchObject({ short_code: code, can_manage: true });
 
     shares.records[0]!.expires_at = new Date(Date.now() - 1_000);
     const expired = await request(app).get(`/api/v1/public/documents/${code}`);

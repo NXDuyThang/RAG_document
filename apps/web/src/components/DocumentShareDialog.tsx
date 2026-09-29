@@ -6,6 +6,7 @@ type ExpiryOption = "NONE" | "1" | "7" | "30" | "CUSTOM";
 
 interface ShareStatus {
   active: boolean;
+  can_manage: boolean;
   short_code: string | null;
   allow_download: boolean;
   expires_at: string | null;
@@ -15,7 +16,7 @@ interface ShareStatus {
 export default function DocumentShareDialog({ apiBase, documentId, token, canCreatePublic }: { apiBase: string; documentId: string; token: string; canCreatePublic: boolean }) {
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState<"INTERNAL" | "PUBLIC">("INTERNAL");
-  const [status, setStatus] = useState<ShareStatus>({ active: false, short_code: null, allow_download: false, expires_at: null, created_at: null });
+  const [status, setStatus] = useState<ShareStatus>({ active: false, can_manage: true, short_code: null, allow_download: false, expires_at: null, created_at: null });
   const [allowDownload, setAllowDownload] = useState(false);
   const [expiry, setExpiry] = useState<ExpiryOption>("NONE");
   const [customExpiry, setCustomExpiry] = useState("");
@@ -55,7 +56,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
       const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ allow_download: allowDownload, ...(expiresAt ? { expires_at: expiresAt } : {}) }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error?.message ?? "Không thể tạo liên kết.");
-      setStatus({ active: true, ...body.data });
+      setStatus({ active: true, can_manage: true, ...body.data });
       setMessage(status.active ? "Đã cập nhật cài đặt chia sẻ." : "Đã tạo liên kết chia sẻ.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể tạo liên kết."); }
     finally { setBusy(false); }
@@ -73,7 +74,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
     try {
       const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error("Không thể ngừng chia sẻ.");
-      setStatus({ active: false, short_code: null, allow_download: false, expires_at: null, created_at: null });
+      setStatus({ active: false, can_manage: true, short_code: null, allow_download: false, expires_at: null, created_at: null });
       setMessage("Đã ngừng chia sẻ tài liệu.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể ngừng chia sẻ."); }
     finally { setBusy(false); }
@@ -87,10 +88,10 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         <fieldset><legend>Ai có thể xem?</legend>
           <label><input type="radio" name="share-audience" checked={audience === "INTERNAL"} onChange={() => setAudience("INTERNAL")} /> Chỉ người trong hệ thống</label>
           <label><input type="radio" name="share-audience" checked={audience === "PUBLIC"} disabled={!canCreatePublic} onChange={() => setAudience("PUBLIC")} /> Người có liên kết</label>
-          {!canCreatePublic && <small>Chỉ quản trị viên có thể phát hành liên kết công khai.</small>}
+          {!canCreatePublic && <small>Chỉ tài liệu đã sẵn sàng mới có thể phát hành liên kết công khai.</small>}
         </fieldset>
         <p><strong>Quyền:</strong> Chỉ xem</p>
-        {audience === "INTERNAL" ? <p className="share-dialog-note">Liên kết yêu cầu đăng nhập và vẫn tuân thủ quyền hiện tại của tài liệu.</p> : <>
+        {audience === "INTERNAL" ? <p className="share-dialog-note">Liên kết yêu cầu đăng nhập và vẫn tuân thủ quyền hiện tại của tài liệu.</p> : status.active && !status.can_manage ? <p className="share-dialog-note">Liên kết công khai đã được tài khoản khác phát hành. Bạn có thể sao chép nhưng không thể thay đổi cài đặt hoặc thu hồi.</p> : <>
           <label className="share-checkbox"><input type="checkbox" checked={allowDownload} onChange={(event) => setAllowDownload(event.target.checked)} /> Cho phép tải xuống</label>
           <label>Hết hạn<select value={expiry} onChange={(event) => setExpiry(event.target.value as ExpiryOption)}><option value="NONE">Không hết hạn</option><option value="1">1 ngày</option><option value="7">7 ngày</option><option value="30">30 ngày</option><option value="CUSTOM">Ngày tùy chọn</option></select></label>
           {expiry === "CUSTOM" && <label>Ngày hết hạn<input type="date" min={new Date().toISOString().slice(0, 10)} value={customExpiry} onChange={(event) => setCustomExpiry(event.target.value)} /></label>}
@@ -100,7 +101,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         {message && <p className="public-share-message" aria-live="polite">{message}</p>}
         {error && <p className="share-dialog-error" role="alert">{error}</p>}
         <div className="modal-actions">
-          {audience === "PUBLIC" && status.active && <button type="button" className="danger-btn" disabled={busy} onClick={() => void revoke()}>Ngừng chia sẻ</button>}
+          {audience === "PUBLIC" && status.active && status.can_manage && <button type="button" className="danger-btn" disabled={busy} onClick={() => void revoke()}>Ngừng chia sẻ</button>}
           <button type="button" className="btn-cancel" onClick={() => setOpen(false)}>Đóng</button>
           <button type="button" className="btn-submit" disabled={!shareUrl} onClick={() => void copy()}>Sao chép</button>
         </div>

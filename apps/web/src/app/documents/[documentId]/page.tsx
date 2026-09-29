@@ -368,7 +368,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       <div className="document-detail-toolbar">
         <a href="/documents">← Quay lại trang tài liệu</a>
         {doc && <div className="document-detail-actions">
-          <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={false} />
+          <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} />
           <button type="button" className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>{busy ? "Đang tải…" : "Tải bản gốc"}</button>
           <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
         </div>}

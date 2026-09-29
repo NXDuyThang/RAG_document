@@ -26,7 +26,7 @@ export class DocumentAccessService {
   }
 
   canShareDocument(user: UserRecord, document: DocumentAccessRecord): boolean {
-    return !document.deleted_at && document.status === "READY" && user.status === "ACTIVE" && user.role === "ADMIN";
+    return this.canReadDocument(user, document, "CONSUME") && document.status === "READY";
   }
 
   canEditDocument(user: UserRecord, document: DocumentAccessRecord): boolean {
@@ -54,7 +54,7 @@ export class DocumentAccessService {
 
   assertCanShareDocument(user: UserRecord, document: DocumentAccessRecord): void {
     if (document.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
-    if (user.status !== "ACTIVE" || user.role !== "ADMIN") throw new ForbiddenError();
+    this.assertCanReadDocument(user, document, "CONSUME");
     if (document.status !== "READY") throw new ForbiddenError("Chỉ tài liệu READY mới có thể được chia sẻ");
   }
 

@@ -250,7 +250,7 @@ export interface BookmarkedDocumentDto extends DocumentDto {
 }
 
 export interface PublicDocumentShareStatusResponse {
-  data: { active: boolean; short_code: string | null; allow_download: boolean; expires_at: string | null; created_at: string | null };
+  data: { active: boolean; can_manage: boolean; short_code: string | null; allow_download: boolean; expires_at: string | null; created_at: string | null };
 }
 
 export interface PublicDocumentShareCreatedResponse {

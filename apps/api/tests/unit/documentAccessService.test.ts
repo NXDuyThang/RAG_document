@@ -50,7 +50,8 @@ describe("DocumentAccessService", () => {
   it("uses the same rules for view, download, share and edit capabilities", () => {
     expect(service.canViewDocument(baseUser, baseDocument)).toBe(true);
     expect(service.canDownloadDocument(baseUser, baseDocument)).toBe(true);
-    expect(service.canShareDocument(baseUser, baseDocument)).toBe(false);
+    expect(service.canShareDocument(baseUser, baseDocument)).toBe(true);
+    expect(service.canShareDocument(baseUser, { ...baseDocument, access_level: "RESTRICTED" })).toBe(false);
     expect(service.canEditDocument(baseUser, baseDocument)).toBe(false);
     const admin = { ...baseUser, role: "ADMIN" as const };
     expect(service.canShareDocument(admin, baseDocument)).toBe(true);

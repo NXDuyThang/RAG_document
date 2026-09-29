@@ -22,9 +22,9 @@ export class PublicDocumentShareService {
   ) {}
 
   async status(documentId: string, actor: UserRecord) {
-    await this.assertAdminDocument(documentId, actor);
+    await this.assertReadableDocument(documentId, actor);
     const share = await this.shares.findActiveByDocumentId(documentId);
-    return { active: Boolean(share), short_code: share?.short_code ?? null, allow_download: share?.allow_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
+    return { active: Boolean(share), can_manage: !share || actor.role === "ADMIN" || share.created_by === actor.id, short_code: share?.short_code ?? null, allow_download: share?.allow_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
   }
 
   async list(actor: UserRecord) {
@@ -50,10 +50,11 @@ export class PublicDocumentShareService {
   }
 
   async create(documentId: string, actor: UserRecord, options: { allow_download: boolean; expires_at?: Date }) {
-    const document = await this.assertAdminDocument(documentId, actor);
+    const document = await this.assertReadableDocument(documentId, actor);
     if (!this.access.canShareDocument(actor, document)) throw new AppError(409, "DOCUMENT_NOT_READY", "Chỉ tài liệu READY mới có thể được chia sẻ");
     const existing = await this.shares.findActiveByDocumentId(documentId);
     if (existing) {
+      this.assertCanManageShare(existing, actor);
       const updated = await this.shares.updateActive(documentId, options.allow_download, options.expires_at);
       if (!updated?.short_code) throw new AppError(409, "LEGACY_SHARE_RECREATE_REQUIRED", "Hãy thu hồi liên kết cũ trước khi tạo liên kết có thể hiển thị lại");
       return this.createdResponse(updated);
@@ -68,7 +69,9 @@ export class PublicDocumentShareService {
   }
 
   async revoke(documentId: string, actor: UserRecord) {
-    await this.assertAdminDocument(documentId, actor);
+    await this.assertReadableDocument(documentId, actor);
+    const existing = await this.shares.findActiveByDocumentId(documentId);
+    if (existing) this.assertCanManageShare(existing, actor);
     if (await this.shares.revokeActive(documentId, actor.id, new Date())) {
       await this.audit("DOCUMENT_PUBLIC_SHARE_REVOKED", actor.id, documentId);
     }
@@ -140,11 +143,15 @@ export class PublicDocumentShareService {
     return output;
   }
 
-  private async assertAdminDocument(documentId: string, actor: UserRecord) {
+  private async assertReadableDocument(documentId: string, actor: UserRecord) {
     const document = await this.documents.findById(documentId);
     if (!document || document.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
-    if (!this.access.canEditDocument(actor, document)) throw new AppError(403, "FORBIDDEN", "Bạn không có quyền chia sẻ tài liệu này");
+    this.access.assertCanReadDocument(actor, document, "CONSUME");
     return document;
+  }
+
+  private assertCanManageShare(share: import("./types").PublicDocumentShareRecord, actor: UserRecord) {
+    if (actor.role !== "ADMIN" && share.created_by !== actor.id) throw new AppError(403, "FORBIDDEN", "Liên kết này do tài khoản khác quản lý");
   }
 
   private createdResponse(share: import("./types").PublicDocumentShareRecord) {

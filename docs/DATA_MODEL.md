@@ -208,7 +208,7 @@ Chỉ mục:
 }
 ```
 
-Link mới dùng short code ngẫu nhiên 144-bit, không tuần tự và không chứa ID nội bộ. Short code được lưu để Admin mở lại modal và copy cùng URL; hash vẫn được lưu để lookup tương thích token cũ. Chỉ Admin tạo/cấu hình/thu hồi và mỗi document chỉ có tối đa một share chưa thu hồi. Backend kiểm tra document `READY`, chưa xóa, chưa revoke, chưa hết hạn và download grant ở từng request. Relation public chỉ trả metadata của target có public share hợp lệ; target private được làm mờ hoàn toàn.
+Link mới dùng short code ngẫu nhiên 144-bit, không tuần tự và không chứa ID nội bộ. Short code được lưu để tài khoản có quyền xem mở lại modal và copy cùng URL; hash vẫn được lưu để lookup tương thích token cũ. User có thể tạo share cho document `READY` trong ACL nhưng chỉ cấu hình/thu hồi share do mình tạo; Admin quản lý mọi share. Mỗi document chỉ có tối đa một share chưa thu hồi. Backend kiểm tra document `READY`, chưa xóa, chưa revoke, chưa hết hạn và download grant ở từng request. Relation public chỉ trả metadata của target có public share hợp lệ; target private được làm mờ hoàn toàn.
 
 Cleanup tài liệu xóa các share liên quan; trong khoảng soft-delete tới cleanup, public service vẫn từ chối vì document đã bị đánh dấu xóa.
 
