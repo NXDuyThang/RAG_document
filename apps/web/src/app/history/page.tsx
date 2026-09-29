@@ -1,5 +1,5 @@
-import ChatHistoryView from "../../components/ChatHistoryView";
+import { redirect } from "next/navigation";
 
 export default function HistoryPage() {
-  return <ChatHistoryView />;
+  redirect("/ask");
 }

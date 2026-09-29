@@ -10,6 +10,13 @@ describe("authenticated return navigation", () => {
     expect(postLoginDestination(destination, "USER")).toBe(destination);
   });
 
+  it("preserves the user's share-management destination through login", () => {
+    const sharesLocation = { pathname: "/shares", search: "?state=active", hash: "" } as Location;
+    const destination = currentProtectedDestination(sharesLocation);
+    expect(destination).toBe("/shares?state=active");
+    expect(postLoginDestination(destination, "USER")).toBe(destination);
+  });
+
   it("rejects external, protocol-relative, login-loop and unknown destinations", () => {
     expect(safeReturnTo("https://attacker.example/documents/1", "USER")).toBeNull();
     expect(safeReturnTo("//attacker.example/documents/1", "USER")).toBeNull();

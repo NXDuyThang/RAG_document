@@ -196,9 +196,18 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/UserStatus'
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
         - name: query
           in: query
           schema: { type: string, maxLength: 200 }
+        - name: sort_by
+          in: query
+          schema: { type: string, enum: [display_name, last_activity_at], default: last_activity_at }
+        - name: sort_order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
       responses:
         '200':
           description: Danh sách phân trang
@@ -339,6 +348,34 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /users/{userId}/recent-documents:
+    get:
+      tags: [Users]
+      operationId: listUserRecentlyOpenedDocuments
+      summary: Admin xem các tài liệu người dùng mở gần đây
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 8 }
+      responses:
+        '200':
+          description: Danh sách được lọc lại theo quyền hiện tại của người dùng đích
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecentlyOpenedDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /departments:
     get:
@@ -910,6 +947,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -979,10 +1017,10 @@ paths:
     get:
       tags: [Documents]
       operationId: listDocumentShares
-      summary: Quản lý tập trung các liên kết chia sẻ; chỉ Admin
-      x-required-roles: [ADMIN]
+      summary: Danh sách liên kết của User hiện tại hoặc toàn hệ thống cho Admin
+      description: User chỉ nhận liên kết do chính mình tạo. Admin nhận tối đa 200 liên kết mới nhất cùng danh tính người tạo.
       responses:
-        '200': { description: Danh sách tối đa 200 share gần nhất cùng trạng thái hiệu lực }
+        '200': { description: Danh sách liên kết theo phạm vi role hiện tại; gồm trạng thái, tài liệu, hạn dùng và thông tin người tạo chỉ với Admin }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -1772,7 +1810,7 @@ components:
 
     User:
       type: object
-      required: [id, username, display_name, role, status, auth_source, created_at]
+      required: [id, username, display_name, role, status, auth_source, avatar_url, account_sync_status, last_synced_at, last_login_at, created_at, updated_at]
       properties:
         id: { type: string }
         username: { type: string }
@@ -1782,6 +1820,9 @@ components:
         department_id: { type: string, nullable: true }
         status: { $ref: '#/components/schemas/UserStatus' }
         auth_source: { type: string, enum: [LOCAL, NKS], description: Nguồn quyết định thông tin xác thực và trạng thái đăng nhập. }
+        avatar_url: { type: string, format: uri, nullable: true, description: Snapshot URL avatar an toàn gần nhất từ nguồn tài khoản; không phải dữ liệu sở hữu local. }
+        account_sync_status: { type: string, enum: [SYNCED, FAILED, NOT_SYNCED, NOT_APPLICABLE] }
+        last_synced_at: { type: string, format: date-time, nullable: true }
         last_login_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

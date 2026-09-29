@@ -218,18 +218,20 @@ describe("environment configuration", () => {
       NKS_ADMIN_IDENTIFIER: "admin@example.com",
       NKS_ADMIN_IDENTIFIERS: " second@example.com, ADMIN@example.com ",
       NKS_LOCAL_ADMIN_USERNAME: "admin",
+      NKS_DEFAULT_USER_DEPARTMENT_NAME: "Phòng Tài chính",
     });
     const validated = validateEnv(source);
     expect(validated.ADMIN_AUTH_DRIVER).toBe("nks");
     expect(validated.NKS_ACCOUNT_API_TIMEOUT_MS).toBe(10000);
     expect(validated.NKS_ACCOUNT_UPLOAD_TIMEOUT_MS).toBe(60000);
     expect(validated.NKS_ACCOUNT_MEDIA_BASE_URL).toBe("https://data.nks.vn/storage/");
+    expect(validated.NKS_DEFAULT_USER_DEPARTMENT_NAME).toBe("Phòng Tài chính");
     expect(parseNksAdminIdentifiers(validated.NKS_ADMIN_IDENTIFIER, validated.NKS_ADMIN_IDENTIFIERS)).toEqual(["admin@example.com", "second@example.com"]);
   });
 
   it("rejects malformed additional NKS Admin identifiers", () => {
     const source = validEnvironment();
-    Object.assign(source, { ADMIN_AUTH_DRIVER: "nks", NKS_ADMIN_IDENTIFIER: "admin@example.com", NKS_ADMIN_IDENTIFIERS: "invalid identifier", NKS_LOCAL_ADMIN_USERNAME: "admin" });
+    Object.assign(source, { ADMIN_AUTH_DRIVER: "nks", NKS_ADMIN_IDENTIFIER: "admin@example.com", NKS_ADMIN_IDENTIFIERS: "invalid identifier", NKS_LOCAL_ADMIN_USERNAME: "admin", NKS_DEFAULT_USER_DEPARTMENT_NAME: "Phòng Tài chính" });
     expect(() => validateEnv(source)).toThrow("Invalid environment variables: NKS_ADMIN_IDENTIFIERS");
   });
 

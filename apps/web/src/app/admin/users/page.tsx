@@ -1,203 +1,76 @@
 "use client";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+/* eslint-disable @next/next/no-img-element -- NKS avatar URLs are runtime-owned external media. */
 
-interface User { id: string; username: string; display_name: string; role: "ADMIN" | "USER"; status: "ACTIVE" | "LOCKED"; auth_source: "LOCAL" | "NKS"; department_id: string | null }
-interface Option { id: string; name: string; code: string }
-interface ApiErrorBody { error?: { code?: string; message?: string; details?: Array<{ path?: unknown; message?: unknown }> } }
-
-class ApiRequestError extends Error {
-  constructor(public readonly status: number, public readonly code: string, message: string, public readonly details: Array<{ path?: unknown; message?: unknown }> = []) {
-    super(message);
-  }
-}
-
-function createUserErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiRequestError)) return "Không thể tạo tài khoản. Vui lòng thử lại.";
-  if (error.status === 401) return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
-  if (error.status === 403) return "Tài khoản hiện tại không có quyền tạo tài khoản mới.";
-  if (error.status === 409) return error.message || "Tên đăng nhập hoặc email đã tồn tại.";
-  if (error.status === 400) {
-    if (error.message !== "Request validation failed") return error.message;
-    const paths = new Set(error.details.map((detail) => String(detail.path ?? "")));
-    if (paths.has("username")) return "Tên đăng nhập chỉ gồm 3–64 ký tự: chữ cái, số, dấu chấm, gạch dưới hoặc gạch ngang.";
-    if (paths.has("password")) return "Mật khẩu phải có từ 8 đến 128 ký tự.";
-    if (paths.has("role")) return "Vai trò không hợp lệ.";
-    if (paths.has("department_id")) return "Vui lòng chọn một phòng ban đang hoạt động.";
-    if (paths.has("display_name")) return "Tên hiển thị không được để trống và tối đa 200 ký tự.";
-    return "Dữ liệu tạo tài khoản không hợp lệ.";
-  }
-  return "Không thể tạo tài khoản do lỗi hệ thống. Vui lòng thử lại.";
-}
-
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
-
+import type { UserDto } from "@document-rag/contracts";
+import Link from "next/link";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import AdminLayout from "../../../components/AdminLayout";
 
+interface Department { id: string; name: string; code: string; status: "ACTIVE" | "INACTIVE" }
+interface Meta { page: number; limit: number; total: number; total_pages: number }
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+
 export default function UsersPage() {
-  const [users, setUsers] = useState<User[]>([]); 
-  const [departments, setDepartments] = useState<Option[]>([]);
-  const [error, setError] = useState("");
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createBusy, setCreateBusy] = useState(false);
-  const [createRole, setCreateRole] = useState<"ADMIN" | "USER">("USER");
-  const [createDepartmentId, setCreateDepartmentId] = useState("");
+  const [users, setUsers] = useState<UserDto[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [meta, setMeta] = useState<Meta>({ page: 1, limit: 10, total: 0, total_pages: 0 });
+  const [query, setQuery] = useState(""); const [submittedQuery, setSubmittedQuery] = useState("");
+  const [department, setDepartment] = useState(""); const [role, setRole] = useState(""); const [status, setStatus] = useState("");
+  const [sort, setSort] = useState("last_activity_at:desc"); const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true); const [error, setError] = useState("");
+  const [createOpen, setCreateOpen] = useState(false); const [createBusy, setCreateBusy] = useState(false); const [createRole, setCreateRole] = useState<"ADMIN" | "USER">("USER");
 
   const request = useCallback(async <T,>(path: string, options?: RequestInit): Promise<T> => {
-    const token = sessionStorage.getItem("access_token"); 
-    const response = await fetch(`${apiBase}${path}`, { 
-      ...options, 
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...options?.headers } 
-    }); 
-    const body = await response.json().catch(() => null) as ApiErrorBody | null;
-    if (!response.ok) throw new ApiRequestError(response.status, body?.error?.code ?? "REQUEST_FAILED", body?.error?.message ?? "Yêu cầu không thành công", body?.error?.details ?? []);
+    const response = await fetch(`${apiBase}${path}`, { ...options, headers: { authorization: `Bearer ${sessionStorage.getItem("access_token")}`, ...(options?.body ? { "content-type": "application/json" } : {}), ...options?.headers } });
+    const body = await response.json().catch(() => null) as ({ error?: { message?: string } } & T) | null;
+    if (!response.ok) throw new Error(body?.error?.message ?? "Yêu cầu không thành công");
     return body as T;
   }, []);
+  useEffect(() => { void request<{ data: Department[] }>("/departments").then((body) => setDepartments(body.data)).catch(() => setError("Không thể tải danh sách phòng ban.")); }, [request]);
+  const searchParams = useMemo(() => {
+    const [sortBy = "last_activity_at", sortOrder = "desc"] = sort.split(":"); const params = new URLSearchParams({ page: String(page), limit: "10", sort_by: sortBy, sort_order: sortOrder });
+    if (submittedQuery) params.set("query", submittedQuery); if (department) params.set("department_id", department); if (role) params.set("role", role); if (status) params.set("status", status);
+    return params;
+  }, [department, page, role, sort, status, submittedQuery]);
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try { const body = await request<{ data: UserDto[]; meta: Meta }>(`/users?${searchParams}`); setUsers(body.data); setMeta(body.meta); } catch { setError("Không thể tải danh sách tài khoản."); } finally { setLoading(false); }
+  }, [request, searchParams]);
+  useEffect(() => { void load(); }, [load]);
 
-  const load = useCallback(() => { 
-    void request<{ data: User[] }>("/users")
-      .then((body: { data: User[] }) => setUsers(body.data))
-      .catch(() => setError("Không thể tải danh sách tài khoản.")); 
-    void request<{ data: Option[] }>("/departments?status=ACTIVE")
-      .then((body: { data: Option[] }) => setDepartments(body.data))
-      .catch(() => {});
-  }, [request]);
-
-  useEffect(load, [load]);
-
-  async function create(event: FormEvent<HTMLFormElement>) { 
-    event.preventDefault(); 
-    const formTarget = event.currentTarget;
-    const data = Object.fromEntries(new FormData(formTarget)) as Record<string, any>; 
-    if (!data.department_id) delete data.department_id; 
-    setCreateBusy(true);
-    setError("");
-    try {
-      await request("/users", { method: "POST", body: JSON.stringify(data) }); 
-      formTarget.reset(); 
-      setCreateRole("USER");
-      setCreateDepartmentId("");
-      setIsCreateOpen(false);
-      load(); 
-    } catch (requestError) {
-      setError(createUserErrorMessage(requestError));
-    } finally { setCreateBusy(false); }
+  function applySearch(event: FormEvent) { event.preventDefault(); setPage(1); setSubmittedQuery(query.trim()); }
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form)); if (!data.department_id) delete data.department_id;
+    setCreateBusy(true); setError("");
+    try { await request("/users", { method: "POST", body: JSON.stringify(data) }); form.reset(); setCreateOpen(false); setCreateRole("USER"); await load(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể tạo tài khoản."); } finally { setCreateBusy(false); }
   }
 
-  async function toggle(user: User) { 
-    if (user.auth_source === "NKS") { setError("Trạng thái tài khoản NKS được quản lý tại hệ thống nguồn."); return; }
-    try { 
-      await request(`/users/${user.id}/status`, { method: "PATCH", body: JSON.stringify({ status: user.status === "ACTIVE" ? "LOCKED" : "ACTIVE" }) }); 
-      load(); 
-    } catch { 
-      setError("Không thể thay đổi trạng thái tài khoản."); 
-    } 
-  }
-
-  return (
-    <AdminLayout
-      title="Tài khoản"
-      count={users.length}
-      activePath="/admin/users"
-      sidebarAction={
-        <button className="primary-btn" onClick={() => { setError(""); setCreateRole("USER"); setCreateDepartmentId(""); setIsCreateOpen(true); }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
-          Tạo tài khoản
-        </button>
-      }
-    >
-      <div className="table-view">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Tên hiển thị</th>
-              <th>Phòng ban</th>
-              <th>Vai trò</th>
-              <th>Trạng thái</th>
-              <th style={{ width: "80px", textAlign: "center" }}>Hành động</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id}>
-                <td style={{ color: "#94a3b8", fontSize: "0.85rem" }} title={user.id}>
-                  {user.id.substring(0, 8)}...
-                </td>
-                <td style={{ fontWeight: 500, color: "white" }}>{user.display_name}</td>
-                <td style={{ color: "#cbd5e1", fontSize: "0.9rem" }}>
-                  {user.department_id 
-                    ? (departments.find(d => d.id === user.department_id)?.name || "-") 
-                    : <span style={{ color: "#64748b" }}>Không có</span>}
-                </td>
-                <td>
-                  <span className={`badge ${user.role.toLowerCase()}`}>{user.role}</span>
-                </td>
-                <td>
-                  <span className={`badge ${user.status.toLowerCase()}`}>{user.auth_source === "NKS" ? "NKS QUẢN LÝ" : user.status === "ACTIVE" ? "HOẠT ĐỘNG" : "BỊ KHÓA"}</span>
-                </td>
-                <td style={{ textAlign: "center" }}>
-                  <button className="icon-btn" disabled={user.auth_source === "NKS"} onClick={() => toggle(user)} title={user.auth_source === "NKS" ? "Trạng thái do NKS quản lý" : user.status === "ACTIVE" ? "Khóa" : "Mở khóa"}>
-                    {user.status === "ACTIVE" ? (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                    ) : (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
-                    )}
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {users.length === 0 && (
-              <tr>
-                <td colSpan={6} style={{ textAlign: "center", padding: "32px", color: "#94a3b8" }}>
-                  Chưa có tài khoản nào.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {isCreateOpen && (
-        <div className="modal-overlay">
-          <form className="modal" onSubmit={create}>
-            <h3>Tạo tài khoản mới</h3>
-            {error && <p style={{ color: "#ef4444", marginBottom: "16px" }}>{error}</p>}
-            
-            <label>Tên đăng nhập
-              <input name="username" required minLength={3} maxLength={64} pattern="[A-Za-z0-9._-]+" title="Chỉ dùng chữ cái, số, dấu chấm, gạch dưới hoặc gạch ngang" placeholder="Ví dụ: anv..." />
-            </label>
-            
-            <label>Mật khẩu ban đầu
-              <input name="password" type="password" required minLength={8} maxLength={128} placeholder="Mật khẩu từ 8 đến 128 ký tự..." />
-            </label>
-            
-            <label>Tên hiển thị
-              <input name="display_name" required maxLength={200} placeholder="Họ và tên..." />
-            </label>
-            
-            <label>Vai trò
-              <select name="role" required value={createRole} onChange={(event) => setCreateRole(event.target.value as "ADMIN" | "USER")}>
-                <option value="USER">User (Người dùng thường)</option>
-                <option value="ADMIN">Admin (Quản trị viên)</option>
-              </select>
-            </label>
-            
-            <label>Phòng ban {createRole === "USER" ? "(bắt buộc)" : "(không bắt buộc)"}
-              <select name="department_id" required={createRole === "USER"} value={createDepartmentId} onChange={(event) => setCreateDepartmentId(event.target.value)}>
-                <option value="">-- {createRole === "USER" ? "Chọn phòng ban" : "Không phân phòng ban"} --</option>
-                {departments.map(d => (
-                  <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
-                ))}
-              </select>
-            </label>
-            
-            <div className="modal-actions">
-              <button type="button" className="btn-cancel" disabled={createBusy} onClick={() => setIsCreateOpen(false)}>Hủy bỏ</button>
-              <button type="submit" className="btn-submit" disabled={createBusy || (createRole === "USER" && !createDepartmentId)}>{createBusy ? "Đang tạo..." : "Tạo tài khoản"}</button>
-            </div>
-          </form>
-        </div>
-      )}
-    </AdminLayout>
-  );
+  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users" sidebarAction={<button className="primary-btn" onClick={() => setCreateOpen(true)}>+ Tạo tài khoản</button>}>
+    <form className="user-list-toolbar" onSubmit={applySearch}>
+      <label className="user-search"><span className="sr-only">Tìm người dùng</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo tên, email hoặc username" maxLength={200} /><button type="submit">Tìm</button></label>
+      <Filter label="Lọc phòng ban" value={department} onChange={(value) => { setDepartment(value); setPage(1); }} options={departments.map((item) => ({ value: item.id, label: `${item.name}${item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}` }))} empty="Tất cả phòng ban" />
+      <Filter label="Lọc vai trò" value={role} onChange={(value) => { setRole(value); setPage(1); }} options={[{ value: "ADMIN", label: "Admin" }, { value: "USER", label: "User" }]} empty="Tất cả vai trò" />
+      <Filter label="Lọc trạng thái" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "ACTIVE", label: "Hoạt động" }, { value: "LOCKED", label: "Bị khóa" }]} empty="Tất cả trạng thái" />
+      <Filter label="Sắp xếp" value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={[{ value: "last_activity_at:desc", label: "Hoạt động gần nhất" }, { value: "display_name:asc", label: "Tên A–Z" }, { value: "display_name:desc", label: "Tên Z–A" }]} />
+    </form>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="table-view"><table className="data-table"><thead><tr><th>Người dùng</th><th>Phòng ban</th><th>Vai trò</th><th>Trạng thái</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
+      {!loading && users.map((user) => { const dept = departments.find((item) => item.id === user.department_id); return <tr key={user.id} className="user-row">
+        <td><Link href={`/admin/users/${user.id}`} className="user-cell"><Avatar user={user} /><span><strong>{user.display_name}</strong><small>{user.email || `@${user.username}`}</small></span></Link></td>
+        <td>{dept ? <>{dept.name}{dept.status === "INACTIVE" && <small className="inactive-department">Ngừng hoạt động</small>}</> : "Không có"}</td>
+        <td><span className={`badge ${user.role.toLowerCase()}`}>{user.role}</span></td>
+        <td><span className={`badge ${user.status.toLowerCase()}`}>{user.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"}</span></td>
+        <td>{formatDate(user.last_login_at, "Chưa có hoạt động")}</td>
+      </tr>; })}
+      {loading && <tr><td colSpan={5} className="user-list-state">Đang tải danh sách...</td></tr>}
+      {!loading && users.length === 0 && <tr><td colSpan={5} className="user-list-state">Không có người dùng phù hợp với bộ lọc.</td></tr>}
+    </tbody></table></div>
+    <nav className="user-pagination" aria-label="Phân trang"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)} · {meta.total} người dùng</span><div><button disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>Trước</button><button disabled={page >= meta.total_pages || loading} onClick={() => setPage((value) => value + 1)}>Sau</button></div></nav>
+    {createOpen && <div className="modal-overlay"><form className="modal" onSubmit={create}><h3>Tạo tài khoản nội bộ</h3><p className="form-help">Tài khoản tạo tại đây thuộc nguồn LOCAL, không thay đổi tài khoản NKS.</p><label>Username<input name="username" required minLength={3} maxLength={64} pattern="[A-Za-z0-9._-]+" /></label><label>Mật khẩu ban đầu<input name="password" type="password" required minLength={8} maxLength={128} /></label><label>Họ tên<input name="display_name" required maxLength={200} /></label><label>Email<input name="email" type="email" maxLength={254} /></label><label>Vai trò<select name="role" value={createRole} onChange={(event) => setCreateRole(event.target.value as "ADMIN" | "USER")}><option value="USER">User</option><option value="ADMIN">Admin</option></select></label><label>Phòng ban<select name="department_id" required={createRole === "USER"}><option value="">Chọn phòng ban</option>{departments.filter((item) => item.status === "ACTIVE").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="modal-actions"><button type="button" className="btn-cancel" onClick={() => setCreateOpen(false)} disabled={createBusy}>Hủy</button><button type="submit" className="btn-submit" disabled={createBusy}>{createBusy ? "Đang tạo..." : "Tạo tài khoản"}</button></div></form></div>}
+  </AdminLayout>;
 }
+
+function Filter({ label, value, onChange, options, empty }: { label: string; value: string; onChange(value: string): void; options: { value: string; label: string }[]; empty?: string }) { return <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>; }
+function Avatar({ user }: { user: UserDto }) { return user.avatar_url ? <img src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="user-avatar-fallback" aria-hidden="true">{user.display_name.charAt(0).toLocaleUpperCase("vi") || "U"}</span>; }
+function formatDate(value: string | null, fallback: string) { return value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : fallback; }

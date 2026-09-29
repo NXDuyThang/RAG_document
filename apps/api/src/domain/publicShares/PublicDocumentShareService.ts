@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { AppError, NotFoundError } from "../../common/errors/AppError";
-import type { AuditRepository, UserRecord } from "../auth/types";
+import type { AuditRepository, UserRecord, UserRepository } from "../auth/types";
 import { DocumentAccessService } from "../access/DocumentAccessService";
 import type { DocumentRepository } from "../documents/types";
 import type { ProcessingRepository } from "../processing/types";
@@ -18,6 +18,7 @@ export class PublicDocumentShareService {
     private readonly audits?: AuditRepository,
     private readonly access = new DocumentAccessService(),
     private readonly relations?: RelationRepository,
+    private readonly users?: UserRepository,
   ) {}
 
   async status(documentId: string, actor: UserRecord) {
@@ -27,12 +28,23 @@ export class PublicDocumentShareService {
   }
 
   async list(actor: UserRecord) {
-    if (actor.status !== "ACTIVE" || actor.role !== "ADMIN") throw new AppError(403, "FORBIDDEN", "Bạn không có quyền quản lý chia sẻ");
+    if (actor.status !== "ACTIVE") throw new AppError(403, "FORBIDDEN", "Tài khoản không hoạt động");
+    const isAdmin = actor.role === "ADMIN";
     const result = [];
-    for (const share of await this.shares.listRecent(200)) {
+    const shares = await this.shares.listRecent(200, isAdmin ? undefined : actor.id);
+    const sharerIds = [...new Set(shares.map((share) => share.created_by))];
+    const sharers = new Map<string, UserRecord>();
+    if (isAdmin && this.users) {
+      await Promise.all(sharerIds.map(async (id) => {
+        const user = await this.users!.findById(id);
+        if (user) sharers.set(id, user);
+      }));
+    }
+    for (const share of shares) {
       const document = await this.documents.findById(share.document_id);
       const state = !share.active || share.revoked_at ? "REVOKED" : share.expires_at && share.expires_at.getTime() <= Date.now() ? "EXPIRED" : !document || document.deleted_at || document.status !== "READY" ? "DOCUMENT_ARCHIVED" : "ACTIVE";
-      result.push({ id: share.id, document_id: share.document_id, document_title: document?.title ?? "Tài liệu không còn khả dụng", document_code: document?.document_code ?? null, short_code: share.short_code ?? null, state, allow_download: share.allow_download, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString(), revoked_at: share.revoked_at?.toISOString() ?? null });
+      const sharedBy = sharers.get(share.created_by);
+      result.push({ id: share.id, document_id: share.document_id, document_title: document?.title ?? "Tài liệu không còn khả dụng", document_code: document?.document_code ?? null, short_code: share.short_code ?? null, state, allow_download: share.allow_download, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString(), revoked_at: share.revoked_at?.toISOString() ?? null, ...(isAdmin ? { shared_by: sharedBy ? { display_name: sharedBy.display_name, username: sharedBy.username, email: sharedBy.email ?? null } : null } : {}) });
     }
     return result;
   }

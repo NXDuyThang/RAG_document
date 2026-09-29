@@ -10,6 +10,7 @@ export interface ErrorResponse {
 
 export type Role = "ADMIN" | "USER";
 export type UserStatus = "ACTIVE" | "LOCKED";
+export type AccountSyncStatus = "SYNCED" | "FAILED" | "NOT_SYNCED" | "NOT_APPLICABLE";
 export type AuthSource = "LOCAL" | "NKS";
 export type MasterStatus = "ACTIVE" | "INACTIVE";
 export type AccessLevel = "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
@@ -153,6 +154,9 @@ export interface UserDto {
   department_id: string | null;
   status: UserStatus;
   auth_source: AuthSource;
+  avatar_url: string | null;
+  account_sync_status: AccountSyncStatus;
+  last_synced_at: string | null;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;

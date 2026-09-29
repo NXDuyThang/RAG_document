@@ -47,7 +47,11 @@ export class AuthService {
       ...(externalProfile ? {
         auth_source: "NKS" as const,
         status: "ACTIVE" as const,
+        account_sync_status: "SYNCED" as const,
+        last_synced_at: now,
         ...(externalProfile.displayName ? { display_name: externalProfile.displayName } : {}),
+        ...(externalProfile.email ? { email: externalProfile.email } : {}),
+        ...(externalProfile.avatarUrl ? { avatar_url: externalProfile.avatarUrl } : {}),
         ...(user.status !== "ACTIVE" ? { token_version: user.token_version + 1 } : {}),
       } : {}),
     });
@@ -78,9 +82,15 @@ export class AuthService {
 
   async getNksProfile(user: UserRecord): Promise<ExternalAccountProfile> {
     const session = this.requireExternalSession(user);
-    const profile = await this.adminAuthProvider!.getProfile!(session.accessToken);
-    this.externalSessions.set(user.id, { ...session, profile });
-    return profile;
+    try {
+      const profile = await this.adminAuthProvider!.getProfile!(session.accessToken);
+      await this.syncExternalProfile(user, profile);
+      this.externalSessions.set(user.id, { ...session, profile });
+      return profile;
+    } catch (error) {
+      await this.users.update(user.id, { account_sync_status: "FAILED", updated_at: new Date() });
+      throw error;
+    }
   }
 
   async updateNksProfile(user: UserRecord, input: ExternalProfileUpdate, requestId: string): Promise<ExternalAccountProfile> {
@@ -201,7 +211,15 @@ export class AuthService {
   }
 
   private async syncExternalProfile(user: UserRecord, profile: ExternalAccountProfile): Promise<void> {
-    if (profile.displayName && profile.displayName !== user.display_name) await this.users.update(user.id, { display_name: profile.displayName, updated_at: new Date() });
+    const now = new Date();
+    await this.users.update(user.id, {
+      ...(profile.displayName ? { display_name: profile.displayName } : {}),
+      ...(profile.email ? { email: profile.email } : {}),
+      ...(profile.avatarUrl ? { avatar_url: profile.avatarUrl } : {}),
+      account_sync_status: "SYNCED",
+      last_synced_at: now,
+      updated_at: now,
+    });
   }
 
   private writeProfileAudit(userId: string, action: string, requestId: string) {

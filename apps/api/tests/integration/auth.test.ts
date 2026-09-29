@@ -109,7 +109,7 @@ describe("F01 authentication and user management", () => {
     users.records[0]!.token_version = 1;
     const response = await login(app, "admin@example.com", "NksPassword");
     expect(response.status).toBe(200);
-    expect(response.body.data.user).toMatchObject({ status: "ACTIVE", auth_source: "NKS", display_name: "Active at NKS" });
+    expect(response.body.data.user).toMatchObject({ status: "ACTIVE", auth_source: "NKS", display_name: "Active at NKS", account_sync_status: "SYNCED", last_synced_at: expect.any(String) });
     const token = response.body.data.access_token as string;
     expect((await request(app).patch(`/api/v1/users/${adminId}/status`).set("Authorization", `Bearer ${token}`).send({ status: "LOCKED" })).status).toBe(409);
   });
@@ -206,6 +206,15 @@ describe("F01 authentication and user management", () => {
     const adminToken = (await login(app)).body.data.access_token as string;
     expect((await request(app).get("/api/v1/users/not-an-id").set("Authorization", `Bearer ${adminToken}`)).status).toBe(400);
     expect((await request(app).get("/api/v1/users/64a000000000000000000099").set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
+  });
+
+  it("lists users with validated search, role filters, sorting and pagination", async () => {
+    const { app } = await fixture(); const token = (await login(app)).body.data.access_token as string; const authorization = { Authorization: `Bearer ${token}` };
+    const filtered = await request(app).get("/api/v1/users?query=regular%40example.com&role=USER&status=ACTIVE&sort_by=display_name&sort_order=asc&page=1&limit=10").set(authorization);
+    expect(filtered.status).toBe(200); expect(filtered.body.meta).toEqual({ page: 1, limit: 10, total: 1, total_pages: 1 });
+    expect(filtered.body.data).toEqual([expect.objectContaining({ id: userId, username: "regular", email: "regular@example.com", role: "USER" })]);
+    expect((await request(app).get("/api/v1/users?role=OWNER").set(authorization)).status).toBe(400);
+    expect((await request(app).get(`/api/v1/users/${userId}`).set(authorization)).body.data).toEqual(expect.objectContaining({ id: userId, account_sync_status: "NOT_APPLICABLE", avatar_url: null }));
   });
 
   it("revokes a user's token immediately when the account is locked", async () => {

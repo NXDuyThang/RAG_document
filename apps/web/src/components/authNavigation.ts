@@ -1,6 +1,6 @@
 export type AuthenticatedRole = "ADMIN" | "USER";
 
-const protectedRoutePrefixes = ["/documents", "/history", "/profile", "/ask", "/admin"];
+const protectedRoutePrefixes = ["/documents", "/history", "/profile", "/ask", "/shares", "/admin"];
 
 export function currentProtectedDestination(location: Pick<Location, "pathname" | "search" | "hash">): string | null {
   const destination = `${location.pathname}${location.search}${location.hash}`;

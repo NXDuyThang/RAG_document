@@ -1,4 +1,4 @@
-import { Collection, Db, MongoServerError, ObjectId } from "mongodb";
+import { Collection, Db, MongoServerError, ObjectId, type Sort } from "mongodb";
 import { ConflictError } from "../../common/errors/httpErrors";
 import type { AuditEntry, AuditRepository, DepartmentRepository, UserListFilter, UserRecord, UserRepository } from "../../domain/auth/types";
 
@@ -25,6 +25,7 @@ export class MongoUserRepository implements UserRepository {
       { key: { username: 1 }, unique: true, name: "users_username_unique" },
       { key: { email: 1 }, unique: true, sparse: true, name: "users_email_unique" },
       { key: { department_id: 1, status: 1 }, name: "users_department_status" },
+      { key: { role: 1, status: 1, last_login_at: -1 }, name: "users_role_status_activity" },
     ]);
   }
   async findByLogin(identifier: string): Promise<UserRecord | null> {
@@ -38,8 +39,11 @@ export class MongoUserRepository implements UserRepository {
     const query: Record<string, unknown> = {};
     if (filter.department_id) query.department_id = objectId(filter.department_id);
     if (filter.status) query.status = filter.status;
-    if (filter.query) { const safeQuery = escapeRegex(filter.query); query.$or = [{ username: { $regex: safeQuery, $options: "i" } }, { display_name: { $regex: safeQuery, $options: "i" } }]; }
-    const [docs, total] = await Promise.all([this.users.find(query).sort({ created_at: -1 }).skip((filter.page - 1) * filter.limit).limit(filter.limit).toArray(), this.users.countDocuments(query)]);
+    if (filter.role) query.role = filter.role;
+    if (filter.query) { const safeQuery = escapeRegex(filter.query); query.$or = [{ username: { $regex: safeQuery, $options: "i" } }, { display_name: { $regex: safeQuery, $options: "i" } }, { email: { $regex: safeQuery, $options: "i" } }]; }
+    const direction: 1 | -1 = filter.sort_order === "asc" ? 1 : -1;
+    const sort: Sort = filter.sort_by === "display_name" ? { display_name: direction, _id: 1 } : { last_login_at: direction, _id: 1 };
+    const [docs, total] = await Promise.all([this.users.find(query).sort(sort).skip((filter.page - 1) * filter.limit).limit(filter.limit).toArray(), this.users.countDocuments(query)]);
     return { users: docs.map(fromDocument), total };
   }
   async create(user: Omit<UserRecord, "id">): Promise<UserRecord> {

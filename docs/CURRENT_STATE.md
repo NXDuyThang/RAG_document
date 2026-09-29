@@ -1,10 +1,25 @@
 # Current State
 
-- Cập nhật: 2026-09-24.
+- Cập nhật: 2026-09-29.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
-- Feature hiện tại: F03.2 đã hoàn tất ở mức source/test; index public-share cần được xác nhận khi khởi động trên MongoDB môi trường vận hành. Acceptance RAG thật của F07 vẫn còn trong phần Blocker.
+- Feature hiện tại: User Management/UX Phase 1 đã hoàn tất ở mức source/test; các Phase 2–6 còn lại được liệt kê trong bàn giao. Index MongoDB mới cần được xác nhận khi khởi động ở môi trường vận hành.
+
+## User Management/UX — Phase 1 — 2026-09-29
+
+- `GET /users` hỗ trợ search tên/email/username, filter phòng ban/role/status, sort tên hoặc hoạt động gần nhất và pagination; toàn bộ query được validate, endpoint vẫn chỉ dành cho Admin. UI hiển thị 10 người dùng mỗi trang.
+- Allowlist NKS vận hành chọn `xuanthanghhd@gmail.com` làm Admin nguồn duy nhất; có thêm tài khoản local `admin_test` tạm thời để kiểm thử khi NKS gián đoạn. Chạy lại `sync:nks-admins` sẽ reconcile Admin ngoài allowlist, gồm tài khoản test, thành USER thuộc phòng `Tài chính` (mã `TC`) và thu hồi token cũ.
+- `/admin/users` hiển thị avatar/identity/phòng ban/role/trạng thái/hoạt động, có loading/empty/error, filter responsive và điều hướng tới `/admin/users/{id}`.
+- User Detail phân biệt nguồn LOCAL/NKS và phòng ban inactive. Mọi vị trí hiển thị trạng thái tài khoản chỉ dùng hai nhãn `Hoạt động` hoặc `Bị khóa`; thông tin đồng bộ không xuất hiện trong bảng hoặc chi tiết tài khoản. Admin có thể sửa họ tên, email, role, phòng ban, đặt mật khẩu mới và khóa/mở khóa tài khoản LOCAL; thao tác với trạng thái tài khoản NKS được ẩn vì nguồn NKS quản lý.
+- User Detail hiển thị tối đa 8 tài liệu mở gần đây qua endpoint chỉ dành cho Admin; backend lọc lại theo ACL hiện tại của chính user đích trước khi trả metadata.
+- Sync NKS cache tên/email/avatar an toàn, `last_synced_at` và `account_sync_status`; failure không xóa snapshot hay tự khóa/mở local. Chưa có upstream API Admin get-by-id/status/department để sync hàng loạt.
+- Layout dùng chung của Admin và User co về một cột dưới 760px: sidebar thành thanh điều hướng ngang có thể cuộn, header/search xếp gọn, nội dung dùng toàn chiều rộng, bảng cuộn ngang và modal vừa khung nhìn điện thoại.
+
+## F03 — Phạm vi danh sách chia sẻ — 2026-09-29
+
+- User có trang `/shares` và API chỉ trả public share do chính user tạo; Admin tại `/admin/shares` xem tối đa 200 share mới nhất toàn hệ thống cùng tên, username/email của người tạo.
+- Backend phân nhánh theo user hiện hành đã xác thực; UI User chỉ sao chép link cá nhân. Quyền phát hành/đổi cấu hình/thu hồi share vẫn là Admin-only.
 
 ## F03.2 — Mở và chia sẻ đúng tài liệu — 2026-09-24
 
@@ -17,7 +32,7 @@
 
 ## F08 — Lịch sử hỏi đáp theo tài khoản — 2026-09-21
 
-- `GET /chats` và `GET /chats/{chatId}` chỉ trả lịch sử của tài khoản đăng nhập, kể cả Admin. Tham số `user_id` trả 403; ID chat của người khác trả 404. Trang `/admin/history` vẫn hoạt động nhưng chỉ hiện lượt hỏi của chính Admin; lượt đọc của Admin vẫn được audit.
+- `GET /chats` và `GET /chats/{chatId}` chỉ trả lịch sử của tài khoản đăng nhập, kể cả Admin. Tham số `user_id` trả 403; ID chat của người khác trả 404. Lịch sử nằm trong `/ask` hoặc `/admin/ask`; route `/history` và `/admin/history` redirect tương thích. Lượt đọc của Admin vẫn được audit.
 - Unit và integration test kiểm tra phân tách lịch sử của User/Admin, truy cập sai quyền và audit. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
 
 ## F07 — Câu trả lời danh mục trong chatbox — 2026-09-21
@@ -25,10 +40,10 @@
 - Câu trả lời đếm/liệt kê chỉ nói “tài liệu”, không hiện trạng thái kỹ thuật `READY`. Backend vẫn chỉ lấy tài liệu `READY` và còn quyền đọc.
 - Integration test kiểm tra câu chữ cho cả câu hỏi đếm và liệt kê. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
 
-## F07/F08 — Chatbox và lịch sử cho Admin — 2026-09-21
+## F07/F08 — Hỏi đáp và lịch sử cho Admin — 2026-09-21
 
-- Admin có chatbox nổi trên các trang quản trị và mục `Lịch sử hỏi đáp` tại `/admin/history`. Trang lịch sử dùng chung phần hiển thị với User, chỉ lấy lịch sử của chính Admin qua API đã xác thực và audit; Admin không có thao tác feedback thay User.
-- Liên kết danh mục/citation trong chatbox và lịch sử Admin mở trang `/admin/documents/{id}`. Không thay API hoặc data model; backend vẫn kiểm tra quyền tài liệu và lọc lại citation khi đọc lịch sử.
+- Admin có mục `Hỏi đáp` tại `/admin/ask`, tích hợp lịch sử của chính Admin qua API đã xác thực và audit; Admin không có thao tác feedback thay User.
+- Liên kết danh mục/citation trong hội thoại và lịch sử Admin mở trang `/admin/documents/{id}`. Không thay API hoặc data model; backend vẫn kiểm tra quyền tài liệu và lọc lại citation khi đọc lịch sử.
 - Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
 
 ## F07 — Mở rộng hội thoại và đoạn tham chiếu — 2026-09-21
@@ -93,7 +108,7 @@
 - `RAG_LLM_PROVIDER=gemini|ollama` chọn generation qua `LlmProvider`; môi trường hiện tại đã cấu hình Gemini và có thể quay lại Ollama bằng environment/redeploy. Embedding truy vấn và hybrid retrieval vẫn dùng Ollama + Atlas. Gemini key chỉ ở backend environment/header, không nằm trong URL/log/DTO.
 - Mỗi lượt được lưu vào `chats` cùng retrieval config, provider/model, chunk IDs, latency và citation snapshot; startup tạo index user/session. Provider/retrieval lỗi lưu mã an toàn và trả `503`; rate limit cùng circuit breaker không trả câu trả lời giả.
 - Trang `/ask` cho User đặt câu hỏi, phân biệt câu trả lời có nguồn/không đủ nguồn và mở toàn tài liệu từ citation; không tạo anchor cấp câu/đoạn. API/UI lịch sử và feedback được triển khai tiếp ở F08.
-- Hỏi đáp được hiển thị bằng icon chat cố định ở góc phải dưới các trang User; bấm icon mở/thu nhỏ chatbox nhiều lượt trong cùng `session_id`, giữ từng câu trả lời và nguồn ngay trong luồng hội thoại. Điểm menu riêng được bỏ và `/ask` cũ chuyển về kho tài liệu. Đây là thay đổi UI, không bổ sung streaming hoặc thay đổi hợp đồng RAG.
+- Hỏi đáp có workspace riêng tại `/ask` và `/admin/ask`: lịch sử cá nhân/phân trang nằm bên trái, hội thoại nhiều lượt theo `session_id`, citation và feedback nằm bên phải. Menu User/Admin dùng nhãn `Hỏi đáp`; chatbox nổi đã được bỏ để không trùng trải nghiệm. `/history` và `/admin/history` redirect sang workspace tương ứng. Đây là thay đổi UI, không bổ sung streaming hoặc thay đổi hợp đồng RAG/history.
 - Validation sau khi chuyển sang chatbox nổi: lint, typecheck, 297 unit tests, 111 integration tests và production build PASS.
 - Test mới bao phủ hợp lệ, body sai, chưa xác thực, document ngoài quyền/không tồn tại, `NO_CONTEXT` không gọi LLM, prompt injection, JSON/citation lỗi và retry, ACL bị thu hồi trong lúc sinh, provider/embedding lỗi, circuit breaker và rate limit. Acceptance với dữ liệu/model thật chưa chạy vì blocker dataset/index hiện có.
 - Validation toàn repository: lint, typecheck, 291 unit tests, 101 integration tests và production build PASS. Build trong sandbox bị chặn `spawn EPERM` khi Next.js tạo worker; chạy lại ngoài sandbox hoàn tất và sinh route `/ask` thành công.

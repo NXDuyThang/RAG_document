@@ -122,7 +122,7 @@ export const schemas = {
   updateUser: z.strictObject({ display_name: z.string().trim().min(1).max(200).optional(), email: email.nullable().optional(), role: role.optional(), department_id: objectId.nullable().optional(), password: password.optional() }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   status: z.strictObject({ status: z.enum(["ACTIVE", "LOCKED"]) }),
   userId: z.object({ userId: objectId }),
-  listUsers: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), department_id: objectId.optional(), status: z.enum(["ACTIVE", "LOCKED"]).optional(), query: z.string().trim().max(200).optional() }),
+  listUsers: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), department_id: objectId.optional(), role: role.optional(), status: z.enum(["ACTIVE", "LOCKED"]).optional(), query: z.string().trim().max(200).optional(), sort_by: z.enum(["display_name", "last_activity_at"]).default("last_activity_at"), sort_order: z.enum(["asc", "desc"]).default("desc") }),
   departmentId: z.object({ departmentId: objectId }),
   categoryId: z.object({ categoryId: objectId }),
   listDepartments: z.strictObject({ status: masterStatus.optional() }),

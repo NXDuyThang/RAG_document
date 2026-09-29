@@ -1,4 +1,4 @@
-import type { AccountProfileDto, AuthSource, Role, UserDto, UserStatus } from "@document-rag/contracts";
+import type { AccountProfileDto, AccountSyncStatus, AuthSource, Role, UserDto, UserStatus } from "@document-rag/contracts";
 
 export interface UserRecord {
   id: string;
@@ -10,6 +10,9 @@ export interface UserRecord {
   department_id?: string;
   status: UserStatus;
   auth_source?: AuthSource;
+  avatar_url?: string;
+  account_sync_status?: AccountSyncStatus;
+  last_synced_at?: Date;
   token_version: number;
   created_by?: string;
   last_login_at?: Date;
@@ -22,7 +25,10 @@ export interface UserListFilter {
   limit: number;
   department_id?: string;
   status?: UserStatus;
+  role?: Role;
   query?: string;
+  sort_by: "display_name" | "last_activity_at";
+  sort_order: "asc" | "desc";
 }
 
 export interface UserRepository {
@@ -103,6 +109,9 @@ export function toUserDto(user: UserRecord): UserDto {
     department_id: user.department_id ?? null,
     status: user.status,
     auth_source: user.auth_source ?? "LOCAL",
+    avatar_url: user.avatar_url ?? null,
+    account_sync_status: user.auth_source === "NKS" ? (user.account_sync_status ?? "NOT_SYNCED") : "NOT_APPLICABLE",
+    last_synced_at: user.last_synced_at?.toISOString() ?? null,
     last_login_at: user.last_login_at?.toISOString() ?? null,
     created_at: user.created_at.toISOString(),
     updated_at: user.updated_at.toISOString(),

@@ -12,7 +12,7 @@ F07. Dùng collections `chats`, `feedback`, `audit_logs` và API `/chats`, `/fee
 
 - `GET /chats`: mỗi tài khoản, kể cả Admin, chỉ thấy record `user_id` của chính mình. Tham số `user_id` luôn trả 403.
 - `GET /chats/{chatId}`: chỉ owner được xem; lượt của người khác trả 404 theo chính sách chống lộ.
-- Admin mở `/admin/history` và User mở `/history` để xem lịch sử cá nhân. Hai trang dùng cùng giao diện danh sách/chi tiết, nhưng Admin không có nút gửi feedback thay người dùng. Citation của Admin mở trang quản trị tài liệu. Lượt xem lịch sử của Admin được audit.
+- Lịch sử cá nhân nằm trực tiếp trong workspace Hỏi đáp: Admin mở `/admin/ask`, User mở `/ask`. `/admin/history` và `/history` chỉ redirect để giữ tương thích bookmark cũ. Hai vai trò dùng cùng giao diện danh sách/chi tiết, nhưng Admin không có nút gửi feedback thay người dùng. Citation của Admin mở trang quản trị tài liệu. Lượt xem lịch sử của Admin được audit.
 - Session chỉ dùng nhóm lượt hỏi; Demo 1 không tự gửi toàn bộ lịch sử vào LLM.
 - Lưu question, answer/status, retrieved chunk IDs, citation snapshot, model/config fingerprint, latency và timestamp.
 - Không lưu JWT, prompt system, storage path hoặc embedding.

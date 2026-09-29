@@ -153,7 +153,8 @@ apps/
     src/app/api/auth/login/route.ts # Proxy login cùng origin từ Vercel/Next.js tới Express API
     src/app/api/auth/login/loginProxy.ts # Validate body và chuẩn hóa URL backend HTTPS cho proxy
     src/app/profile/page.tsx        # Xem/cập nhật hồ sơ, avatar, mật khẩu và CCCD qua phiên NKS backend
-    src/app/admin/users/page.tsx    # Quản trị tài khoản tối thiểu
+    src/app/admin/users/page.tsx    # Danh sách user: search/filter/sort/pagination và trạng thái sync nguồn
+    src/app/admin/users/[userId]/page.tsx # Chi tiết identity/account source và tài liệu mở gần đây cho Admin
     src/app/admin/master-data-page.tsx # UI master data dùng chung, ẩn write action theo role
     src/app/admin/departments/page.tsx # Quản trị phòng ban
     src/app/admin/categories/page.tsx  # Quản trị danh mục
@@ -163,16 +164,19 @@ apps/
     src/app/documents/page.tsx         # UI User tìm kiếm/lọc/list/download tài liệu trong quyền
     src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
     src/app/search/page.tsx            # Redirect route Search cũ về kho tài liệu User
-    src/app/ask/page.tsx               # Redirect route hỏi đáp cũ về kho tài liệu User
-    src/app/history/page.tsx           # Danh sách/chi tiết lịch sử, citation hiện hành và feedback F08
-    src/app/admin/history/page.tsx     # Route lịch sử cá nhân của Admin F08
-    src/components/ChatHistoryView.tsx # Giao diện lịch sử dùng chung User/Admin; Admin không gửi feedback
+    src/app/ask/page.tsx               # Workspace Hỏi đáp và lịch sử cá nhân của User
+    src/app/admin/ask/page.tsx         # Workspace Hỏi đáp và lịch sử cá nhân của Admin
+    src/app/history/page.tsx           # Redirect route lịch sử cũ sang /ask
+    src/app/admin/history/page.tsx     # Redirect route lịch sử Admin cũ sang /admin/ask
+    src/components/QuestionAnswerView.tsx # Hỏi đáp, lịch sử, citation và feedback dùng chung User/Admin
     src/app/admin/metrics/page.tsx     # Số liệu quản trị tối thiểu F08
     src/app/public/documents/[shareToken]/page.tsx # Route public read-only cũ, giữ tương thích liên kết
     src/app/s/[shareToken]/page.tsx # URL public ưu tiên dạng ngắn, không cần đăng nhập
     src/components/PublicDocumentView.tsx # View public dùng chung, tách khỏi layout quản trị
     src/components/PublicStructuredDocumentView.tsx # Structured content public dùng presentation helpers và inline relation tooltip
-    src/app/admin/shares/page.tsx # Danh sách quản lý share, copy và revoke tập trung
+    src/app/admin/shares/page.tsx # Danh sách toàn hệ thống, creator, copy và revoke cho Admin
+    src/app/shares/page.tsx # Danh sách liên kết của User hiện tại
+    src/components/ShareManagementView.tsx # UI danh sách chia sẻ theo role
     src/components/DocumentShareDialog.tsx # Modal internal/public share, expiry, download, copy và revoke
     src/components/authNavigation.ts # returnTo nội bộ an toàn và đích sau đăng nhập
     src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
@@ -183,7 +187,6 @@ apps/
     src/components/documentBookmarks.ts # Tải, cập nhật và đồng bộ trạng thái bookmark giữa các khu vực UI
     src/components/documentEvents.ts # Sự kiện client báo thay đổi tài liệu để làm mới recent/bookmark
     src/components/DocumentAiSummary.tsx # Summary READY/PENDING/FAILED trong trang chi tiết
-    src/components/FloatingDocumentChat.tsx # Chatbox RAG nổi dùng chung trên các trang User/Admin, có citation F07
     src/components/ProfileImageEditor.tsx # Crop/pan/zoom/rotate/flip avatar trước khi gửi NKS
     src/components/ProfileImageUpload.tsx # Chọn và xem trước ảnh CCCD gốc, không crop
     src/components/passwordGenerator.ts # Sinh mật khẩu Web Crypto và chuẩn hóa khoảng trắng

@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import QuestionAnswerView from "../../components/QuestionAnswerView";
 
 export default function AskPage() {
-  redirect("/documents");
+  return <QuestionAnswerView />;
 }

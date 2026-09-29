@@ -57,7 +57,7 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 - `department_id` phải tồn tại và đang active với User; Admin có thể không thuộc phòng ban theo schema đã chốt.
 - Rate limit login theo `.env.example`; audit `LOGIN_SUCCESS`, `LOGIN_FAILED`, `USER_CREATED`, `USER_STATUS_CHANGED` và các cập nhật hồ sơ NKS nhưng không ghi password/token/nội dung ảnh.
 - Chỉ Admin truy cập `/users*`; `/auth/me` dành cho mọi người đã xác thực.
-- `npm run sync:nks-admins` đồng bộ idempotent các identifier Admin NKS bổ sung vào MongoDB; tài khoản mới nhận hash ngẫu nhiên không dùng làm credential và không lưu mật khẩu NKS.
+- `npm run sync:nks-admins` reconcile chính xác allowlist Admin NKS trong `NKS_ADMIN_IDENTIFIER`/`NKS_ADMIN_IDENTIFIERS`. Account Admin ngoài allowlist được hạ thành `USER`, gán phòng ban active có tên `NKS_DEFAULT_USER_DEPARTMENT_NAME` và thu hồi token cũ; script dừng trước khi ghi nếu không tìm thấy phòng ban. Tài khoản Admin mới nhận hash ngẫu nhiên không dùng làm credential và không lưu mật khẩu NKS.
 
 ## 7. Luồng xử lý đăng nhập
 
@@ -86,5 +86,5 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 
 - API, model, index và audit đúng tài liệu.
 - Test không dùng hash/mật khẩu production và không phụ thuộc thứ tự chạy.
-- UI có màn hình login, trạng thái lỗi chung và khu quản trị tài khoản tối thiểu.
+- UI có màn hình login, trạng thái lỗi chung; khu quản trị cho phép liệt kê, tạo, xem chi tiết, chỉnh sửa và khóa/mở khóa tài khoản LOCAL. Tài khoản NKS chỉ hiển thị trạng thái do nguồn quản lý.
 - Các quality gate trong `AGENTS.md` đều đạt.

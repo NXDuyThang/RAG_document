@@ -1,0 +1,166 @@
+"use client";
+
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse } from "@document-rag/contracts";
+import AdminLayout from "./AdminLayout";
+import UserLayout from "./UserLayout";
+
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+const sampleQuestions = ["Tôi có thể xem bao nhiêu tài liệu?", "Liệt kê danh sách tài liệu tôi có thể xem"];
+const reasons: Array<{ value: FeedbackReason; label: string }> = [
+  { value: "WRONG_SOURCE", label: "Nguồn không đúng" },
+  { value: "MISSING_INFORMATION", label: "Thiếu thông tin" },
+  { value: "IRRELEVANT", label: "Câu trả lời không liên quan" },
+  { value: "OTHER", label: "Lý do khác" },
+];
+
+interface ChatTurn {
+  id: number;
+  question: string;
+  response?: RagResponse["data"];
+  error?: string;
+}
+
+const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], string> = {
+  COMPLETED: "Có nguồn",
+  CATALOG: "Danh mục",
+  NO_CONTEXT: "Không đủ nguồn",
+  FAILED: "Không thành công",
+};
+
+export default function QuestionAnswerView({ admin = false }: { admin?: boolean }) {
+  const [chats, setChats] = useState<ChatDto[]>([]);
+  const [selected, setSelected] = useState<ChatDto>();
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState("");
+  const [question, setQuestion] = useState("");
+  const [sessionId, setSessionId] = useState<string>();
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [feedbackMode, setFeedbackMode] = useState(false);
+  const [reason, setReason] = useState<FeedbackReason>("WRONG_SOURCE");
+  const [comment, setComment] = useState("");
+  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const nextTurnId = useRef(1);
+  const conversationEndRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
+  const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true); setHistoryError("");
+    try {
+      const response = await fetch(`${apiBase}/chats?page=${page}&limit=20`, { headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error();
+      const body = await response.json() as ChatListResponse;
+      setChats(body.data); setTotalPages(Math.max(body.meta.total_pages, 1));
+    } catch { setHistoryError("Không thể tải lịch sử hỏi đáp."); }
+    finally { setHistoryLoading(false); }
+  }, [page, token]);
+
+  useEffect(() => { void loadHistory(); }, [loadHistory]);
+  useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns]);
+
+  async function openChat(id: string) {
+    setHistoryError(""); setFeedbackMode(false); setFeedbackMessage("");
+    try {
+      const response = await fetch(`${apiBase}/chats/${id}`, { headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error();
+      setSelected((await response.json() as { data: ChatDto }).data);
+    } catch { setHistoryError("Không thể mở lượt hỏi đáp này."); }
+  }
+
+  async function sendQuestion(normalizedQuestion: string) {
+    if (!normalizedQuestion || asking) return;
+    const turnId = nextTurnId.current++;
+    setSelected(undefined); setFeedbackMode(false); setFeedbackMessage(""); setQuestion("");
+    setTurns((current) => [...current, { id: turnId, question: normalizedQuestion }]);
+    setAsking(true);
+    try {
+      const response = await fetch(`${apiBase}/rag/query`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ question: normalizedQuestion, ...(sessionId ? { session_id: sessionId } : {}) }),
+      });
+      if (!response.ok) throw new Error();
+      const body = await response.json() as RagResponse;
+      setSessionId(body.data.session_id);
+      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, response: body.data } : turn));
+      if (page !== 1) setPage(1); else await loadHistory();
+    } catch {
+      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error: "Không thể trả lời lúc này. Vui lòng thử lại sau." } : turn));
+    } finally { setAsking(false); }
+  }
+
+  function startNewConversation() {
+    if (asking) return;
+    setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]);
+    setFeedbackMode(false); setFeedbackMessage(""); questionRef.current?.focus();
+  }
+
+  async function sendFeedback(rating: "HELPFUL" | "NOT_HELPFUL") {
+    if (!selected || admin) return;
+    setFeedbackMessage("");
+    try {
+      const response = await fetch(`${apiBase}/feedback`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ chat_id: selected.id, rating, ...(rating === "NOT_HELPFUL" ? { reason, ...(comment.trim() ? { comment: comment.trim() } : {}) } : {}) }),
+      });
+      if (!response.ok) throw new Error();
+      setFeedbackMessage("Đã lưu phản hồi của bạn."); setFeedbackMode(false); setComment("");
+    } catch { setFeedbackMessage("Không thể lưu phản hồi. Vui lòng kiểm tra lý do và thử lại."); }
+  }
+
+  function submit(event: FormEvent) { event.preventDefault(); void sendQuestion(question.trim()); }
+  function handleQuestionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendQuestion(question.trim()); }
+  }
+
+  const Layout = admin ? AdminLayout : UserLayout;
+  const activePath = admin ? "/admin/ask" : "/ask";
+  const documentBasePath = admin ? "/admin/documents" : "/documents";
+  return <Layout title="Hỏi đáp" activePath={activePath}>
+    <div className="qa-workspace">
+      <section className="qa-history" aria-label="Lịch sử hỏi đáp">
+        <div className="qa-history-heading"><div><h3>Lịch sử</h3><p>Các câu hỏi gần đây của bạn</p></div><button type="button" onClick={startNewConversation} disabled={asking}>Hỏi mới</button></div>
+        {historyError && <p className="qa-state qa-state-error" role="alert">{historyError}</p>}
+        {historyLoading && <p className="qa-state">Đang tải lịch sử…</p>}
+        {!historyLoading && !historyError && chats.length === 0 && <p className="qa-state">Bạn chưa có lượt hỏi đáp nào.</p>}
+        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.id} className={selected?.id === chat.id ? "active" : ""} onClick={() => void openChat(chat.id)}>
+          <strong>{chat.question}</strong><span>{new Date(chat.created_at).toLocaleString("vi-VN")}</span><small>{statusLabel[chat.status]}</small>
+        </button>)}</div>
+        {chats.length > 0 && <div className="qa-pagination"><button type="button" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}>‹</button><span>{page}/{totalPages}</span><button type="button" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}>›</button></div>}
+      </section>
+
+      <section className="qa-conversation-panel" aria-label="Hỏi đáp tài liệu">
+        <header className="qa-conversation-heading"><div><h3>Hỏi đáp tài liệu</h3><p>Câu trả lời chỉ sử dụng tài liệu bạn được phép đọc.</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking}>Cuộc trò chuyện mới</button>}</header>
+        <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
+          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true">✦</span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>Đặt câu hỏi về nội dung trong kho tài liệu của bạn.</p><div className="rag-suggestions">{sampleQuestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking}>{sample}</button>)}</div></div>}
+          {selected && <HistoricalAnswer chat={selected} documentBasePath={documentBasePath} />}
+          {selected && !admin && <div className="history-feedback"><h4>Câu trả lời này có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
+            {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
+            {feedbackMessage && <p aria-live="polite">{feedbackMessage}</p>}
+          </div>}
+          {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} />)}
+          <div ref={conversationEndRef} />
+        </div>
+        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor="qa-question">Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id="qa-question" value={question} maxLength={3000} rows={2} placeholder="Nhập câu hỏi về tài liệu…" onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking} /><button type="submit" className="rag-send-button" disabled={asking || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
+      </section>
+    </div>
+  </Layout>;
+}
+
+function CitationList({ citations, documentBasePath }: { citations: RagCitationDto[]; documentBasePath: string }) {
+  if (citations.length === 0) return null;
+  return <details className="rag-citations"><summary>Nguồn trích dẫn ({citations.length})</summary>{citations.map((citation, index) => <article key={`${citation.chunk_id}:${index}`}><a href={`${documentBasePath}/${citation.document_id}`}>{citation.document_title}</a><div>{citation.document_code && <span>Mã {citation.document_code}</span>}{citation.version && <span>Phiên bản {citation.version}</span>}{citation.page_number && <span>Trang {citation.page_number}</span>}</div><p>{citation.excerpt}</p></article>)}</details>;
+}
+
+function HistoricalAnswer({ chat, documentBasePath }: { chat: ChatDto; documentBasePath: string }) {
+  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[chat.status]}</span></div><p className="rag-answer-text">{chat.answer ?? "Không có câu trả lời."}</p>{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
+}
+
+function LiveTurn({ turn, documentBasePath }: { turn: ChatTurn; documentBasePath: string }) {
+  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[turn.response.status]}</span></div><p className="rag-answer-text">{turn.response.answer}</p>{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p></div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="sr-only">Đang tìm nguồn và soạn câu trả lời</span></p></div>}</div>;
+}

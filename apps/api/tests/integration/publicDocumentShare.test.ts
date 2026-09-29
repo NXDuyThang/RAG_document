@@ -31,7 +31,7 @@ class PublicShares implements PublicDocumentShareRepository {
   async findActiveByDocumentId(documentId: string) { return this.records.find((share) => share.document_id === documentId && share.active) ?? null; }
   async findActiveByTokenHash(tokenHash: string) { return this.records.find((share) => share.token_hash === tokenHash && share.active) ?? null; }
   async findByCodeOrTokenHash(code: string, tokenHash: string) { return this.records.find((share) => share.short_code === code || share.token_hash === tokenHash) ?? null; }
-  async listRecent(limit: number) { return this.records.slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime()).slice(0, limit); }
+  async listRecent(limit: number, createdBy?: string) { return this.records.filter((share) => !createdBy || share.created_by === createdBy).slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime()).slice(0, limit); }
   async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date) {
     if (await this.findActiveByDocumentId(documentId)) return null;
     const share = { id: new ObjectId().toHexString(), document_id: documentId, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, expires_at: expiresAt, created_by: actorId, created_at: createdAt };
@@ -88,14 +88,14 @@ describe("public document share", () => {
     expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`)).status).toBe(401);
     expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
     expect((await request(app).get("/api/v1/document-shares")).status).toBe(401);
-    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
+    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
 
     const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
     expect(created.status).toBe(201);
     expect(created.body.data.short_code).toMatch(/^[A-Za-z0-9_-]{24}$/);
     const managed = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${adminToken}`);
     expect(managed.status).toBe(200);
-    expect(managed.body.data[0]).toMatchObject({ document_id: ready.id, document_title: ready.title, short_code: created.body.data.short_code, state: "ACTIVE", allow_download: false });
+    expect(managed.body.data[0]).toMatchObject({ document_id: ready.id, document_title: ready.title, short_code: created.body.data.short_code, state: "ACTIVE", allow_download: false, shared_by: { display_name: "Admin", username: "admin" } });
 
     const publicView = await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}`);
     expect(publicView.status).toBe(200);
@@ -107,6 +107,27 @@ describe("public document share", () => {
     expect((await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}/download`)).status).toBe(403);
     expect(audits.entries.some((entry) => entry.action === "DOCUMENT_PUBLIC_SHARE_CREATED" && entry.actor_user_id === adminId)).toBe(true);
     expect(JSON.stringify(logSpy.mock.calls)).not.toContain(created.body.data.short_code);
+  });
+
+  it("shows regular users only links they created and gives Admin the full list with sharer identity", async () => {
+    const { app, ready, linked, shares, adminToken, userToken } = await fixture();
+    shares.records.push(
+      { id: "share-user", document_id: ready.id, token_hash: "user-hash", short_code: "user-short-code-12345678", active: true, allow_download: false, created_by: userId, created_at: new Date("2026-09-21T09:00:00.000Z") },
+      { id: "share-admin", document_id: linked.id, token_hash: "admin-hash", short_code: "admin-short-code-12345678", active: true, allow_download: true, created_by: adminId, created_at: new Date("2026-09-21T10:00:00.000Z") },
+    );
+
+    const personal = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`);
+    expect(personal.status).toBe(200);
+    expect(personal.body.data).toHaveLength(1);
+    expect(personal.body.data[0]).toMatchObject({ id: "share-user", document_id: ready.id, short_code: "user-short-code-12345678" });
+    expect(personal.body.data[0]).not.toHaveProperty("shared_by");
+    expect(JSON.stringify(personal.body)).not.toContain("admin-short-code-12345678");
+
+    const all = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${adminToken}`);
+    expect(all.status).toBe(200);
+    expect(all.body.data).toHaveLength(2);
+    expect(all.body.data.find((share: { id: string }) => share.id === "share-user")).toMatchObject({ shared_by: { display_name: "User", username: "user" } });
+    expect(all.body.data.find((share: { id: string }) => share.id === "share-admin")).toMatchObject({ shared_by: { display_name: "Admin", username: "admin" } });
   });
 
   it("validates tokens and hides missing resources", async () => {

@@ -4,6 +4,7 @@ import type { Collection } from "mongodb";
 import { env, parseNksAdminIdentifiers } from "../config/env";
 import { closeDatabase, connectDatabase } from "../infrastructure/mongodb/connection";
 import { MongoAuditRepository, MongoUserRepository } from "../infrastructure/mongodb/authRepositories";
+import { MongoMasterDataRepository } from "../infrastructure/mongodb/masterDataRepository";
 import type { UserRecord } from "../domain/auth/types";
 
 function localUsername(identifier: string): string {
@@ -13,25 +14,32 @@ function localUsername(identifier: string): string {
 
 async function sync(): Promise<void> {
   if (env.ADMIN_AUTH_DRIVER !== "nks") throw new Error("ADMIN_AUTH_DRIVER must be nks");
-  const identifiers = parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS)
+  const identifiers = parseNksAdminIdentifiers(env.NKS_ADMIN_IDENTIFIER, env.NKS_ADMIN_IDENTIFIERS);
+  const additionalIdentifiers = identifiers
     .filter((identifier) => identifier !== env.NKS_ADMIN_IDENTIFIER.trim().toLowerCase());
-  if (identifiers.length === 0) throw new Error("NKS_ADMIN_IDENTIFIERS must contain at least one additional identifier");
 
   const db = await connectDatabase();
   const users = new MongoUserRepository(db);
+  const masterData = new MongoMasterDataRepository(db);
   const audits = new MongoAuditRepository(db.collection("audit_logs") as Collection);
   await users.ensureIndexes();
   const primaryAdmin = await users.findByUsername(env.NKS_LOCAL_ADMIN_USERNAME.trim().toLowerCase());
   if (!primaryAdmin || primaryAdmin.role !== "ADMIN" || primaryAdmin.status !== "ACTIVE") {
     throw new Error("The mapped primary local Admin must exist and be ACTIVE");
   }
+  const departmentName = env.NKS_DEFAULT_USER_DEPARTMENT_NAME.trim().toLocaleLowerCase("vi");
+  const financeDepartment = (await masterData.listDepartments("ACTIVE")).find((department) => department.name.trim().toLocaleLowerCase("vi") === departmentName);
+  if (!financeDepartment) throw new Error(`Active department not found: ${env.NKS_DEFAULT_USER_DEPARTMENT_NAME}`);
 
   let created = 0;
   let updated = 0;
   let unchanged = 0;
-  for (const identifier of identifiers) {
+  let demoted = 0;
+  const configuredAdminIds = new Set([primaryAdmin.id]);
+  for (const identifier of additionalIdentifiers) {
     const existing = await users.findByLogin(identifier);
     if (existing) {
+      configuredAdminIds.add(existing.id);
       const needsUpdate = existing.role !== "ADMIN" || existing.status !== "ACTIVE" || existing.department_id !== undefined || existing.auth_source !== "NKS";
       if (!needsUpdate) { unchanged += 1; continue; }
       const values: Partial<UserRecord> = { role: "ADMIN", status: "ACTIVE", auth_source: "NKS", department_id: undefined, token_version: existing.token_version + 1, updated_at: new Date() };
@@ -41,7 +49,7 @@ async function sync(): Promise<void> {
     }
 
     const now = new Date();
-    await users.create({
+    const createdAdmin = await users.create({
       username: localUsername(identifier),
       ...(identifier.includes("@") ? { email: identifier } : {}),
       password_hash: await bcrypt.hash(randomUUID(), env.BCRYPT_ROUNDS),
@@ -54,11 +62,25 @@ async function sync(): Promise<void> {
       created_at: now,
       updated_at: now,
     });
+    configuredAdminIds.add(createdAdmin.id);
     created += 1;
   }
 
-  await audits.write({ actor_user_id: primaryAdmin.id, action: "NKS_ADMINS_SYNCED", resource_type: "USER", request_id: randomUUID(), outcome: "SUCCESS", metadata: { configured: identifiers.length, created, updated, unchanged }, created_at: new Date() });
-  console.log(JSON.stringify({ event: "nks_admins_synced", configured: identifiers.length, created, updated, unchanged }));
+  const currentAdmins: UserRecord[] = [];
+  for (let page = 1; ; page += 1) {
+    const result = await users.list({ page, limit: 100, role: "ADMIN", sort_by: "display_name", sort_order: "asc" });
+    currentAdmins.push(...result.users);
+    if (page * 100 >= result.total) break;
+  }
+  for (const account of currentAdmins) {
+    if (configuredAdminIds.has(account.id)) continue;
+    await users.update(account.id, { role: "USER", department_id: financeDepartment.id, token_version: account.token_version + 1, updated_at: new Date() });
+    await audits.write({ actor_user_id: primaryAdmin.id, action: "USER_ROLE_CHANGED", resource_type: "USER", resource_id: account.id, request_id: randomUUID(), outcome: "SUCCESS", metadata: { from_role: "ADMIN", to_role: "USER", department_id: financeDepartment.id }, created_at: new Date() });
+    demoted += 1;
+  }
+
+  await audits.write({ actor_user_id: primaryAdmin.id, action: "NKS_ADMINS_SYNCED", resource_type: "USER", request_id: randomUUID(), outcome: "SUCCESS", metadata: { configured: identifiers.length, created, updated, unchanged, demoted, default_user_department_id: financeDepartment.id }, created_at: new Date() });
+  console.log(JSON.stringify({ event: "nks_admins_synced", configured: identifiers.length, created, updated, unchanged, demoted }));
 }
 
 void sync()

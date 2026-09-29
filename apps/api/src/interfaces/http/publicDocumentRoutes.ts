@@ -7,7 +7,7 @@ import { schemas, validate } from "./validation";
 export function createPublicDocumentRouter(auth: AuthService, service: PublicDocumentShareService) {
   const router = Router();
   const admin = [authenticate(auth), requireAdmin(auth)];
-  router.get("/document-shares", ...admin, validate("query", schemas.emptyQuery), async (req, res, next) => { try { res.json({ data: await service.list(req.currentUser!) }); } catch (error) { next(error); } });
+  router.get("/document-shares", authenticate(auth), validate("query", schemas.emptyQuery), async (req, res, next) => { try { res.json({ data: await service.list(req.currentUser!) }); } catch (error) { next(error); } });
   router.get("/documents/:documentId/public-share", ...admin, validate("params", schemas.documentId), async (req, res, next) => { try { res.json({ data: await service.status(req.params.documentId!, req.currentUser!) }); } catch (error) { next(error); } });
   router.post("/documents/:documentId/public-share", ...admin, validate("params", schemas.documentId), validate("body", schemas.publicShareOptions), async (req, res, next) => { try { res.status(201).json({ data: await service.create(req.params.documentId!, req.currentUser!, req.validated as { allow_download: boolean; expires_at?: Date }) }); } catch (error) { next(error); } });
   router.delete("/documents/:documentId/public-share", ...admin, validate("params", schemas.documentId), async (req, res, next) => { try { await service.revoke(req.params.documentId!, req.currentUser!); res.status(204).send(); } catch (error) { next(error); } });

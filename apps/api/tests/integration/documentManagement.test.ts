@@ -85,7 +85,7 @@ describe("F03 document lifecycle API", () => {
   let logSpy: jest.SpyInstance; beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); }); afterEach(() => logSpy.mockRestore());
   it("uploads a valid PDF as PENDING and rejects invalid metadata or role", async () => { const { app, adminToken, userToken } = await fixture(); const valid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Quy trình").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "demo.pdf", contentType: "application/pdf" }); expect(valid.status).toBe(201); expect(valid.body.data.status).toBe("PENDING"); const userUpload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${userToken}`).field("title", "X").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(userUpload.status).toBe(403); const invalid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "X").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "INVALID").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(invalid.status).toBe(400); });
   it("records recently opened documents idempotently and reapplies current access", async () => {
-    const { app, documents, userToken } = await fixture();
+    const { app, documents, adminToken, userToken } = await fixture();
     const now = new Date(); const base = { original_file_name: "recent.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, category_id: categoryId, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now };
     const first = await documents.create({ ...base, title: "Tài liệu đầu", checksum_sha256: "recent-1", department_id: departmentId, access_level: "PUBLIC" });
     const second = await documents.create({ ...base, title: "Tài liệu sau", checksum_sha256: "recent-2", department_id: departmentId, access_level: "PUBLIC" });
@@ -96,6 +96,10 @@ describe("F03 document lifecycle API", () => {
     expect((await request(app).post(`/api/v1/documents/${first.id}/open`).set(auth)).status).toBe(204);
     const recent = await request(app).get("/api/v1/documents/recent?limit=2").set(auth);
     expect(recent.status).toBe(200); expect(recent.body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]); expect(recent.body.data[0]).toEqual(expect.objectContaining({ recently_opened_at: expect.any(String) }));
+    const adminRecent = await request(app).get("/api/v1/users/64a000000000000000000002/recent-documents?limit=2").set("Authorization", `Bearer ${adminToken}`);
+    expect(adminRecent.status).toBe(200); expect(adminRecent.body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]);
+    expect((await request(app).get("/api/v1/users/64a000000000000000000002/recent-documents").set(auth)).status).toBe(403);
+    expect((await request(app).get("/api/v1/users/not-an-id/recent-documents").set("Authorization", `Bearer ${adminToken}`)).status).toBe(400);
     expect((await request(app).post(`/api/v1/documents/${hidden.id}/open`).set(auth)).status).toBe(404);
     expect((await request(app).post("/api/v1/documents/64b000000000000000000099/open").set(auth)).status).toBe(404);
     expect((await request(app).post("/api/v1/documents/not-an-id/open").set(auth)).status).toBe(400);

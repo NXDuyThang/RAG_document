@@ -80,7 +80,7 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 ## ADR-014 — Allowlist nhiều Admin NKS
 
 - Trạng thái: Accepted.
-- Quyết định: `NKS_ADMIN_IDENTIFIERS` chứa danh sách Admin NKS bổ sung; `npm run sync:nks-admins` tạo hoặc nâng quyền record MongoDB tương ứng thành `ACTIVE/ADMIN` theo cách idempotent. Các identifier này bắt buộc xác thực NKS và không có mật khẩu local có thể sử dụng.
+- Quyết định: `NKS_ADMIN_IDENTIFIER` và `NKS_ADMIN_IDENTIFIERS` là allowlist Admin chính xác; `npm run sync:nks-admins` tạo/nâng quyền record tương ứng và hạ Admin ngoài allowlist thành USER thuộc `NKS_DEFAULT_USER_DEPARTMENT_NAME` theo cách idempotent. Thay đổi role tăng `token_version` và được audit. Các identifier NKS không có mật khẩu local có thể sử dụng.
 
 - Ngày 2026-09-10 — Dùng profile/status đăng nhập NKS làm nguồn cho tài khoản NKS. Sau `nks/user/login`, backend gọi `nks/user` bằng access token và chỉ trả snapshot profile đã lọc trong response nội bộ; access token NKS bị hủy sau request. Bản ghi được đánh dấu `auth_source=NKS`, NKS có thể phục hồi trạng thái local cũ khi đăng nhập thành công, và API khóa/mở local trả `409`. Chưa có API quản trị account hàng loạt được chứng minh nên không giả lập đồng bộ danh sách hoặc trạng thái nền.
 - Lý do: người dùng xác nhận toàn bộ tài khoản trong tài liệu NKS là Admin; vẫn cần record nội bộ để JWT, audit và thu hồi phiên tuân theo cùng mô hình bảo mật.

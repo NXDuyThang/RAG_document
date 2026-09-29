@@ -18,7 +18,7 @@ Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL. Admi
 ## API
 
 - `GET /documents/{documentId}/public-share`: trạng thái và cấu hình/link hiện hành cho Admin.
-- `GET /document-shares`: danh sách quản trị tập trung gồm active/expired/revoked/document unavailable.
+- `GET /document-shares`: User chỉ đọc các liên kết do mình tạo; Admin đọc tối đa 200 liên kết mới nhất toàn hệ thống kèm tên tài khoản tạo liên kết.
 - `POST /documents/{documentId}/public-share`: tạo hoặc cập nhật idempotent `{ allow_download, expires_at? }`.
 - `DELETE /documents/{documentId}/public-share`: thu hồi idempotent.
 - `GET /public/documents/{shareToken}`: metadata, raw text và relation đã lọc, không yêu cầu JWT.
@@ -28,7 +28,7 @@ Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL. Admi
 ## Kiểm thử bắt buộc
 
 - Login return URL đúng và chống open redirect.
-- Admin tạo/cập nhật share `READY`; User/anonymous không thể quản trị share.
+- Chỉ Admin tạo/cập nhật/thu hồi share `READY`; User chỉ xem và sao chép liên kết do mình tạo. Anonymous không quản trị share.
 - Link ổn định khi cập nhật; revoke/expire có hiệu lực ở request kế tiếp.
 - `allow_download=false` bị chặn trực tiếp ở API; `true` tải được.
 - Public relation không lộ title/code/summary/note của target private; target có share hợp lệ mới được trả metadata và short code.

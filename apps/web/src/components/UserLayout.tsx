@@ -2,7 +2,6 @@
 
 import React from "react";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
-import FloatingDocumentChat from "./FloatingDocumentChat";
 import { buildLoginUrl } from "./authNavigation";
 
 interface UserLayoutProps {
@@ -18,7 +17,8 @@ interface UserLayoutProps {
 export default function UserLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent }: UserLayoutProps) {
   const navItems = [
     { href: "/documents", label: "Kho tài liệu", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg> },
-    { href: "/history", label: "Lịch sử hỏi đáp", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 16 14"></polyline></svg> },
+    { href: "/ask", label: "Hỏi đáp", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"></path><path d="M8 9h8M8 13h5"></path></svg> },
+    { href: "/shares", label: "Liên kết đã chia sẻ", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"></path></svg> },
   ];
   
   React.useEffect(() => {
@@ -225,7 +225,6 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
           </div>
         </main>
       </div>
-      <FloatingDocumentChat />
     </>
   );
 }

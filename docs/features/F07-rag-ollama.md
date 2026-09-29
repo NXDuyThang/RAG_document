@@ -22,10 +22,8 @@ F06. Dùng `LlmProvider`, `EmbeddingProvider`, `Search/RetrievalService`, `Docum
 
 Không stream trong Demo 1 vì OpenAPI chưa định nghĩa SSE/WebSocket.
 
-Chatbox có nút mở toàn màn hình, câu hỏi mẫu tĩnh và danh sách nguồn trích dẫn thu gọn mặc định. Câu hỏi ngoài phạm vi tài liệu trả `NO_CONTEXT`; câu hỏi nội dung vẫn phải có citation hợp lệ khi `COMPLETED`.
-Chatbox xuất hiện trong cả layout User và Admin; nguồn mở trang tài liệu phù hợp với layout hiện tại. Backend tiếp tục áp quyền tài liệu cho từng vai trò.
-Ở chế độ toàn màn hình, vùng hội thoại dùng toàn bộ chiều ngang, thanh cuộn theo Dark Mode và trang nền không cuộn. Nút mở rộng/thu nhỏ có nhãn truy cập và tooltip; nút đóng nằm ở header, còn launcher góc dưới chỉ hiện khi khung chat đóng.
-Giao diện toàn màn hình hiện dùng toàn bộ chiều ngang cho hội thoại và ô nhập; nút gửi là icon nằm trong ô nhập. Nguồn trích dẫn mở ra hiển thị toàn bộ nội dung của từng chunk được dẫn, giữ xuống dòng và không cắt tại giới hạn ký tự hiển thị cũ.
+Workspace Hỏi đáp tại `/ask` và `/admin/ask` có câu hỏi mẫu tĩnh, hội thoại nhiều lượt trong cùng `session_id`, ô nhập cố định ở cuối và danh sách nguồn trích dẫn thu gọn mặc định. Câu hỏi ngoài phạm vi tài liệu trả `NO_CONTEXT`; câu hỏi nội dung vẫn phải có citation hợp lệ khi `COMPLETED`.
+User và Admin dùng cùng component nhưng nguồn mở trang tài liệu phù hợp với layout hiện tại. Backend tiếp tục áp quyền tài liệu cho từng vai trò. Nguồn trích dẫn hiển thị toàn bộ nội dung chunk đã kiểm tra quyền, giữ xuống dòng và không cắt tại giới hạn ký tự hiển thị cũ.
 
 ## 4. Luồng xử lý
 

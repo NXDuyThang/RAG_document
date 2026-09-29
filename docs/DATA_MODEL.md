@@ -42,6 +42,9 @@ Chỉ mục:
   department_id?: ObjectId;     // bắt buộc đối với USER
   status: "ACTIVE" | "LOCKED";
   auth_source: "LOCAL" | "NKS"; // bản ghi cũ thiếu field được đọc như LOCAL
+  avatar_url?: string;           // snapshot URL an toàn từ NKS, không phải source of truth local
+  account_sync_status?: "SYNCED" | "FAILED";
+  last_synced_at?: Date;         // chỉ cập nhật sau request upstream thật
   token_version: number;        // tăng khi khóa/mở khóa hoặc thu hồi phiên
   created_by?: ObjectId;
   last_login_at?: Date;
@@ -55,10 +58,11 @@ Chỉ mục:
 - Unique `{ username: 1 }`.
 - Sparse unique `{ email: 1 }` nếu sử dụng email.
 - `{ department_id: 1, status: 1 }`.
+- `{ role: 1, status: 1, last_login_at: -1 }` phục vụ filter/sort User Management.
 
 Không bao giờ trả `password_hash` hoặc thông tin bí mật qua API. Với `auth_source=NKS`, đăng nhập và khả năng sử dụng tài khoản được NKS quyết định; thao tác khóa/mở local bị từ chối để tránh hai trạng thái độc lập.
 
-Hồ sơ mở rộng NKS, gồm số/ngày/nơi cấp và URL ảnh CCCD, không được lưu vào collection `users`. Backend chỉ giữ snapshot trong phiên NKS ở RAM và trả các trường CCCD qua `/auth/profile*` đã xác thực; login response và browser storage chỉ giữ định danh hiển thị an toàn.
+Hồ sơ mở rộng NKS, gồm số/ngày/nơi cấp và URL ảnh CCCD, không được lưu vào collection `users`. Collection chỉ cache tên/email/avatar an toàn và thời điểm/kết quả sync để hiển thị quản trị; NKS vẫn là source of truth. Backend giữ profile đầy đủ trong phiên NKS ở RAM và trả các trường CCCD qua `/auth/profile*` đã xác thực.
 
 ## 4. categories
 
@@ -213,6 +217,7 @@ Chỉ mục:
 - Unique `{ token_hash: 1 }`.
 - Unique sparse `{ short_code: 1 }`.
 - Unique một phần `{ document_id: 1 }` khi `active: true` (MongoDB không hỗ trợ `$exists: false` trong partial index). Thu hồi đặt `active: false` cùng `revoked_at`.
+- `{ created_by: 1, created_at: -1 }` để lấy liên kết theo người tạo theo thứ tự mới nhất.
 
 ## 6. document_chunks
 

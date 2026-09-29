@@ -38,12 +38,18 @@ export class MongoPublicDocumentShareRepository implements PublicDocumentShareRe
       { key: { token_hash: 1 }, unique: true, name: "document_public_shares_token_unique" },
       { key: { short_code: 1 }, unique: true, sparse: true, name: "document_public_shares_short_code_unique" },
       { key: { document_id: 1 }, unique: true, partialFilterExpression: { active: true }, name: "document_public_shares_active_document_unique" },
+      { key: { created_by: 1, created_at: -1 }, name: "document_public_shares_creator_timeline" },
     ]);
   }
   async findActiveByDocumentId(documentId: string) { const id = oid(documentId); if (!id) return null; const share = await this.shares.findOne({ document_id: id, active: true }); return share ? from(share) : null; }
   async findActiveByTokenHash(tokenHash: string) { const share = await this.shares.findOne({ token_hash: tokenHash, active: true }); return share ? from(share) : null; }
   async findByCodeOrTokenHash(code: string, tokenHash: string) { const share = await this.shares.findOne({ $or: [{ short_code: code }, { token_hash: tokenHash }] }); return share ? from(share) : null; }
-  async listRecent(limit: number) { return (await this.shares.find({}).sort({ created_at: -1 }).limit(limit).toArray()).map(from); }
+  async listRecent(limit: number, createdBy?: string) {
+    const creatorId = createdBy ? oid(createdBy) : null;
+    if (createdBy && !creatorId) return [];
+    const query = creatorId ? { created_by: creatorId } : {};
+    return (await this.shares.find(query).sort({ created_at: -1, _id: -1 }).limit(limit).toArray()).map(from);
+  }
   async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date) {
     const document_id = oid(documentId); const created_by = oid(actorId); if (!document_id || !created_by) return null;
     const share: ShareDoc = { _id: new ObjectId(), document_id, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, expires_at: expiresAt, created_by, created_at: createdAt };

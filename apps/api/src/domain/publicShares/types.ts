@@ -17,7 +17,7 @@ export interface PublicDocumentShareRepository {
   findActiveByDocumentId(documentId: string): Promise<PublicDocumentShareRecord | null>;
   findActiveByTokenHash(tokenHash: string): Promise<PublicDocumentShareRecord | null>;
   findByCodeOrTokenHash(code: string, tokenHash: string): Promise<PublicDocumentShareRecord | null>;
-  listRecent(limit: number): Promise<PublicDocumentShareRecord[]>;
+  listRecent(limit: number, createdBy?: string): Promise<PublicDocumentShareRecord[]>;
   createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date): Promise<PublicDocumentShareRecord | null>;
   updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date): Promise<PublicDocumentShareRecord | null>;
   revokeActive(documentId: string, actorId: string, revokedAt: Date): Promise<boolean>;

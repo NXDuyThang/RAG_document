@@ -8,7 +8,12 @@ export class InMemoryUsers implements UserRepository {
   async findByUsername(username: string): Promise<UserRecord | null> { return this.records.find((user) => user.username === username) ?? null; }
   async findById(id: string): Promise<UserRecord | null> { return this.records.find((user) => user.id === id) ?? null; }
   async list(filter: UserListFilter): Promise<{ users: UserRecord[]; total: number }> {
-    const matches = this.records.filter((user) => (!filter.department_id || user.department_id === filter.department_id) && (!filter.status || user.status === filter.status) && (!filter.query || `${user.username} ${user.display_name}`.toLowerCase().includes(filter.query.toLowerCase())));
+    const matches = this.records.filter((user) => (!filter.department_id || user.department_id === filter.department_id) && (!filter.status || user.status === filter.status) && (!filter.role || user.role === filter.role) && (!filter.query || `${user.username} ${user.display_name} ${user.email ?? ""}`.toLowerCase().includes(filter.query.toLowerCase())));
+    matches.sort((a, b) => {
+      const left = filter.sort_by === "display_name" ? a.display_name : a.last_login_at?.toISOString() ?? "";
+      const right = filter.sort_by === "display_name" ? b.display_name : b.last_login_at?.toISOString() ?? "";
+      return left.localeCompare(right, "vi") * (filter.sort_order === "asc" ? 1 : -1);
+    });
     return { users: matches.slice((filter.page - 1) * filter.limit, filter.page * filter.limit), total: matches.length };
   }
   async create(user: Omit<UserRecord, "id">): Promise<UserRecord> {
