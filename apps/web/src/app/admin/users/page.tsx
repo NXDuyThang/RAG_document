@@ -18,7 +18,6 @@ export default function UsersPage() {
   const [department, setDepartment] = useState(""); const [role, setRole] = useState(""); const [status, setStatus] = useState("");
   const [sort, setSort] = useState("last_activity_at:desc"); const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true); const [error, setError] = useState("");
-  const [createOpen, setCreateOpen] = useState(false); const [createBusy, setCreateBusy] = useState(false); const [createRole, setCreateRole] = useState<"ADMIN" | "USER">("USER");
 
   const request = useCallback(async <T,>(path: string, options?: RequestInit): Promise<T> => {
     const response = await fetch(`${apiBase}${path}`, { ...options, headers: { authorization: `Bearer ${sessionStorage.getItem("access_token")}`, ...(options?.body ? { "content-type": "application/json" } : {}), ...options?.headers } });
@@ -39,14 +38,8 @@ export default function UsersPage() {
   useEffect(() => { void load(); }, [load]);
 
   function applySearch(event: FormEvent) { event.preventDefault(); setPage(1); setSubmittedQuery(query.trim()); }
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form)); if (!data.department_id) delete data.department_id;
-    setCreateBusy(true); setError("");
-    try { await request("/users", { method: "POST", body: JSON.stringify(data) }); form.reset(); setCreateOpen(false); setCreateRole("USER"); await load(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể tạo tài khoản."); } finally { setCreateBusy(false); }
-  }
 
-  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users" sidebarAction={<button className="primary-btn" onClick={() => setCreateOpen(true)}>+ Tạo tài khoản</button>}>
+  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users">
     <form className="user-list-toolbar" onSubmit={applySearch}>
       <label className="user-search"><span className="sr-only">Tìm người dùng</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo tên, email hoặc username" maxLength={200} /><button type="submit">Tìm</button></label>
       <Filter label="Lọc phòng ban" value={department} onChange={(value) => { setDepartment(value); setPage(1); }} options={departments.map((item) => ({ value: item.id, label: `${item.name}${item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}` }))} empty="Tất cả phòng ban" />
@@ -67,7 +60,6 @@ export default function UsersPage() {
       {!loading && users.length === 0 && <tr><td colSpan={5} className="user-list-state">Không có người dùng phù hợp với bộ lọc.</td></tr>}
     </tbody></table></div>
     <nav className="user-pagination" aria-label="Phân trang"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)} · {meta.total} người dùng</span><div><button disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>Trước</button><button disabled={page >= meta.total_pages || loading} onClick={() => setPage((value) => value + 1)}>Sau</button></div></nav>
-    {createOpen && <div className="modal-overlay"><form className="modal" onSubmit={create}><h3>Tạo tài khoản nội bộ</h3><p className="form-help">Tài khoản tạo tại đây thuộc nguồn LOCAL, không thay đổi tài khoản NKS.</p><label>Username<input name="username" required minLength={3} maxLength={64} pattern="[A-Za-z0-9._-]+" /></label><label>Mật khẩu ban đầu<input name="password" type="password" required minLength={8} maxLength={128} /></label><label>Họ tên<input name="display_name" required maxLength={200} /></label><label>Email<input name="email" type="email" maxLength={254} /></label><label>Vai trò<select name="role" value={createRole} onChange={(event) => setCreateRole(event.target.value as "ADMIN" | "USER")}><option value="USER">User</option><option value="ADMIN">Admin</option></select></label><label>Phòng ban<select name="department_id" required={createRole === "USER"}><option value="">Chọn phòng ban</option>{departments.filter((item) => item.status === "ACTIVE").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="modal-actions"><button type="button" className="btn-cancel" onClick={() => setCreateOpen(false)} disabled={createBusy}>Hủy</button><button type="submit" className="btn-submit" disabled={createBusy}>{createBusy ? "Đang tạo..." : "Tạo tài khoản"}</button></div></form></div>}
   </AdminLayout>;
 }
 

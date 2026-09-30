@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 type ExpiryOption = "NONE" | "1" | "7" | "30" | "CUSTOM";
 
@@ -43,6 +44,15 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
     return () => controller.abort();
   }, [apiBase, canCreatePublic, documentId, open, token]);
 
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && !busy) setOpen(false); };
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", closeOnEscape); };
+  }, [busy, open]);
+
   const expiresAt = useMemo(() => {
     if (expiry === "NONE") return undefined;
     if (expiry === "CUSTOM") return customExpiry ? new Date(`${customExpiry}T23:59:59`).toISOString() : undefined;
@@ -82,9 +92,9 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
 
   return <>
     <button type="button" className="btn-secondary" onClick={() => { setOpen(true); setMessage(""); setError(""); }}>Chia sẻ</button>
-    {open && <div className="modal-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
-      <section className="modal share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
-        <h3 id="share-dialog-title">Chia sẻ tài liệu</h3>
+    {open && createPortal(<div className="share-dialog-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
+      <section className="share-dialog-modal share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
+        <div className="share-dialog-heading"><h3 id="share-dialog-title">Chia sẻ tài liệu</h3><button type="button" className="share-dialog-close" onClick={() => setOpen(false)} disabled={busy} aria-label="Đóng cửa sổ chia sẻ">×</button></div>
         <fieldset><legend>Ai có thể xem?</legend>
           <label><input type="radio" name="share-audience" checked={audience === "INTERNAL"} onChange={() => setAudience("INTERNAL")} /> Chỉ người trong hệ thống</label>
           <label><input type="radio" name="share-audience" checked={audience === "PUBLIC"} disabled={!canCreatePublic} onChange={() => setAudience("PUBLIC")} /> Người có liên kết</label>
@@ -100,12 +110,12 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         <label>Liên kết<input value={shareUrl} readOnly placeholder={audience === "PUBLIC" ? "Tạo liên kết để hiển thị URL" : undefined} onFocus={(event) => event.currentTarget.select()} /></label>
         {message && <p className="public-share-message" aria-live="polite">{message}</p>}
         {error && <p className="share-dialog-error" role="alert">{error}</p>}
-        <div className="modal-actions">
+        <div className="share-dialog-actions">
           {audience === "PUBLIC" && status.active && status.can_manage && <button type="button" className="danger-btn" disabled={busy} onClick={() => void revoke()}>Ngừng chia sẻ</button>}
           <button type="button" className="btn-cancel" onClick={() => setOpen(false)}>Đóng</button>
           <button type="button" className="btn-submit" disabled={!shareUrl} onClick={() => void copy()}>Sao chép</button>
         </div>
       </section>
-    </div>}
+    </div>, document.body)}
   </>;
 }

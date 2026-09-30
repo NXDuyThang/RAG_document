@@ -16,6 +16,8 @@
 - Sync NKS cache tên/email/avatar an toàn, `last_synced_at` và `account_sync_status`; failure không xóa snapshot hay tự khóa/mở local. Chưa có upstream API Admin get-by-id/status/department để sync hàng loạt.
 - API dùng driver NKS không còn yêu cầu `NKS_DEFAULT_USER_DEPARTMENT_NAME` lúc khởi động; biến chỉ bắt buộc với lệnh vận hành `sync:nks-admins`, nơi cần phòng ban đích để hạ Admin ngoài allowlist một cách an toàn.
 - Layout dùng chung của Admin và User co về một cột dưới 760px: sidebar thành thanh điều hướng ngang có thể cuộn, header/search xếp gọn, nội dung dùng toàn chiều rộng, bảng cuộn ngang và modal vừa khung nhìn điện thoại.
+- Trang `/admin/users` hiện chỉ phục vụ tra cứu và quản lý tài khoản hiện có; thao tác tạo tài khoản LOCAL đã được ẩn khỏi giao diện. API backend chưa thay đổi.
+- Hộp thoại chia sẻ tài liệu dùng portal và bộ style độc lập với Admin layout, nên hiển thị đúng dạng popup phủ màn hình trên cả trang User và Admin; hỗ trợ đóng bằng nút, click nền hoặc phím Escape.
 
 ## F03 — Phạm vi danh sách chia sẻ — 2026-09-29
 
