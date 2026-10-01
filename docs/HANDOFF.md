@@ -1,5 +1,14 @@
 # Handoff
 
+## ElevenLabs TTS cho nội dung tài liệu
+
+- Bật bằng `TTS_ENABLED=true` trên host Express API và cấu hình `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL=eleven_v4`. Không đặt key trong Vercel frontend hoặc biến `NEXT_PUBLIC_*`.
+- `ELEVENLABS_VOICE_ID` là giọng mặc định. Thêm các giọng cho người dùng lựa chọn bằng `ELEVENLABS_VOICES=Tên giọng|voice_id,Tên giọng khác|voice_id_khác`; backend chỉ chấp nhận ID trong allowlist này và frontend lấy danh sách qua `GET /api/v1/speech/voices`.
+- Có thể cấu hình một pronunciation dictionary đã tạo trên ElevenLabs bằng cả `ELEVENLABS_PRONUNCIATION_DICTIONARY_ID` và `ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID`; thiếu một trong hai làm startup từ chối cấu hình.
+- `POST /api/v1/documents/{documentId}/speech` kiểm tra JWT, ACL, trạng thái `READY` và đoạn text có thuộc raw extraction hiện tại trước khi gọi provider. Request bị rate-limit theo user; lỗi provider trả thông báo 503 an toàn.
+- Audio/timestamp được cache RAM có giới hạn theo document revision, voice, model và text. Cache mất khi restart/deploy và không phù hợp cho nhiều instance; nếu cần cache bền vững phải có thiết kế storage riêng được phê duyệt.
+- Chủ dữ liệu phải chấp thuận việc đoạn tài liệu được gửi sang ElevenLabs và cấu hình retention/privacy phù hợp trong tài khoản ElevenLabs trước khi bật production.
+
 ## Chatbox F07
 
 - Kết quả `CATALOG` dùng metadata tài liệu `READY` từ `SearchRepository.findAuthorizedDocuments`; câu hỏi danh mục phù hợp theo tiêu đề, mã hoặc mô tả. Danh sách hiển thị tối đa 30 tài liệu đầu, `total_documents` vẫn là tổng số phù hợp. Không cần cấu hình môi trường mới.

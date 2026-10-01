@@ -1240,6 +1240,79 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /speech/voices:
+    get:
+      tags: [Documents]
+      operationId: listSpeechVoices
+      summary: Danh sách giọng ElevenLabs được backend cho phép sử dụng
+      responses:
+        '200':
+          description: Danh sách giọng đọc cấu hình phía server
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /documents/{documentId}/speech:
+    post:
+      tags: [Documents]
+      operationId: synthesizeDocumentSpeech
+      summary: Tạo audio ElevenLabs và timestamp cho một đoạn thuộc tài liệu READY sau khi kiểm tra quyền
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 5000 }
+                voice_id: { type: string, description: ID phải nằm trong danh sách GET /speech/voices }
+      responses:
+        '200':
+          description: Audio base64 cùng alignment theo ký tự
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [audio_base64, content_type, alignment, model, voice_id]
+                    properties:
+                      audio_base64: { type: string, format: byte }
+                      content_type: { type: string, enum: [audio/mpeg, audio/wav] }
+                      model: { type: string }
+                      voice_id: { type: string }
+                      alignment:
+                        type: object
+                        required: [characters, character_start_times_seconds, character_end_times_seconds]
+                        properties:
+                          characters: { type: array, items: { type: string } }
+                          character_start_times_seconds: { type: array, items: { type: number, format: double } }
+                          character_end_times_seconds: { type: array, items: { type: number, format: double } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
   /documents/{documentId}/structured-document:
     patch:
       tags: [Documents]

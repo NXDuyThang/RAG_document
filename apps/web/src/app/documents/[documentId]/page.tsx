@@ -13,6 +13,7 @@ import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
 import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 import { buildLoginUrl } from "../../../components/authNavigation";
 import DocumentShareDialog from "../../../components/DocumentShareDialog";
+import DocumentAudioPlayer from "../../../components/DocumentAudioPlayer";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -34,7 +35,7 @@ interface Document {
 }
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
 
-type ViewMode = "INFO" | "TEXT" | "ORIGINAL" | "SUMMARY";
+type ViewMode = "INFO" | "TEXT" | "ORIGINAL" | "SUMMARY" | "AUDIO";
 
 const relationLabels: Record<string, string> = {
   REFERENCES: "Tham chiếu",
@@ -391,6 +392,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
             <div className="document-view-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
               <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => setViewMode("INFO")}>Thông tin</button>
               <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}>Nội dung</button>
+              <button type="button" role="tab" aria-selected={viewMode === "AUDIO"} className={viewMode === "AUDIO" ? "active" : ""} disabled={doc.status !== "READY"} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>
               <button type="button" role="tab" aria-selected={viewMode === "ORIGINAL"} className={viewMode === "ORIGINAL" ? "active" : ""} disabled={doc.file_type !== "PDF" || doc.status !== "READY"} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Bản gốc</button>
               {doc.ai_summary_status !== "DISABLED" && <button type="button" role="tab" aria-selected={viewMode === "SUMMARY"} className={viewMode === "SUMMARY" ? "active" : ""} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>}
             </div>
@@ -409,7 +411,9 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                 <p>Di chuột hoặc dùng phím Tab để xem trước; chọn để mở tài liệu đích.</p>
                 {renderRelations()}
               </section>
-            </div> : viewMode === "SUMMARY" ? (
+            </div> : viewMode === "AUDIO" ? (
+              <div role="tabpanel"><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} /></div>
+            ) : viewMode === "SUMMARY" ? (
               <div role="tabpanel"><DocumentAiSummary document={doc} /></div>
             ) : doc.status === "READY" ? (
               <div role="tabpanel" className="linked-document-presentation">

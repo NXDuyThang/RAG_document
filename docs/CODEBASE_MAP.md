@@ -32,6 +32,7 @@ apps/
       domain/documents/
         types.ts                   # Document record, repository contract và DTO mapper
         DocumentService.ts         # Upload, quyền đọc, metadata, delete, retry, download
+        DocumentSpeechService.ts   # ACL, source validation và cache giới hạn cho TTS tài liệu
       domain/processing/
         TextExtractor.ts           # Parser PDF/DOCX và chuẩn hóa tối thiểu, có cấu trúc bbox
         DocumentMedia.ts           # Ảnh DOCX/PDF, opaque media ref và render trang scan
@@ -67,6 +68,7 @@ apps/
         authRoutes.ts              # Endpoint auth/users và login rate limit
         masterDataRoutes.ts        # API phòng ban/danh mục F02
         documentRoutes.ts          # API vòng đời tài liệu F03 và multipart parser
+        speechRoutes.ts            # POST speech có JWT, validation và rate limit
         searchRoutes.ts            # GET /search, xác thực và rate limit F06
         ragRoutes.ts               # POST /rag/query, xác thực, validation và rate limit F07
         historyRoutes.ts           # GET /chats, POST /feedback và GET /admin/metrics F08
@@ -90,6 +92,7 @@ apps/
           LocalStorageProvider.ts  # Local private storage adapter
           GoogleDriveStorageProvider.ts # Google Drive adapter dùng OAuth refresh token
         nks/NksAdminAuthProvider.ts # Adapter xác thực credential Admin qua API account.nks.vn
+        elevenlabs/                # SpeechProvider và REST adapter ElevenLabs có timestamp
         ollama/EmbeddingProvider.ts
         ollama/OcrProvider.ts       # OCR ảnh qua Ollama vision, timeout/retry hữu hạn
         ollama/LlmProvider.ts      # Ollama chat adapter timeout/retry/JSON cho AI Summary/RAG
@@ -169,6 +172,9 @@ apps/
     src/app/history/page.tsx           # Redirect route lịch sử cũ sang /ask
     src/app/admin/history/page.tsx     # Redirect route lịch sử Admin cũ sang /admin/ask
     src/components/QuestionAnswerView.tsx # Hỏi đáp, lịch sử, citation và feedback dùng chung User/Admin
+    src/components/SpeechControls.tsx # Điều khiển TTS ngắn cho câu trả lời F07
+    src/components/DocumentAudioPlayer.tsx # Player kiểu talk và transcript có cấu trúc trong tab Âm thanh riêng
+    src/components/speechVoice.ts # Chia văn bản dài thành speech chunk và helper TTS cũ cho chat
     src/app/admin/metrics/page.tsx     # Số liệu quản trị tối thiểu F08
     src/app/public/documents/[shareToken]/page.tsx # Route public read-only cũ, giữ tương thích liên kết
     src/app/s/[shareToken]/page.tsx # URL public ưu tiên dạng ngắn, không cần đăng nhập

@@ -1,7 +1,7 @@
 import cors from "cors";
 import express, { Express } from "express";
 import type { HealthResponse } from "@document-rag/contracts";
-import { env, parseDurationSeconds, parseNksAdminIdentifiers } from "./config/env";
+import { env, parseDurationSeconds, parseElevenLabsVoices, parseNksAdminIdentifiers } from "./config/env";
 import { requestLogger } from "./common/middleware/requestLogger";
 import { errorHandler } from "./common/middleware/errorHandler";
 import { AppError, NotFoundError } from "./common/errors/AppError";
@@ -57,8 +57,12 @@ import type { PublicDocumentShareRepository } from "./domain/publicShares/types"
 import { PublicDocumentShareService } from "./domain/publicShares/PublicDocumentShareService";
 import { MongoPublicDocumentShareRepository } from "./infrastructure/mongodb/publicDocumentShareRepository";
 import { createPublicDocumentRouter } from "./interfaces/http/publicDocumentRoutes";
+import type { SpeechProvider } from "./infrastructure/elevenlabs/SpeechProvider";
+import { ElevenLabsSpeechProvider } from "./infrastructure/elevenlabs/ElevenLabsSpeechProvider";
+import { DocumentSpeechService } from "./domain/documents/DocumentSpeechService";
+import { createSpeechRouter } from "./interfaces/http/speechRoutes";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; loginLimit?: number; searchLimit?: number; ragLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; speechProvider?: SpeechProvider; loginLimit?: number; searchLimit?: number; ragLimit?: number; ttsLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -84,7 +88,7 @@ export function createApp(dependencies: AppDependencies): Express {
   app.get("/api/v1/health", (_req, res) => { const body: HealthResponse = { status: "ok", timestamp: new Date().toISOString() }; res.json(body); });
   app.use("/api/v1", createAuthRouter(service, dependencies.loginLimit ?? env.LOGIN_RATE_LIMIT_PER_15_MINUTES));
   app.use("/api/v1", createMasterDataRouter(service, new MasterDataService(dependencies.masterData)));
-  if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory, dependencies.recentlyOpened, dependencies.bookmarks); const converter = dependencies.previewConverter ?? new LibreOfficePdfConverter({ executable: env.LIBREOFFICE_EXECUTABLE, timeoutMs: env.PREVIEW_CONVERSION_TIMEOUT_MS, maxOutputBytes: env.MAX_PREVIEW_BYTES }); const documentPreview = new DocumentPreviewService(documentService, converter); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository, queue, documentPreview)); if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
+  if (dependencies.documents && dependencies.storage) { const access = new DocumentAccessService(); const queue = dependencies.processingQueue ?? new InMemoryProcessingQueue(); if (dependencies.processingService) queue.registerHandler((job) => dependencies.processingService!.process(job.documentId)); const accessFilterFactory = dependencies.documents instanceof MongoDocumentRepository ? (user: Parameters<typeof buildMongoReadableDocumentFilter>[1], context: Parameters<typeof buildMongoReadableDocumentFilter>[2]) => buildMongoReadableDocumentFilter(access, user, context) : undefined; const documentService = new DocumentService(dependencies.documents, dependencies.storage, dependencies.masterData, dependencies.departments, access, env.MAX_UPLOAD_BYTES, dependencies.audits, queue, dependencies.users, accessFilterFactory, dependencies.recentlyOpened, dependencies.bookmarks); const converter = dependencies.previewConverter ?? new LibreOfficePdfConverter({ executable: env.LIBREOFFICE_EXECUTABLE, timeoutMs: env.PREVIEW_CONVERSION_TIMEOUT_MS, maxOutputBytes: env.MAX_PREVIEW_BYTES }); const documentPreview = new DocumentPreviewService(documentService, converter); app.use("/api/v1", createDocumentRouter(service, documentService, env.MAX_UPLOAD_BYTES, dependencies.processingRepository, queue, documentPreview)); if (dependencies.processingRepository && dependencies.speechProvider) { app.use("/api/v1", createSpeechRouter(service, new DocumentSpeechService(documentService, dependencies.processingRepository, dependencies.speechProvider, env.ELEVENLABS_MAX_INPUT_CHARS, env.TTS_CACHE_MAX_ENTRIES), dependencies.ttsLimit ?? env.TTS_RATE_LIMIT_PER_MINUTE)); } if (dependencies.relations) { const relationService = new RelationService(dependencies.relations, documentService, dependencies.audits); app.use("/api/v1", createRelationRouter(service, relationService)); } }
   if (dependencies.documents && dependencies.processingRepository && dependencies.publicDocumentShares && dependencies.storage) {
     const publicShareService = new PublicDocumentShareService(dependencies.publicDocumentShares, dependencies.documents, dependencies.processingRepository, dependencies.storage, dependencies.audits, new DocumentAccessService(), dependencies.relations, dependencies.users);
     app.use("/api/v1", createPublicDocumentRouter(service, publicShareService));
@@ -142,6 +146,7 @@ const textExtractor = new DefaultTextExtractor(
   new DocxTextExtractor(ocrProvider, env.OCR_MAX_IMAGE_BYTES),
 );
 const processingService = new ProcessingService(processingRepository, storage, textExtractor, documentEmbeddingProvider, { chunkSize: env.CHUNK_SIZE_WORDS, overlap: env.CHUNK_OVERLAP_WORDS, dimensions: env.EMBEDDING_DIMENSIONS, model: env.GEMINI_EMBEDDING_MODEL, leaseMs: env.PROCESSING_STALE_MINUTES * 60_000, embeddingEnabled: env.EMBEDDING_ENABLED }, new ProcessingMetrics(), (event) => console.log(JSON.stringify(event)), summaryGenerator);
+const speechProvider = env.TTS_ENABLED ? new ElevenLabsSpeechProvider({ apiBaseUrl: env.ELEVENLABS_API_BASE_URL, apiKey: env.ELEVENLABS_API_KEY, voiceId: env.ELEVENLABS_VOICE_ID, voices: parseElevenLabsVoices(env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_VOICES), model: env.ELEVENLABS_MODEL, outputFormat: env.ELEVENLABS_OUTPUT_FORMAT, timeoutMs: env.ELEVENLABS_TIMEOUT_MS, pronunciationDictionaryId: env.ELEVENLABS_PRONUNCIATION_DICTIONARY_ID || undefined, pronunciationDictionaryVersionId: env.ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID || undefined }) : undefined;
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),
@@ -163,6 +168,7 @@ export const defaultRepositories = {
   feedbackRepository,
   metricsRepository,
   ragLlmProvider,
+  speechProvider,
   adminAuthProvider,
 };
 export default createApp(defaultRepositories);

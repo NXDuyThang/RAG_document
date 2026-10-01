@@ -14,6 +14,7 @@ import DocumentBookmarkButton from "../../../../components/DocumentBookmarkButto
 import { useDocumentBookmarks } from "../../../../components/documentBookmarks";
 import { buildLoginUrl } from "../../../../components/authNavigation";
 import DocumentShareDialog from "../../../../components/DocumentShareDialog";
+import DocumentAudioPlayer from "../../../../components/DocumentAudioPlayer";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
@@ -81,7 +82,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"INFO" | "ORIGINAL" | "TEXT" | "SUMMARY">("TEXT");
+  const [viewMode, setViewMode] = useState<"INFO" | "ORIGINAL" | "TEXT" | "SUMMARY" | "AUDIO">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<StructuredDocument | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -471,6 +472,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                       <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Bản gốc</button>
                     )}
                     <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Nội dung</button>
+                    <button className={viewMode === "AUDIO" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>
                     {doc.ai_summary_status !== "DISABLED" && (
                       <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>
                     )}
@@ -505,6 +507,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                   </dl>
                   {doc.description && <div style={{ marginTop: "16px", padding: "16px", border: "1px solid #334155", borderRadius: "10px", color: "#cbd5e1", background: "#0f172a" }}><strong style={{ display: "block", marginBottom: "6px", color: "#f8fafc" }}>Mô tả</strong>{doc.description}</div>}
                 </div>
+              ) : viewMode === "AUDIO" ? (
+                 <DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} />
               ) : viewMode === "SUMMARY" ? (
                  <DocumentAiSummary document={doc} />
               ) : doc.status === "READY" ? (
@@ -525,7 +529,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
         </div>
 
         {/* Cột phải: Thêm & Xem liên kết */}
-        <div style={{ display: isEditing ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
+        <div style={{ display: isEditing || viewMode === "AUDIO" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
           {viewMode === "TEXT" && !showRelationForm && (
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button type="button" className="btn-action" aria-expanded="false" aria-controls="add-document-relation-form" onClick={() => { setError(""); setShowRelationForm(true); }}>Thêm liên kết</button>

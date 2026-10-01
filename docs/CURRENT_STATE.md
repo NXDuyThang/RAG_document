@@ -27,6 +27,8 @@
 
 ## F03.2 — Mở và chia sẻ đúng tài liệu — 2026-09-24
 
+- Trang chi tiết tài liệu User/Admin có tab `Âm thanh` riêng cho tài liệu `READY`, với player kiểu talk, các nút icon đồng kích thước, thanh tiến độ kéo để tua, nút bật/tắt tiếng, nút mở bản ghi và bộ chọn các giọng ElevenLabs trong allowlist backend. Transcript giữ cấu trúc heading/đoạn/danh sách/hàng bảng như tab `Nội dung`; hàng bảng kết hợp normalized cells với raw cells để không làm mất các cột chưa chuẩn hóa. Các marker danh sách đứng riêng (`1.`, `a)`, `II.`...) được ghép với dòng nội dung kế tiếp trước khi đọc. Nhấn một dòng sẽ đọc ngay từ dòng đó. Backend kiểm tra ACL, voice ID và xác minh dòng yêu cầu thuộc raw text hoặc structured document hiện tại trước khi gửi sang ElevenLabs bằng model cố định, language code `vi` và text normalization; API key không xuống browser. Player dùng audio thật và character alignment để highlight, tua ±5 giây chính xác, đổi tốc độ/âm lượng và lặp. Kết quả được cache RAM có giới hạn theo document revision, voice, model và nội dung; cache không được xem là persistent giữa các lần deploy.
+
 - URL public mới dùng `/s/{shortCode}` ngẫu nhiên 144-bit và mở không cần đăng nhập; route cũ vẫn tương thích. Modal giữ URL ổn định, cấu hình expiry/download và revoke. Public view read-only không có sidebar quản trị; download và relation target đều được backend kiểm tra share grant.
 - Public viewer dùng cùng structured content presentation với tab `Nội dung` của trang tài liệu: heading, đoạn, bảng, style và ảnh. Media public đi qua share validation trước khi đọc storage. Hover relation/link được chèn trong nội dung hiển thị tên tài liệu đích nếu target được phép lộ metadata.
 - Không hiển thị danh sách relation ở cuối public document. Tooltip inline chỉ hiện tên tài liệu liên kết. Admin có trang `/admin/shares` để xem trạng thái, hạn dùng, download grant, copy và thu hồi các share.
@@ -40,6 +42,8 @@
 - Unit và integration test kiểm tra phân tách lịch sử của User/Admin, truy cập sai quyền và audit. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.
 
 ## F07 — Câu trả lời danh mục trong chatbox — 2026-09-21
+
+- Câu trả lời mới và câu trả lời trong lịch sử có điều khiển TTS phía trình duyệt: đọc, tạm dừng, tiếp tục và dừng; ưu tiên voice `vi-VN`/`vi`, không gửi nội dung sang dịch vụ TTS bên ngoài.
 
 - Câu trả lời đếm/liệt kê chỉ nói “tài liệu”, không hiện trạng thái kỹ thuật `READY`. Backend vẫn chỉ lấy tài liệu `READY` và còn quyền đọc.
 - Integration test kiểm tra câu chữ cho cả câu hỏi đếm và liệt kê. Validation toàn repository: lint, typecheck, 304 unit tests, 117 integration tests và production build PASS.

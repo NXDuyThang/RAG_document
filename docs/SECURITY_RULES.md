@@ -80,6 +80,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 - OCR chỉ gửi bytes của đúng trang/ảnh cần nhận dạng tới Gemini, không gửi ACL, metadata quyền, storage key hoặc toàn bộ tệp nếu không cần thiết.
 - Gemini nhận chunk để tạo embedding khi xử lý tài liệu, câu hỏi để tạo query embedding, canonical semantic content cho Summary, question và các chunk RAG đã lọc quyền cho F07, và ảnh khi OCR được bật. Việc gửi dữ liệu ra Google theo yêu cầu chuyển provider phải tuân thủ chính sách xử lý/lưu trú dữ liệu của chủ dữ liệu; không gửi tệp gốc, ACL, storage key, credential hoặc metadata người dùng.
 - `GEMINI_API_KEY` chỉ nằm trong secret manager/environment backend, gửi bằng header `x-goog-api-key`; không đưa vào URL, browser bundle, log hoặc response lỗi.
+- ElevenLabs chỉ nhận đoạn raw text/structured document đã được backend xác minh thuộc đúng document `READY` sau ACL. `voice_id` phải nằm trong allowlist cấu hình phía server. Không gửi JWT, ACL, storage key, metadata người dùng hoặc toàn bộ tệp; API key chỉ nằm trong backend secret manager và gửi bằng header `xi-api-key`.
 - Capability và fallback phải tuân theo `AI_ROLE.md`. AI không được dùng làm đường vòng khi validation, ACL, dependency hoặc bằng chứng nguồn thất bại.
 
 ## 8. Secret và cấu hình
@@ -101,7 +102,7 @@ Không được “lấy rộng rồi lọc ở frontend”. Không ghi log kế
 
 ## 10. Chống lạm dụng và lỗi phụ thuộc
 
-- Rate limit cơ bản cho login, search và RAG.
+- Rate limit cơ bản cho login, search, RAG và TTS.
 - Ollama/Gemini/MongoDB/storage có timeout và retry giới hạn; không retry thao tác không idempotent một cách mù quáng.
 - Dependency lỗi trả `503 DEPENDENCY_UNAVAILABLE` hoặc mã phù hợp, không giả câu trả lời.
 - Xóa/reprocess dùng khóa logic hoặc điều kiện trạng thái để tránh chạy đồng thời.

@@ -138,6 +138,20 @@ const environmentSchema = {
   GEMINI_RAG_MODEL: str({ default: "gemini-2.5-flash" }),
   CHAT_RETENTION_DAYS: positiveInteger({ default: 90 }),
 
+  TTS_ENABLED: booleanFlag({ default: false }),
+  ELEVENLABS_API_BASE_URL: url({ default: "https://api.elevenlabs.io/" }),
+  ELEVENLABS_API_KEY: str({ default: "" }),
+  ELEVENLABS_VOICE_ID: str({ default: "" }),
+  ELEVENLABS_VOICES: str({ default: "" }),
+  ELEVENLABS_MODEL: str({ default: "eleven_v4" }),
+  ELEVENLABS_OUTPUT_FORMAT: str({ default: "mp3_44100_128" }),
+  ELEVENLABS_TIMEOUT_MS: positiveInteger({ default: 60000 }),
+  ELEVENLABS_MAX_INPUT_CHARS: positiveInteger({ default: 5000 }),
+  ELEVENLABS_PRONUNCIATION_DICTIONARY_ID: str({ default: "" }),
+  ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID: str({ default: "" }),
+  TTS_CACHE_MAX_ENTRIES: positiveInteger({ default: 100 }),
+  TTS_RATE_LIMIT_PER_MINUTE: positiveInteger({ default: 10 }),
+
   LOG_LEVEL: str({ choices: ["debug", "info", "warn", "error"] }),
   LOGIN_RATE_LIMIT_PER_15_MINUTES: positiveInteger(),
   SEARCH_RATE_LIMIT_PER_MINUTE: positiveInteger(),
@@ -204,12 +218,31 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   if (validated.OCR_ENABLED && !validated.GEMINI_OCR_MODEL.trim()) {
     throw new Error("Invalid environment variables: GEMINI_OCR_MODEL");
   }
+  if (validated.TTS_ENABLED && (!validated.ELEVENLABS_API_KEY.trim() || !validated.ELEVENLABS_VOICE_ID.trim())) {
+    throw new Error("Invalid environment variables: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID");
+  }
+  parseElevenLabsVoices(validated.ELEVENLABS_VOICE_ID, validated.ELEVENLABS_VOICES);
+  if (Boolean(validated.ELEVENLABS_PRONUNCIATION_DICTIONARY_ID.trim()) !== Boolean(validated.ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID.trim())) {
+    throw new Error("Invalid environment variables: ELEVENLABS_PRONUNCIATION_DICTIONARY_ID, ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID");
+  }
 
   return validated;
 }
 
 export function parseNksAdminIdentifiers(primary: string, additional: string): string[] {
   return [...new Set([primary, ...additional.split(",")].map((value) => value.trim().toLowerCase()).filter(Boolean))];
+}
+
+export function parseElevenLabsVoices(defaultVoiceId: string, configured: string): Array<{ id: string; name: string }> {
+  const entries = configured.split(",").map((entry) => entry.trim()).filter(Boolean).map((entry, index) => {
+    const separator = entry.indexOf("|");
+    const name = separator >= 0 ? entry.slice(0, separator).trim() : `Giọng ${index + 2}`;
+    const id = separator >= 0 ? entry.slice(separator + 1).trim() : entry;
+    if (!name || name.length > 80 || !/^[A-Za-z0-9_-]{1,128}$/u.test(id)) throw new Error("Invalid environment variables: ELEVENLABS_VOICES");
+    return { id, name };
+  });
+  const voices = defaultVoiceId.trim() ? [{ id: defaultVoiceId.trim(), name: "Giọng mặc định" }, ...entries] : entries;
+  return voices.filter((voice, index) => voices.findIndex((candidate) => candidate.id === voice.id) === index);
 }
 
 export const env = validateEnv(process.env);

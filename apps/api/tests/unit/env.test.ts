@@ -1,4 +1,4 @@
-import { parseNksAdminIdentifiers, validateEnv } from "../../src/config/env";
+import { parseElevenLabsVoices, parseNksAdminIdentifiers, validateEnv } from "../../src/config/env";
 
 function validEnvironment(): NodeJS.ProcessEnv {
   return {
@@ -113,6 +113,24 @@ describe("environment configuration", () => {
     source.GEMINI_API_KEY = "";
     expect(validateEnv(source).GEMINI_API_KEY).toBe("");
     expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("gemini");
+  });
+
+  it("requires server-side ElevenLabs credentials only when TTS is enabled", () => {
+    const disabled = validEnvironment();
+    expect(validateEnv(disabled).TTS_ENABLED).toBe(false);
+    const enabled = validEnvironment();
+    enabled.TTS_ENABLED = "true";
+    expect(() => validateEnv(enabled)).toThrow("Invalid environment variables: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID");
+    enabled.ELEVENLABS_API_KEY = "server-secret";
+    enabled.ELEVENLABS_VOICE_ID = "voice-fixed";
+    expect(validateEnv(enabled).TTS_ENABLED).toBe(true);
+  });
+
+  it("parses named ElevenLabs voices, keeps the default first and rejects malformed IDs", () => {
+    expect(parseElevenLabsVoices("voice-default", "Giọng nữ|voice-female,Giọng nam|voice-male")).toEqual([
+      { id: "voice-default", name: "Giọng mặc định" }, { id: "voice-female", name: "Giọng nữ" }, { id: "voice-male", name: "Giọng nam" },
+    ]);
+    expect(() => parseElevenLabsVoices("voice-default", "Giọng lỗi|bad id")).toThrow("ELEVENLABS_VOICES");
   });
 
   it("rejects Ollama as the active AI provider", () => {
