@@ -12,7 +12,7 @@ const departmentId = "64b000000000000000000001";
 const adminId = "64a000000000000000000001";
 const userId = "64a000000000000000000002";
 
-async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider) {
+async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, defaultUserDepartmentName = "Tài chính") {
   const now = new Date("2026-08-17T00:00:00.000Z");
   const records: UserRecord[] = [
     { id: adminId, username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
@@ -20,7 +20,7 @@ async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider) {
     { id: "64a000000000000000000003", username: "locked", password_hash: await bcrypt.hash("LockedPass123!", 4), display_name: "Locked", role: "USER", department_id: departmentId, status: "LOCKED", token_version: 1, created_at: now, updated_at: now },
   ];
   const users = new InMemoryUsers(records); const audits = new InMemoryAudits();
-  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
+  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4, defaultUserDepartmentName });
   return { app, users, audits };
 }
 
@@ -82,7 +82,7 @@ describe("F01 authentication and user management", () => {
 
   it("provisions an allowlisted NKS admin only after MongoDB has no matching account", async () => {
     const authenticate = jest.fn().mockResolvedValue({ displayName: "New NKS Admin", email: "new-admin@example.com" });
-    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: (identifier) => identifier === "new-admin@example.com", authenticate };
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: (identifier) => identifier === "new-admin@example.com", isAdminIdentifier: () => true, authenticate };
     const { app, users } = await fixture(20, provider);
     const response = await login(app, "new-admin@example.com", "NksPassword");
     expect(response.status).toBe(200);
@@ -91,14 +91,36 @@ describe("F01 authentication and user management", () => {
     expect(authenticate).toHaveBeenCalledWith("new-admin@example.com", "NksPassword");
   });
 
-  it("does not call NKS or provision a missing identifier outside the admin allowlist", async () => {
+  it("provisions a missing NKS identifier as USER in the default finance department", async () => {
     const authenticate = jest.fn().mockResolvedValue({ displayName: "Unknown NKS User" });
-    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: () => false, authenticate };
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: () => true, isAdminIdentifier: () => false, authenticate };
     const { app, users } = await fixture(20, provider);
     const response = await login(app, "unknown@example.com", "NksPassword");
-    expect(response.status).toBe(401);
-    expect(authenticate).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(authenticate).toHaveBeenCalledWith("unknown@example.com", "NksPassword");
+    expect(response.body.data.user).toMatchObject({ role: "USER", department_id: departmentId, status: "ACTIVE", auth_source: "NKS", email: "unknown@example.com" });
+    expect(jwt.verify(response.body.data.access_token, secret)).toEqual(expect.objectContaining({ role: "USER", department_id: departmentId }));
+    expect(users.records.find((record) => record.email === "unknown@example.com")).toMatchObject({ role: "USER", department_id: departmentId });
+  });
+
+  it("does not provision an NKS USER when the configured default department is missing", async () => {
+    const authenticate = jest.fn().mockResolvedValue({ displayName: "Unknown NKS User" });
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: () => true, isAdminIdentifier: () => false, authenticate };
+    const { app, users } = await fixture(20, provider, "Phòng không tồn tại");
+    const response = await login(app, "unknown@example.com", "NksPassword");
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
     expect(users.records.find((record) => record.email === "unknown@example.com")).toBeUndefined();
+  });
+
+  it("lets an existing NKS user log in without resolving the default department", async () => {
+    const authenticate = jest.fn().mockResolvedValue({ displayName: "Existing NKS User", email: "regular@example.com" });
+    const provider: AdminAuthProvider = { resolveLocalUsername: (identifier) => identifier, requiresExternalAuth: () => true, isAdminIdentifier: () => false, authenticate };
+    const { app } = await fixture(20, provider, "");
+    const response = await login(app, "regular@example.com", "NksPassword");
+    expect(response.status).toBe(200);
+    expect(response.body.data.user).toMatchObject({ id: userId, role: "USER", department_id: departmentId, auth_source: "NKS" });
+    expect(authenticate).toHaveBeenCalledWith("regular@example.com", "NksPassword");
   });
 
   it("lets NKS reactivate an externally managed local record and blocks local status changes afterward", async () => {

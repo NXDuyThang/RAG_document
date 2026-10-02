@@ -31,6 +31,10 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
   }
 
   requiresExternalAuth(identifier: string): boolean {
+    return identifier.trim().length > 0;
+  }
+
+  isAdminIdentifier(identifier: string): boolean {
     const normalized = identifier.trim().toLowerCase();
     return normalized === this.config.localAdminUsername.trim().toLowerCase()
       || this.config.allowedIdentifiers.some((allowed) => allowed.trim().toLowerCase() === normalized);

@@ -25,8 +25,9 @@ export class InMemoryUsers implements UserRepository {
 }
 
 export class InMemoryDepartments implements DepartmentRepository {
-  constructor(private readonly activeIds: string[]) {}
+  constructor(private readonly activeIds: string[], private readonly idsByName: Record<string, string> = { "tài chính": activeIds[0] ?? "" }) {}
   async isActive(id: string): Promise<boolean> { return this.activeIds.includes(id); }
+  async findActiveIdByName(name: string): Promise<string | null> { const id = this.idsByName[name.trim().toLocaleLowerCase("vi")]; return id && this.activeIds.includes(id) ? id : null; }
 }
 
 export class InMemoryAudits implements AuditRepository {

@@ -1,6 +1,6 @@
 # Current State
 
-- Cập nhật: 2026-09-30.
+- Cập nhật: 2026-10-02.
 - Giai đoạn: Implementation.
 - Branch: `main`.
 - Commit: Xem lịch sử Git.
@@ -14,7 +14,8 @@
 - User Detail phân biệt nguồn LOCAL/NKS và phòng ban inactive. Mọi vị trí hiển thị trạng thái tài khoản chỉ dùng hai nhãn `Hoạt động` hoặc `Bị khóa`; thông tin đồng bộ không xuất hiện trong bảng hoặc chi tiết tài khoản. Admin có thể sửa họ tên, email, role, phòng ban, đặt mật khẩu mới và khóa/mở khóa tài khoản LOCAL; thao tác với trạng thái tài khoản NKS được ẩn vì nguồn NKS quản lý.
 - User Detail hiển thị tối đa 8 tài liệu mở gần đây qua endpoint chỉ dành cho Admin; backend lọc lại theo ACL hiện tại của chính user đích trước khi trả metadata.
 - Sync NKS cache tên/email/avatar an toàn, `last_synced_at` và `account_sync_status`; failure không xóa snapshot hay tự khóa/mở local. Chưa có upstream API Admin get-by-id/status/department để sync hàng loạt.
-- API dùng driver NKS không còn yêu cầu `NKS_DEFAULT_USER_DEPARTMENT_NAME` lúc khởi động; biến chỉ bắt buộc với lệnh vận hành `sync:nks-admins`, nơi cần phòng ban đích để hạ Admin ngoài allowlist một cách an toàn.
+- `NKS_DEFAULT_USER_DEPARTMENT_NAME` chỉ áp dụng lúc provision User NKS mới. Tài khoản NKS đã tồn tại vẫn đăng nhập bình thường khi biến trống hoặc phòng ban cấu hình không còn tồn tại. Tài khoản mới trong allowlist nhận `ADMIN`; ngoài allowlist mặc định nhận `USER` và phòng ban active theo biến này (vận hành hiện tại: Tài chính). Nếu phòng ban không tồn tại/inactive thì không tạo record mới.
+- Validation sau thay đổi đăng nhập NKS: lint, typecheck, 332 unit tests, 129 integration tests và production build PASS.
 - Layout dùng chung của Admin và User co về một cột dưới 760px: sidebar thành thanh điều hướng ngang có thể cuộn, header/search xếp gọn, nội dung dùng toàn chiều rộng, bảng cuộn ngang và modal vừa khung nhìn điện thoại.
 - Trang `/admin/users` hiện chỉ phục vụ tra cứu và quản lý tài khoản hiện có; thao tác tạo tài khoản LOCAL đã được ẩn khỏi giao diện. API backend chưa thay đổi.
 - Hộp thoại chia sẻ tài liệu dùng portal và bộ style độc lập với Admin layout, nên hiển thị đúng dạng popup phủ màn hình trên cả trang User và Admin; hỗ trợ đóng bằng nút, click nền hoặc phím Escape.

@@ -68,6 +68,11 @@ export class MongoUserRepository implements UserRepository {
 export class MongoDepartmentRepository implements DepartmentRepository {
   constructor(private readonly departments: Collection) {}
   async isActive(id: string): Promise<boolean> { const _id = objectId(id); return _id !== null && (await this.departments.countDocuments({ _id, status: "ACTIVE" }, { limit: 1 })) === 1; }
+  async findActiveIdByName(name: string): Promise<string | null> {
+    if (!name) return null;
+    const department = await this.departments.findOne({ name, status: "ACTIVE" }, { collation: { locale: "vi", strength: 2 }, projection: { _id: 1 } });
+    return department?._id.toString() ?? null;
+  }
 }
 
 export class MongoAuditRepository implements AuditRepository {

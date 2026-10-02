@@ -188,8 +188,10 @@ describe("NksAdminAuthProvider", () => {
     expect(provider.requiresExternalAuth(" ADMIN@EXAMPLE.COM ")).toBe(true);
     expect(provider.requiresExternalAuth(" ADMIN ")).toBe(true);
     expect(provider.resolveLocalUsername(" Someone@Example.com ")).toBe("someone@example.com");
-    expect(provider.requiresExternalAuth("someone@example.com")).toBe(false);
+    expect(provider.requiresExternalAuth("someone@example.com")).toBe(true);
     expect(provider.resolveLocalUsername(" SECOND@EXAMPLE.COM ")).toBe("second@example.com");
     expect(provider.requiresExternalAuth(" SECOND@EXAMPLE.COM ")).toBe(true);
+    expect(provider.isAdminIdentifier("someone@example.com")).toBe(false);
+    expect(provider.isAdminIdentifier(" SECOND@EXAMPLE.COM ")).toBe(true);
   });
 });

@@ -62,7 +62,7 @@ import { ElevenLabsSpeechProvider } from "./infrastructure/elevenlabs/ElevenLabs
 import { DocumentSpeechService } from "./domain/documents/DocumentSpeechService";
 import { createSpeechRouter } from "./interfaces/http/speechRoutes";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; speechProvider?: SpeechProvider; loginLimit?: number; searchLimit?: number; ragLimit?: number; ttsLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number }
+export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; speechProvider?: SpeechProvider; loginLimit?: number; searchLimit?: number; ragLimit?: number; ttsLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number; defaultUserDepartmentName?: string }
 
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
@@ -84,6 +84,7 @@ export function createApp(dependencies: AppDependencies): Express {
     jwtTtl: dependencies.jwtTtl ?? env.JWT_ACCESS_TTL,
     jwtTtlSeconds: dependencies.jwtTtlSeconds ?? parseDurationSeconds(env.JWT_ACCESS_TTL),
     bcryptRounds: dependencies.bcryptRounds ?? env.BCRYPT_ROUNDS,
+    defaultUserDepartmentName: dependencies.defaultUserDepartmentName ?? env.NKS_DEFAULT_USER_DEPARTMENT_NAME,
   }, dependencies.adminAuthProvider);
   app.get("/api/v1/health", (_req, res) => { const body: HealthResponse = { status: "ok", timestamp: new Date().toISOString() }; res.json(body); });
   app.use("/api/v1", createAuthRouter(service, dependencies.loginLimit ?? env.LOGIN_RATE_LIMIT_PER_15_MINUTES));

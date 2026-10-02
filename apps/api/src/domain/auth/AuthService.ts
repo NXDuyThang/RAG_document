@@ -6,7 +6,7 @@ import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { Role, UserStatus } from "@document-rag/contracts";
 import type { AdminAuthProvider, AuditRepository, DepartmentRepository, ExternalAccountProfile, ExternalCccdUpdate, ExternalProfileUpdate, UserListFilter, UserRecord, UserRepository } from "./types";
 
-export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number }
+export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number; defaultUserDepartmentName?: string }
 export interface CreateUserInput { username: string; password: string; display_name: string; email?: string; role: Role; department_id?: string }
 export interface UpdateUserInput { display_name?: string; email?: string | null; role?: Role; department_id?: string | null; password?: string }
 
@@ -30,7 +30,7 @@ export class AuthService {
       const authenticated = await this.adminAuthProvider!.authenticate(normalized, password);
       passwordMatches = authenticated !== null;
       externalProfile = authenticated ?? undefined;
-      if (!user && externalProfile) user = await this.provisionExternalAdmin(normalized, localUsername, externalProfile);
+      if (!user && externalProfile) user = await this.provisionExternalAccount(normalized, localUsername, externalProfile);
     }
     if (!user || !passwordMatches) {
       await this.audits.write({ action: "LOGIN_FAILED", resource_type: "USER", resource_id: user?.id, request_id: requestId, outcome: "FAILURE", metadata: { username: normalized }, created_at: new Date() });
@@ -173,9 +173,14 @@ export class AuthService {
     if (departmentId && !(await this.departments.isActive(departmentId))) throw new ValidationError("Phòng ban phải tồn tại và đang hoạt động");
   }
 
-  private async provisionExternalAdmin(identifier: string, resolvedLocalUsername: string, profile: ExternalAccountProfile): Promise<UserRecord> {
+  private async provisionExternalAccount(identifier: string, resolvedLocalUsername: string, profile: ExternalAccountProfile): Promise<UserRecord> {
     const existing = await this.users.findByLogin(resolvedLocalUsername);
     if (existing) return existing;
+    const role: Role = this.adminAuthProvider?.isAdminIdentifier?.(identifier) ? "ADMIN" : "USER";
+    const departmentId = role === "USER"
+      ? await this.departments.findActiveIdByName(this.config.defaultUserDepartmentName?.trim() ?? "")
+      : null;
+    if (role === "USER" && !departmentId) throw new ValidationError("Không tìm thấy phòng ban mặc định đang hoạt động cho người dùng NKS");
     const username = /^[a-z0-9._-]{3,64}$/i.test(resolvedLocalUsername)
       ? resolvedLocalUsername
       : `nks_${createHash("sha256").update(identifier).digest("hex").slice(0, 20)}`;
@@ -186,7 +191,8 @@ export class AuthService {
         ...(identifier.includes("@") ? { email: identifier } : {}),
         password_hash: await bcrypt.hash(randomUUID(), this.config.bcryptRounds),
         display_name: profile.displayName ?? identifier,
-        role: "ADMIN",
+        role,
+        ...(departmentId ? { department_id: departmentId } : {}),
         status: "ACTIVE",
         auth_source: "NKS",
         token_version: 0,

@@ -45,6 +45,7 @@ export interface UserRepository {
 export interface AdminAuthProvider {
   resolveLocalUsername(identifier: string): string;
   requiresExternalAuth(identifier: string): boolean;
+  isAdminIdentifier?(identifier: string): boolean;
   authenticate(username: string, password: string): Promise<ExternalAccountProfile | null>;
   getProfile?(accessToken: string): Promise<ExternalAccountProfile>;
   updateProfile?(accessToken: string, input: ExternalProfileUpdate): Promise<ExternalAccountProfile>;
@@ -82,6 +83,7 @@ export interface ExternalCccdUpdate { front: string; back: string; number?: stri
 
 export interface DepartmentRepository {
   isActive(id: string): Promise<boolean>;
+  findActiveIdByName(name: string): Promise<string | null>;
 }
 
 export interface AuditEntry {

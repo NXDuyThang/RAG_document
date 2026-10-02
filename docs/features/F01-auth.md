@@ -11,7 +11,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 ## 3. Ca sử dụng
 
 - Với `ADMIN_AUTH_DRIVER=local`, người dùng đăng nhập bằng username/password nội bộ và xem hồ sơ hiện tại.
-- Với `ADMIN_AUTH_DRIVER=nks`, mọi đăng nhập luôn kiểm tra username/email và password hash trong MongoDB trước. Chỉ khi cặp credential nội bộ không khớp mới fallback qua API NKS. Identifier thuộc `NKS_ADMIN_IDENTIFIER` hoặc `NKS_ADMIN_IDENTIFIERS` chưa có record được tạo idempotent thành `ADMIN/NKS` sau khi NKS xác thực thành công; identifier ngoài allowlist không được tự provision.
+- Với `ADMIN_AUTH_DRIVER=nks`, mọi đăng nhập luôn kiểm tra username/email và password hash trong MongoDB trước. Chỉ khi cặp credential nội bộ không khớp mới fallback qua API NKS. Tài khoản chưa có record được tạo idempotent sau khi NKS xác thực thành công: identifier thuộc `NKS_ADMIN_IDENTIFIER` hoặc `NKS_ADMIN_IDENTIFIERS` nhận role `ADMIN`; identifier ngoài allowlist mặc định nhận role `USER` và phòng ban active có tên `NKS_DEFAULT_USER_DEPARTMENT_NAME` (vận hành hiện tại: Tài chính).
 - Sau login NKS trả `access_token`, backend gọi `POST /api/nks/user` bằng token đó để lấy hồ sơ hiện hành theo contract tham chiếu trong `bansaoprofile`. Token NKS không được trả cho frontend, lưu MongoDB hoặc ghi log. NKS từ chối login/profile thì không phát JWT nội bộ; NKS chấp nhận thì bản ghi local được đồng bộ `auth_source=NKS`, `status=ACTIVE` và tên hiển thị.
 - Admin không được khóa/mở riêng bản ghi `auth_source=NKS`; API trả `409` và UI hiển thị `NKS quản lý`. Điều này loại bỏ trạng thái khóa/mở local có thể mâu thuẫn với khả năng đăng nhập tại nguồn. Việc đồng bộ xảy ra tại ranh giới đăng nhập; chưa có contract quản trị account hàng loạt từ NKS.
 - Admin liệt kê, tạo, xem, cập nhật và khóa/mở khóa tài khoản LOCAL.
@@ -57,13 +57,13 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 - `department_id` phải tồn tại và đang active với User; Admin có thể không thuộc phòng ban theo schema đã chốt.
 - Rate limit login theo `.env.example`; audit `LOGIN_SUCCESS`, `LOGIN_FAILED`, `USER_CREATED`, `USER_STATUS_CHANGED` và các cập nhật hồ sơ NKS nhưng không ghi password/token/nội dung ảnh.
 - Chỉ Admin truy cập `/users*`; `/auth/me` dành cho mọi người đã xác thực.
-- `npm run sync:nks-admins` reconcile chính xác allowlist Admin NKS trong `NKS_ADMIN_IDENTIFIER`/`NKS_ADMIN_IDENTIFIERS`. `NKS_DEFAULT_USER_DEPARTMENT_NAME` không bắt buộc để API khởi động hoặc phục vụ đăng nhập; biến này chỉ bắt buộc khi chạy lệnh sync vì account Admin ngoài allowlist được hạ thành `USER`, gán phòng ban active có tên tương ứng và thu hồi token cũ. Script dừng trước khi kết nối/ghi dữ liệu nếu biến trống, hoặc trước khi ghi nếu không tìm thấy phòng ban. Tài khoản Admin mới nhận hash ngẫu nhiên không dùng làm credential và không lưu mật khẩu NKS.
+- `NKS_DEFAULT_USER_DEPARTMENT_NAME` chỉ được dùng khi provision User NKS mới và khi `npm run sync:nks-admins` hạ Admin ngoài allowlist thành `USER`; tài khoản đã tồn tại đăng nhập mà không phụ thuộc biến này. API vẫn có thể khởi động và phục vụ tài khoản cũ khi biến trống. Nếu tạo tài khoản mới mà không tìm thấy phòng ban active theo cấu hình, đăng nhập không tạo record. Tài khoản NKS mới nhận hash ngẫu nhiên không dùng làm credential và không lưu mật khẩu NKS.
 
 ## 7. Luồng xử lý đăng nhập
 
 1. Validate request.
 2. Tìm user bằng username chuẩn hóa.
-3. Luôn so sánh bcrypt trong MongoDB trước, kể cả identifier Admin được ánh xạ hoặc record `auth_source=NKS`; khi không tìm thấy user vẫn chạy dummy hash để giảm rò rỉ timing. Driver `nks` chỉ gọi API ngoài sau khi credential MongoDB không khớp, và chỉ cho record đã tồn tại hoặc identifier Admin thuộc allowlist. Identifier allowlist chưa có record chỉ được provision sau khi NKS xác thực thành công.
+3. Luôn so sánh bcrypt trong MongoDB trước, kể cả identifier Admin được ánh xạ hoặc record `auth_source=NKS`; khi không tìm thấy user vẫn chạy dummy hash để giảm rò rỉ timing. Driver `nks` chỉ gọi API ngoài sau khi credential MongoDB không khớp. Tài khoản mới chỉ được provision sau khi NKS xác thực thành công; allowlist quyết định role `ADMIN`, ngoài allowlist mặc định là `USER` thuộc phòng ban cấu hình.
 4. Nếu NKS xác thực và trả profile hợp lệ, đồng bộ record thành `auth_source=NKS`, `status=ACTIVE`; nếu không, từ chối. Với LOCAL, từ chối khi status không `ACTIVE`.
 5. Ký JWT bằng secret được validate ở F00.
 6. Ghi audit tối thiểu và trả DTO người dùng cùng token.
@@ -71,7 +71,7 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 ## 8. Kiểm thử bắt buộc
 
 - Login thành công, sai mật khẩu, user không tồn tại, user bị khóa và vượt rate limit.
-- Driver NKS: đúng URL/multipart login, gọi profile bằng access token, ưu tiên `User Info`, Admin hợp lệ, credential/profile bị từ chối và không fallback local, User đăng nhập bằng bcrypt hoặc NKS, dependency lỗi/timeout.
+- Driver NKS: đúng URL/multipart login, gọi profile bằng access token, ưu tiên `User Info`, identifier allowlist được provision Admin, identifier khác được provision User thuộc phòng ban mặc định, thiếu phòng ban mặc định, credential/profile bị từ chối và không fallback local, User đăng nhập bằng bcrypt hoặc NKS, dependency lỗi/timeout.
 - `/auth/me` với token hợp lệ, hết hạn, sai chữ ký và sai `token_version`.
 - Admin tạo user; trùng username; department không tồn tại; body có field thừa bị từ chối theo chính sách validation.
 - User thường gọi `/users` nhận 403.
