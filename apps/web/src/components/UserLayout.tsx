@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import React from "react";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 import { buildLoginUrl } from "./authNavigation";
@@ -16,9 +18,9 @@ interface UserLayoutProps {
 
 export default function UserLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent }: UserLayoutProps) {
   const navItems = [
-    { href: "/documents", label: "Kho tài liệu", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg> },
-    { href: "/ask", label: "Hỏi đáp", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"></path><path d="M8 9h8M8 13h5"></path></svg> },
-    { href: "/shares", label: "Liên kết đã chia sẻ", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"></path></svg> },
+    { href: "/documents", label: "Kho tài liệu", icon: <AnimatedIcon name="document" size={20} /> },
+    { href: "/ask", label: "Hỏi đáp", icon: <AnimatedIcon name="chat" size={20} /> },
+    { href: "/shares", label: "Liên kết đã chia sẻ", icon: <AnimatedIcon name="share" size={20} /> },
   ];
   
   React.useEffect(() => {
@@ -191,7 +193,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
       <div className="dark-theme">
         <aside>
           <div className="brand">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+            <AnimatedIcon name="document" size={24} />
             Hệ thống Tài liệu
           </div>
           
@@ -205,7 +207,7 @@ export default function UserLayout({ title, count, sidebarAction, children, acti
               </a>
             ))}
             <a style={{ marginTop: "auto" }} href="#" onClick={(e) => { e.preventDefault(); sessionStorage.removeItem("access_token"); clearAccountProfile(); window.location.href = "/"; }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+              <AnimatedIcon name="logout" size={20} />
               Đăng xuất
             </a>
           </nav>

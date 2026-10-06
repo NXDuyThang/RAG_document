@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import React from "react";
 import type { StructuredDocumentDto, StructuredElementDto } from "@document-rag/contracts";
 
@@ -146,8 +148,8 @@ export default function StructuredDocumentEditor({ value, disabled, onChange }: 
                     </>
                   )}
                   <span style={{ flex: 1 }} />
-                  <button type="button" aria-label="Di chuyển lên" disabled={disabled || elementIndex === 0} style={controlStyle} onClick={() => moveElement(pageIndex, elementIndex, -1)}>↑</button>
-                  <button type="button" aria-label="Di chuyển xuống" disabled={disabled || elementIndex === page.elements.length - 1} style={controlStyle} onClick={() => moveElement(pageIndex, elementIndex, 1)}>↓</button>
+                  <button type="button" aria-label="Di chuyển lên" disabled={disabled || elementIndex === 0} style={controlStyle} onClick={() => moveElement(pageIndex, elementIndex, -1)}><AnimatedIcon name="arrow" direction="up" size={20} /></button>
+                  <button type="button" aria-label="Di chuyển xuống" disabled={disabled || elementIndex === page.elements.length - 1} style={controlStyle} onClick={() => moveElement(pageIndex, elementIndex, 1)}><AnimatedIcon name="arrow" direction="down" size={20} /></button>
                   <button type="button" disabled={disabled} style={{ ...controlStyle, color: "#b91c1c", borderColor: "#fca5a5" }} onClick={() => updatePage(pageIndex, (elements) => elements.filter((_, index) => index !== elementIndex))}>Xóa</button>
                 </div>
 

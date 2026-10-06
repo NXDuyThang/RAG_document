@@ -1,5 +1,7 @@
 # Codebase Map
 
+- `apps/web/src/components/AnimatedIcon.tsx`: icon Flaticon dùng chung; PNG khi nghỉ, GIF tải khi hover/focus, hỗ trợ reduced motion và fallback khi GIF lỗi. Asset/nguồn/giấy phép ở `apps/web/public/icons/flaticon/`; dòng ghi nguồn trong root layout đã được bỏ theo yêu cầu người dùng.
+
 Tài liệu `docs/AI_ROLE.md` ánh xạ các capability AI theo hành trình người dùng, trạng thái triển khai, ranh giới dữ liệu và fallback. Đây là chính sách xuyên feature; không phải module runtime hay API mới.
 
 Cấu trúc thực tế hiện tại:

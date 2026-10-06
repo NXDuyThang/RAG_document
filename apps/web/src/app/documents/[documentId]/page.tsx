@@ -1,4 +1,6 @@
 "use client";
+
+import AnimatedIcon from "../../../components/AnimatedIcon";
 import { useEffect, useMemo, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
@@ -372,7 +374,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   return (
     <UserLayout title={doc ? doc.title : "Đang tải..."} activePath="/documents" hideTitle={true}>
       <div className="document-detail-toolbar">
-        <a href="/documents">← Quay lại trang tài liệu</a>
+        <a href="/documents"><AnimatedIcon name="arrow" direction="left" size={20} /> Quay lại trang tài liệu</a>
         {doc && <div className="document-detail-actions">
           <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} />
           <button type="button" className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>{busy ? "Đang tải…" : "Tải bản gốc"}</button>

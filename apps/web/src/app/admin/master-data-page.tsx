@@ -1,4 +1,6 @@
 "use client";
+
+import AnimatedIcon from "../../components/AnimatedIcon";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 interface MasterRecord { id: string; name: string; code: string; status: "ACTIVE" | "INACTIVE"; parent_id?: string | null; description?: string | null }
@@ -86,7 +88,7 @@ export default function MasterDataPage({ kind, title }: Props) {
       sidebarAction={
         isAdmin ? (
           <button className="primary-btn" onClick={() => setIsCreateOpen(true)}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <AnimatedIcon name="add" size={20} />
             Tạo mới
           </button>
         ) : undefined
@@ -117,9 +119,9 @@ export default function MasterDataPage({ kind, title }: Props) {
                   <td style={{ textAlign: "center" }}>
                     <button type="button" className="icon-btn" disabled={updatingId === record.id} aria-busy={updatingId === record.id} onClick={() => void toggle(record)} title={record.status === "ACTIVE" ? "Khóa" : "Mở khóa"}>
                       {record.status === "ACTIVE" ? (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                        <AnimatedIcon name="lock" size={20} />
                       ) : (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+                        <AnimatedIcon name="unlock" size={20} />
                       )}
                     </button>
                   </td>

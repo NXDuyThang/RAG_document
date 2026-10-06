@@ -1,4 +1,6 @@
 "use client";
+
+import AnimatedIcon from "../../../../components/AnimatedIcon";
 /* eslint-disable @next/next/no-img-element -- NKS avatar URLs are runtime-owned external media. */
 
 import type { RecentlyOpenedDocumentDto, UserDto } from "@document-rag/contracts";
@@ -67,7 +69,7 @@ export default function UserDetailPage({ params }: { params: { userId: string } 
   }
 
   return <AdminLayout title="Chi tiết tài khoản" activePath="/admin/users">
-    <Link href="/admin/users" className="user-detail-back">← Danh sách người dùng</Link>
+    <Link href="/admin/users" className="user-detail-back"><AnimatedIcon name="arrow" direction="left" size={20} /> Danh sách người dùng</Link>
     {error && <p className="error" role="alert">{error}</p>}
     {message && <p className="success" role="status">{message}</p>}
     {!user && !error && <p className="user-list-state">Đang tải thông tin...</p>}

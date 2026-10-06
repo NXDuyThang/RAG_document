@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import type { DocumentAudioDto } from "@document-rag/contracts";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { audioSectionAt } from "./audioPlayback";
@@ -98,19 +100,19 @@ export default function StoredDocumentAudioPlayer({ audio, title, sectionBase, t
     <div className="document-audio-player">
       <h3 className="document-audio-heading">Bản đọc tài liệu</h3><h2>{title}</h2>
       <p className="document-audio-now">{loading ? "Đang tải âm thanh…" : activeIndex >= 0 ? audio.sections[activeIndex]?.text : "Chọn nút phát hoặc nhấn vào một dòng trong bản ghi"}</p>
-      {audio.is_stale && <p className="document-audio-stale" role="status">⚠ Âm thanh được tạo từ phiên bản nội dung cũ.</p>}
+      {audio.is_stale && <p className="document-audio-stale" role="status"><AnimatedIcon name="warning" size={20} /> Âm thanh được tạo từ phiên bản nội dung cũ.</p>}
       <input className="document-audio-progress" type="range" min={0} max={100} step={0.1} value={dragProgress ?? progress} style={{ "--audio-progress": `${dragProgress ?? progress}%` } as CSSProperties} aria-label="Tua theo tiến độ tài liệu" aria-valuetext={`${clock((dragProgress ?? progress) / 100 * audio.duration_seconds)} trên ${clock(audio.duration_seconds)}`} onChange={(event) => setDragProgress(Number(event.target.value))} onPointerUp={(event) => seekProgress(Number(event.currentTarget.value))} onKeyUp={(event) => { if (["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.key)) seekProgress(Number(event.currentTarget.value)); }} />
       <div className="document-audio-time"><span>{clock(position)}</span><span>{clock(audio.duration_seconds)}</span></div>
       <div className="document-audio-toolbar">
-        <button type="button" className="document-audio-control document-audio-main-control" onClick={toggle} aria-label={primaryLabel} title={primaryLabel}><span aria-hidden="true">{loading ? "…" : playing ? "Ⅱ" : "▶"}</span></button>
-        <button type="button" className="document-audio-control" onClick={stop} disabled={activeIndex < 0 && !loading} aria-label="Dừng" title="Dừng"><span aria-hidden="true">■</span></button>
+        <button type="button" className="document-audio-control document-audio-main-control" onClick={toggle} aria-label={primaryLabel} title={primaryLabel}><AnimatedIcon name={loading ? "reload" : playing ? "pause" : "play"} size={32} /></button>
+        <button type="button" className="document-audio-control" onClick={stop} disabled={activeIndex < 0 && !loading} aria-label="Dừng" title="Dừng"><AnimatedIcon name="stop" /></button>
         <button type="button" className="document-audio-control document-audio-seek" onClick={() => void seek(position - 5)} aria-label="Lùi 5 giây" title="Lùi 5 giây"><span aria-hidden="true">−5</span></button>
         <button type="button" className="document-audio-control document-audio-seek" onClick={() => void seek(position + 5)} aria-label="Tiến 5 giây" title="Tiến 5 giây"><span aria-hidden="true">+5</span></button>
-        <button type="button" className="document-audio-control" onClick={() => void seek(0, true)} aria-label="Phát lại từ đầu" title="Phát lại từ đầu"><span aria-hidden="true">↤</span></button>
-        <button type="button" className={`document-audio-control${repeat ? " is-active" : ""}`} aria-pressed={repeat} onClick={() => setRepeat(!repeat)} aria-label="Lặp lại nội dung" title="Lặp lại nội dung"><span aria-hidden="true">↻</span></button>
-        <button type="button" className={`document-audio-control${transcript ? " is-active" : ""}`} aria-expanded={transcript} aria-controls={transcriptId} onClick={() => setTranscript(!transcript)} aria-label={transcript ? "Ẩn bản ghi" : "Hiện bản ghi"} title={transcript ? "Ẩn bản ghi" : "Hiện bản ghi"}><span className="audio-icon-transcript" aria-hidden="true"><i /><i /><i /></span></button>
+        <button type="button" className="document-audio-control" onClick={() => void seek(0, true)} aria-label="Phát lại từ đầu" title="Phát lại từ đầu"><AnimatedIcon name="reload" /></button>
+        <button type="button" className={`document-audio-control${repeat ? " is-active" : ""}`} aria-pressed={repeat} onClick={() => setRepeat(!repeat)} aria-label="Lặp lại nội dung" title="Lặp lại nội dung"><AnimatedIcon name="reload" /></button>
+        <button type="button" className={`document-audio-control${transcript ? " is-active" : ""}`} aria-expanded={transcript} aria-controls={transcriptId} onClick={() => setTranscript(!transcript)} aria-label={transcript ? "Ẩn bản ghi" : "Hiện bản ghi"} title={transcript ? "Ẩn bản ghi" : "Hiện bản ghi"}><AnimatedIcon name="document" /></button>
         <label className="document-audio-rate"><select value={rate} aria-label="Tốc độ đọc" title="Tốc độ đọc" onChange={(event) => setRate(Number(event.target.value))}>{[0.75, 0.85, 1, 1.1, 1.25, 1.5, 2].map((value) => <option key={value} value={value}>{value}×</option>)}</select></label>
-        <div className="document-audio-volume-group"><button type="button" className={`document-audio-control${volume === 0 ? " is-muted" : ""}`} onClick={() => setPlayerVolume(volume > 0 ? 0 : lastVolume.current)} aria-label={volume === 0 ? "Bật âm thanh" : "Tắt tiếng"} title={volume === 0 ? "Bật âm thanh" : "Tắt tiếng"}><span className="audio-icon-volume" aria-hidden="true" /></button><label className="document-audio-volume"><input aria-label="Âm lượng" title={`Âm lượng ${Math.round(volume * 100)}%`} type="range" min={0} max={1} step={0.05} value={volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} /></label></div>
+        <div className="document-audio-volume-group"><button type="button" className={`document-audio-control${volume === 0 ? " is-muted" : ""}`} onClick={() => setPlayerVolume(volume > 0 ? 0 : lastVolume.current)} aria-label={volume === 0 ? "Bật âm thanh" : "Tắt tiếng"} title={volume === 0 ? "Bật âm thanh" : "Tắt tiếng"}><AnimatedIcon name={volume === 0 ? "mute" : "volume"} /></button><label className="document-audio-volume"><input aria-label="Âm lượng" title={`Âm lượng ${Math.round(volume * 100)}%`} type="range" min={0} max={1} step={0.05} value={volume} onChange={(event) => setPlayerVolume(Number(event.target.value))} /></label></div>
       </div>
       <p className="document-audio-progress-label">{position >= audio.duration_seconds ? "Đã đọc xong" : activeIndex >= 0 ? `Đoạn ${activeIndex + 1}/${audio.sections.length} · ${Math.round(progress)}%` : "Sẵn sàng"}<span className="document-audio-voice-label">Giọng đọc: {audio.voice_name}</span></p>
       {error && <p role="alert" className="document-audio-error">{error}</p>}
@@ -123,6 +125,6 @@ export default function StoredDocumentAudioPlayer({ audio, title, sectionBase, t
         </div>)}
       </div>
     </div>}
-    {allowDownload && <details className="document-audio-downloads"><summary>Tải phiên bản âm thanh</summary><div>{audio.sections.map((section) => <a className="public-download-button public-download-button-secondary" key={section.index} href={`${sectionBase}/${section.index}?download=1`} download><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" /></svg>Tải phần {section.index + 1}</a>)}</div></details>}
+    {allowDownload && <details className="document-audio-downloads"><summary>Tải phiên bản âm thanh</summary><div>{audio.sections.map((section) => <a className="public-download-button public-download-button-secondary" key={section.index} href={`${sectionBase}/${section.index}?download=1`} download><AnimatedIcon name="download" size={24} />Tải phần {section.index + 1}</a>)}</div></details>}
   </section>;
 }

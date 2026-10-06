@@ -725,6 +725,26 @@ body:has(.account-profile-page) { overflow: hidden; background: #1a202c; }
 .landing-section-heading p,.landing-feature-grid p,.landing-security p { color: #94a3b8; }
 .landing-feature-grid article { border-color: #334155; background: linear-gradient(145deg,#1e293b,#0f172a); }
 .landing-feature-grid article > span,.landing-security-icon { border-color: #1e40af; color: #93c5fd; background: #172554; }
+
+/* Flaticon assets are local; GIFs are mounted only during hover/focus. */
+span.animated-icon {
+  position: relative; display: inline-block; width: var(--animated-icon-size); height: var(--animated-icon-size);
+  min-width: var(--animated-icon-size); flex: 0 0 var(--animated-icon-size); vertical-align: middle;
+  padding: 2px; margin: 0; border: 0; border-radius: 5px; background: #f8fafc;
+  overflow: hidden; line-height: 0; box-sizing: border-box;
+}
+span.animated-icon > img { display: block; width: 100%; height: 100%; object-fit: contain; border: 0; border-radius: 0; }
+span.animated-icon > .animated-icon-motion { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); background: #f8fafc; }
+.animated-icon-left > img { transform: rotate(180deg); }
+.animated-icon-up > img { transform: rotate(-90deg); }
+.animated-icon-down > img { transform: rotate(90deg); }
+.animated-icon-crossed::after { content: ""; position: absolute; inset: 48% 5%; height: 2px; background: #dc2626; transform: rotate(45deg); }
+.document-bookmark-button[aria-pressed="false"] .animated-icon > img { filter: grayscale(1); opacity: .65; }
+.document-bookmark-button[aria-pressed="true"] .animated-icon { outline: 2px solid #fbbf24; }
+button:disabled .animated-icon { opacity: .5; }
+.document-audio-toolbar button > span.animated-icon { display: inline-block; width: var(--animated-icon-size); height: var(--animated-icon-size); line-height: 0; }
+.document-view-toggle button,.speech-controls button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { span.animated-icon > .animated-icon-motion { display: none; } }
 .landing-feature-grid h3 { color: #e2e8f0; }
 .landing-security > a { border-color: #3b82f6; color: #bfdbfe; }
 .landing-footer { color: #64748b; }

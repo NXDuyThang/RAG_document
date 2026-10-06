@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import { useEffect, useState } from "react";
 import type { PublicDocumentResponse } from "@document-rag/contracts";
 import DocumentAiSummary from "./DocumentAiSummary";
@@ -45,8 +47,8 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
 
   return <main className="public-document-page">
     <header className="public-document-header">
-      <a href="/" aria-label="Hệ thống Tài liệu"><span className="public-document-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></svg></span><strong>Hệ thống Tài liệu</strong></a>
-      <div className="public-document-header-actions"><span>Chế độ chỉ đọc</span>{document?.allow_download && <a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" /></svg>Tải bản gốc</a>}</div>
+      <a href="/" aria-label="Hệ thống Tài liệu"><span className="public-document-logo" aria-hidden="true"><AnimatedIcon name="document" size={22} /></span><strong>Hệ thống Tài liệu</strong></a>
+      <div className="public-document-header-actions"><span>Chế độ chỉ đọc</span>{document?.allow_download && <a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><AnimatedIcon name="download" size={20} />Tải bản gốc</a>}</div>
     </header>
     {error ? <section className="public-document-error" role="alert"><h1>Không thể mở tài liệu</h1><p>{error}</p><a className="btn-secondary" href="/">Về trang chủ</a></section>
       : !document ? <p className="public-document-loading">Đang tải tài liệu…</p>
@@ -76,8 +78,8 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
               : viewMode === "ORIGINAL" && (document.allow_original_view ?? document.allow_download) ? <section className="public-document-panel public-document-original" role="tabpanel"><PublicOriginalDocumentViewer apiBase={apiBase} shareToken={shareToken} title={document.title} /></section>
                 : viewMode === "LINKS" ? <section className="public-document-panel public-document-links" role="tabpanel" aria-label="Tài liệu liên kết">
                   <header className="public-links-heading"><h2>Tài liệu liên kết</h2><p>Các tài liệu được liên kết với tài liệu đang xem.</p></header>
-                  {document.relations.length === 0 ? <div className="public-links-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l2-2" /></svg><h3>Chưa có tài liệu liên kết</h3><p>Các tài liệu liên kết sẽ xuất hiện tại đây khi được bổ sung.</p></div> : <div className="public-related-list">{document.relations.map((relation, index) => <article key={index} className="public-related-card">
-                    {relation.requires_login ? <><h3>Tài liệu yêu cầu quyền truy cập</h3><p>Đăng nhập để xem theo quyền được cấp.</p><a className="public-related-login" href="/login">Đăng nhập →</a></> : <>
+                  {document.relations.length === 0 ? <div className="public-links-empty"><AnimatedIcon name="share" size={36} /><h3>Chưa có tài liệu liên kết</h3><p>Các tài liệu liên kết sẽ xuất hiện tại đây khi được bổ sung.</p></div> : <div className="public-related-list">{document.relations.map((relation, index) => <article key={index} className="public-related-card">
+                    {relation.requires_login ? <><h3>Tài liệu yêu cầu quyền truy cập</h3><p>Đăng nhập để xem theo quyền được cấp.</p><a className="public-related-login" href="/login">Đăng nhập <AnimatedIcon name="arrow" size={20} /></a></> : <>
                       <a href={relation.target_url ?? `/s/${relation.short_code}`} {...(relation.target_url ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{relation.title}</a>
                       <p>{relation.document_code || ""}{relation.file_type ? ` · ${relation.file_type}` : ""}{relation.version ? ` · ${relation.version}` : ""}</p>
                       {relation.summary && <p>{relation.summary}</p>}

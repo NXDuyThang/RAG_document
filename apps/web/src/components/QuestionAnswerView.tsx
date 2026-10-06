@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
@@ -138,7 +140,7 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
       <section className="qa-conversation-panel" aria-label="Hỏi đáp tài liệu">
         <header className="qa-conversation-heading"><div><h3>Hỏi đáp tài liệu</h3><p>Câu trả lời chỉ sử dụng tài liệu bạn được phép đọc.</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking}>Cuộc trò chuyện mới</button>}</header>
         <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
-          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true">✦</span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>Đặt câu hỏi về nội dung trong kho tài liệu của bạn.</p><div className="rag-suggestions">{sampleQuestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking}>{sample}</button>)}</div></div>}
+          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>Đặt câu hỏi về nội dung trong kho tài liệu của bạn.</p><div className="rag-suggestions">{sampleQuestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking}>{sample}</button>)}</div></div>}
           {selected && <HistoricalAnswer chat={selected} documentBasePath={documentBasePath} />}
           {selected && !admin && <div className="history-feedback"><h4>Câu trả lời này có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
             {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
@@ -147,7 +149,7 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
           {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} />)}
           <div ref={conversationEndRef} />
         </div>
-        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor="qa-question">Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id="qa-question" value={question} maxLength={3000} rows={2} placeholder="Nhập câu hỏi về tài liệu…" onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking} /><button type="submit" className="rag-send-button" disabled={asking || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
+        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor="qa-question">Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id="qa-question" value={question} maxLength={3000} rows={2} placeholder="Nhập câu hỏi về tài liệu…" onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking} /><button type="submit" className="rag-send-button" disabled={asking || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><AnimatedIcon name="arrow" size={20} direction="up" /></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
       </section>
     </div>
   </Layout>;

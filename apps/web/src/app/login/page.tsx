@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "../../components/AnimatedIcon";
+
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { LoginResponse } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY } from "../../components/AccountIdentity";
@@ -143,9 +145,9 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
       @media (max-width: 760px) { .login-wrapper { padding: 20px 14px; }.login-card { padding: 28px 22px; }.login-card-header { align-items: center; }.login-home-link { display: inline-flex; } }
     ` }} />
     <main className="login-wrapper"><div className="login-layout">
-      <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><div><h2 id="login-title">Đăng nhập hệ thống</h2><p>Sử dụng tài khoản của bạn để tiếp tục</p></div><a className="login-home-link" href="/">← Trang chủ</a></div>
+      <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><div><h2 id="login-title">Đăng nhập hệ thống</h2><p>Sử dụng tài khoản của bạn để tiếp tục</p></div><a className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</a></div>
         <form onSubmit={login}>
-          {error && <div className="error-message" role="alert"><span aria-hidden="true">!</span><span>{error}</span></div>}
+          {error && <div className="error-message" role="alert"><AnimatedIcon name="warning" size={20} /><span>{error}</span></div>}
           <div className="input-group">
             <label htmlFor="login-username">Tên đăng nhập hoặc email</label>
             <div className="username-input-wrap">
@@ -153,7 +155,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
               <input id="login-username" name="username" value={username} onChange={(event) => { setUsername(event.target.value); setError(""); }} minLength={3} maxLength={254} required autoComplete="username" placeholder="Nhập tên đăng nhập hoặc email" />
             </div>
             {rememberedAccounts.length > 0 && <details className="remembered-accounts" ref={accountsDropdown} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
-              <summary><span className="saved-account-copy"><strong>Tài khoản đã lưu</strong><small>{rememberedAccounts.length} tài khoản · Chọn để đăng nhập</small></span><svg className="saved-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
+              <summary><span className="saved-account-copy"><strong>Tài khoản đã lưu</strong><small>{rememberedAccounts.length} tài khoản · Chọn để đăng nhập</small></span><AnimatedIcon name="arrow" size={24} direction="down" className="saved-account-chevron" /></summary>
               <div className="remembered-account-list" aria-label="Tài khoản đã ghi nhớ">
                 {rememberedAccounts.map((account) => <div className="remembered-account" key={account}>
                   <button type="button" className="remembered-account-select" title={account} onClick={() => {
@@ -166,12 +168,12 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
                     setRememberedAccounts(nextAccounts);
                     const nextProfiles = { ...savedProfiles }; delete nextProfiles[account.toLowerCase()]; setSavedProfiles(nextProfiles);
                     try { localStorage.setItem(SAVED_USERNAME_KEY, JSON.stringify(nextAccounts)); localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(nextProfiles)); localStorage.removeItem(LEGACY_SAVED_USERNAME_KEY); } catch { /* best effort only */ }
-                  }}>×</button>
+                  }}><AnimatedIcon name="close" size={20} /></button>
                 </div>)}
               </div>
             </details>}
           </div>
-          <div className="input-group"><label htmlFor="login-password"><span>Mật khẩu</span><span>{password.length > 0 ? `${password.length}/128` : ""}</span></label><div className="password-input-wrap"><input id="login-password" name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} onKeyUp={(event) => setCapsLockOn(event.getModifierState("CapsLock"))} type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder="Nhập mật khẩu" /><button type="button" className="password-visibility-btn" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 4.2A10.7 10.7 0 0112 4c5 0 9 5 9 8a10.2 10.2 0 01-2 3.5"/><path d="M6.6 6.6C4.4 8 3 10.3 3 12c0 3 4 8 9 8a9.8 9.8 0 004.1-.9"/></svg> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>}</button></div>{capsLockOn && <small className="caps-lock-warning" role="status">Caps Lock đang bật</small>}</div>
+          <div className="input-group"><label htmlFor="login-password"><span>Mật khẩu</span><span>{password.length > 0 ? `${password.length}/128` : ""}</span></label><div className="password-input-wrap"><input id="login-password" name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} onKeyUp={(event) => setCapsLockOn(event.getModifierState("CapsLock"))} type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder="Nhập mật khẩu" /><button type="button" className="password-visibility-btn" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? <AnimatedIcon name="eye" size={24} crossed /> : <AnimatedIcon name="eye" size={24} />}</button></div>{capsLockOn && <small className="caps-lock-warning" role="status">Caps Lock đang bật</small>}</div>
           <div className="login-options"><label className="remember-label"><input type="checkbox" checked={rememberUsername} onChange={(event) => setRememberUsername(event.target.checked)} /> Ghi nhớ tài khoản</label><button type="button" className="help-button" onClick={() => setHelpOpen((open) => !open)}>{helpOpen ? "Đóng hỗ trợ" : "Quên mật khẩu?"}</button></div>
           {helpOpen && <div className="help-panel" role="note"><strong>Cần đặt lại mật khẩu?</strong>Vui lòng liên hệ quản trị viên hoặc bộ phận phụ trách tài khoản nội bộ. Vì lý do bảo mật, hệ thống không gửi mật khẩu qua email.</div>}
           <button className="login-btn" disabled={busy}>{busy && <span className="login-spinner" aria-hidden="true" />}{busy ? "Đang xác thực…" : "Đăng nhập hệ thống"}</button>

@@ -1,3 +1,5 @@
+import AnimatedIcon from "./AnimatedIcon";
+
 interface SummaryDocument {
   status?: string;
   ai_summary?: string | null;
@@ -8,7 +10,7 @@ export default function DocumentAiSummary({ document }: { document: SummaryDocum
   if (document.ai_summary_status === "DISABLED") return null;
   const summaryReady = document.status === "READY" && document.ai_summary_status === "READY" && document.ai_summary;
   return <section className="document-ai-summary" aria-labelledby="document-ai-summary-heading">
-    <div className="document-ai-summary-heading"><span aria-hidden="true">✦</span><h3 id="document-ai-summary-heading">Tóm tắt bởi AI</h3></div>
+    <div className="document-ai-summary-heading"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h3 id="document-ai-summary-heading">Tóm tắt bởi AI</h3></div>
     {summaryReady
       ? <div className="document-ai-summary-content" aria-label="Văn bản tóm tắt">
           <h4>Văn bản tóm tắt</h4>

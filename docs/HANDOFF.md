@@ -1,5 +1,10 @@
 # Handoff
 
+## Animated icons — 2026-10-06
+
+- Web dùng GIF/PNG Flaticon được đóng gói ở `apps/web/public/icons/flaticon/`; không cần thư viện hoặc dịch vụ ngoài. Giữ thư mục public khi build/deploy; GIF chỉ tải khi hover/focus, reduced motion dùng PNG.
+- Theo yêu cầu người dùng, đã bỏ dòng ghi nguồn khỏi root layout. `sources.json` và README trong thư mục asset vẫn ghi nguồn từng icon và giấy phép. Bản miễn phí yêu cầu attribution hiển thị; khi triển khai cần ghi nguồn ở vị trí phù hợp hoặc giấy phép cho phép không ghi nguồn. Chưa xác minh giấy phép Premium của người dùng.
+
 ## Triển khai hiện hành — chỉ ElevenLabs (ADR-031)
 
 Theo yêu cầu mới, local/deployment dùng ElevenLabs và tắt Piper/VAIS1000. Trên Render Environment đặt `TTS_ENABLED=false`, `ELEVENLABS_TTS_ENABLED=true`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` và `ELEVENLABS_MODEL` theo tài khoản; redeploy sau thay đổi. Không cần cài Piper binary hoặc tải VAIS1000. `.env` local đã đổi hai flag, giữ nguyên key/voice/model. `.env.example` bật ElevenLabs; cần điền key/voice trước startup. Vercel chạy giao diện; key nằm trên backend. File Audio giữ StorageService/Google Drive, metadata/lịch sử giữ MongoDB. Các bản cũ tiếp tục nghe sau ACL/grant. Environment Render chưa được thay từ workspace này. Key local hiện được API báo còn 8 credit, câu thử cần 9, nên generation thật vẫn cần hạn mức đủ.

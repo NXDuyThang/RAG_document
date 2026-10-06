@@ -1,5 +1,23 @@
 # Current State
 
+## Giao diện — Bỏ dòng ghi nguồn icon — 2026-10-06
+
+- Bỏ dòng Animated icons designed by Freepik / Magnific from Flaticon khỏi root layout và CSS liên quan theo yêu cầu người dùng; cập nhật CODEBASE_MAP/HANDOFF/README asset cho đúng trạng thái. Catalog nguồn và giấy phép vẫn lưu cùng asset.
+- Lint, typecheck, unit (405 tests/51 suites), integration (139 tests/13 suites), build và diff --check PASS. HTML production đã kiểm tra không còn dòng attribution; không thêm test cho thao tác xóa nội dung tĩnh. Đã thông báo yêu cầu ghi nguồn của giấy phép miễn phí; chưa xác minh giấy phép cho phép bỏ attribution khi triển khai. Chưa commit/push.
+
+## Giao diện — Animated icons Flaticon — 2026-10-06
+
+- Thay icon SVG/ký tự ở trang chủ, menu Admin/User, đăng nhập, tài liệu, chia sẻ, hỏi đáp, profile và Audio bằng component `AnimatedIcon` và asset Flaticon local. Giữ nhãn, quyền, trạng thái button và metadata loại tệp.
+- PNG khi nghỉ; GIF chỉ tải lúc hover/focus, tôn trọng reduced motion, fallback PNG khi GIF lỗi. Không thêm dependency, API hoặc schema. Ghi nguồn tác giả hiển thị trong root layout; cập nhật CODEBASE_MAP/HANDOFF và catalog nguồn/giấy phép trong public/icons/flaticon.
+- 30 bộ GIF/PNG được kiểm tra định dạng và nhiều frame, thu nhỏ 96×96 giữ timing; tổng GIF giảm từ 23,2 MB xuống 3,3 MB. Runtime chỉnh các page/layout/toolbar dùng icon, root layout và styles; không đổi backend. Không thêm test mới cho thay icon; chạy bộ kiểm thử hiện có.
+- Lint không warning, typecheck, unit (405 tests/51 suites), integration (139 tests/13 suites), build và diff --check PASS. Build chạy ngoài sandbox theo quyền đã cấp; cảnh báo Camelot/fallback đã có trong unit. Browser không có phiên khả dụng; đã xem contact sheet từng asset, chưa nghiệm thu toàn trang trực quan. Chưa commit/push.
+
+## F01 — Bỏ footer trang chủ — 2026-10-06
+
+- Xóa phần cuối trang `/` gồm tên Hệ thống Tài liệu, mô tả Kho tri thức nội bộ dành cho doanh nghiệp và liên kết Đăng nhập theo yêu cầu người dùng.
+- Chỉnh `apps/web/src/app/page.tsx`; không đổi API, mô hình dữ liệu hoặc dependency. Không thêm test cho thao tác xóa nội dung tĩnh; dùng bộ kiểm thử hiện có.
+- Lint, typecheck, unit (405 tests), integration (139 tests), build và diff --check đều PASS. Build chạy lại ngoài sandbox vì spawn EPERM; cảnh báo Camelot/fallback đã có trong unit. Chưa kiểm tra trực quan bằng trình duyệt; chưa commit/push.
+
 ## F03.3 — Catalogue nhiều giọng Piper — 2026-10-06
 
 - Thêm cấu hình PIPER_VOICES JSON cho các model/giọng bổ sung, hỗ trợ speakerId trong model nhiều người đọc. Validate id/name/path/JSON/duplicate/speaker và phạm vi num_speakers; provider chọn model/speaker theo voice_id đã allowlist. API chỉ trả id/name. Model identity hash catalogue để generation cache không dùng nhầm cấu hình.

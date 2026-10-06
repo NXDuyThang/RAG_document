@@ -1,4 +1,6 @@
 "use client";
+
+import AnimatedIcon from "../../../components/AnimatedIcon";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
 import DocumentViewToggle from "../../../components/DocumentViewToggle";
@@ -249,7 +251,7 @@ export default function AdminDocumentsPage() {
       activePath="/admin/documents"
       sidebarAction={
         <button className="primary-btn" onClick={() => setIsUploadOpen(true)}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <AnimatedIcon name="upload" size={20} />
           Upload File
         </button>
       }
@@ -271,11 +273,11 @@ export default function AdminDocumentsPage() {
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 {item.status === "FAILED" && (
                   <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                    <AnimatedIcon name="reload" size={20} />
                   </button>
                 )}
                 <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                  <AnimatedIcon name="trash" size={20} />
                 </button>
               </div>
               <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
@@ -301,8 +303,8 @@ export default function AdminDocumentsPage() {
               <td><span className={`badge ${item.status === "READY" ? "active" : item.status === "FAILED" ? "locked" : "inactive"}`}>{item.status}</span></td>
               <td><div className="document-list-actions">
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
-                {item.status === "FAILED" && <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại" aria-label={`Xử lý lại ${item.title}`}>↻</button>}
-                <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa" aria-label={`Xóa ${item.title}`}>×</button>
+                {item.status === "FAILED" && <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại" aria-label={`Xử lý lại ${item.title}`}><AnimatedIcon name="reload" size={20} /></button>}
+                <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa" aria-label={`Xóa ${item.title}`}><AnimatedIcon name="trash" size={20} /></button>
               </div></td>
             </tr>)}</tbody>
           </table>

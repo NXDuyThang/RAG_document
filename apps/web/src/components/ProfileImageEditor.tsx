@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import { ChangeEvent, PointerEvent, useEffect, useRef, useState } from "react";
 import { clampImageOffset, coverScale, imageOutputSize, normalizeQuarterTurn, type ImageOffset } from "./profileImageGeometry";
 
@@ -134,7 +136,7 @@ export default function ProfileImageEditor({ label, hideLabel = false, aspectRat
 
     {open && <div className="profile-image-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
       <section className="profile-image-editor-dialog" role="dialog" aria-modal="true" aria-label={`Chỉnh ${label}`}>
-        <div className="profile-image-editor-heading"><button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Đóng trình chỉnh ảnh">×</button></div>
+        <div className="profile-image-editor-heading"><button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Đóng trình chỉnh ảnh"><AnimatedIcon name="close" size={20} /></button></div>
         <div className={`profile-image-crop ${shape}`} style={{ aspectRatio: String(aspectRatio) }}>
           <canvas ref={canvasRef} width={viewport.width} height={viewport.height} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} aria-label="Kéo để căn ảnh" />
           {shape === "circle" && <div className="profile-image-circle-mask" aria-hidden="true" />}
@@ -142,9 +144,9 @@ export default function ProfileImageEditor({ label, hideLabel = false, aspectRat
         </div>
         <label className="profile-image-zoom"><span>Thu nhỏ</span><input type="range" min="1" max="3" step="0.01" value={zoom} onChange={(event) => { setZoom(Number(event.target.value)); setOffset((current) => imageRef.current ? clampImageOffset(current, imageRef.current.naturalWidth, imageRef.current.naturalHeight, viewport.width, viewport.height, rotation, Number(event.target.value)) : current); }} aria-label="Mức thu phóng" /><span>Phóng to</span></label>
         <div className="profile-image-tools" aria-label="Công cụ chỉnh ảnh">
-          <button type="button" onClick={() => rotate(-90)}>↶ Xoay trái</button>
-          <button type="button" onClick={() => rotate(90)}>↷ Xoay phải</button>
-          <button type="button" onClick={() => setFlipped((current) => !current)}>⇋ Lật ngang</button>
+          <button type="button" onClick={() => rotate(-90)}><AnimatedIcon name="reload" direction="left" size={20} /> Xoay trái</button>
+          <button type="button" onClick={() => rotate(90)}><AnimatedIcon name="reload" size={20} /> Xoay phải</button>
+          <button type="button" onClick={() => setFlipped((current) => !current)}><AnimatedIcon name="arrow" direction="left" size={20} /> Lật ngang</button>
           <button type="button" onClick={reset}>Đặt lại</button>
         </div>
         <div className="profile-image-editor-actions"><button type="button" className="secondary-button" onClick={() => setOpen(false)}>Hủy</button><button type="button" onClick={save}>Dùng ảnh này</button></div>

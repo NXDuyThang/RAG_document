@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
+
 import React from "react";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 import { buildLoginUrl } from "./authNavigation";
@@ -16,13 +18,13 @@ interface AdminLayoutProps {
 
 export default function AdminLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent }: AdminLayoutProps) {
   const navItems = [
-    { href: "/admin/users", label: "Tài khoản", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg> },
-    { href: "/admin/departments", label: "Phòng ban", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg> },
-    { href: "/admin/categories", label: "Danh mục", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg> },
-    { href: "/admin/documents", label: "Tài liệu (Files)", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg> },
-    { href: "/admin/shares", label: "Quản lý chia sẻ", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.6" y1="10.5" x2="15.4" y2="6.5"></line><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line></svg> },
-    { href: "/admin/ask", label: "Hỏi đáp", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"></path><path d="M8 9h8M8 13h5"></path></svg> },
-    { href: "/admin/metrics", label: "Số liệu", icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="4" y1="20" x2="4" y2="10"></line><line x1="10" y1="20" x2="10" y2="4"></line><line x1="16" y1="20" x2="16" y2="13"></line><line x1="22" y1="20" x2="2" y2="20"></line></svg> },
+    { href: "/admin/users", label: "Tài khoản", icon: <AnimatedIcon name="user" size={20} /> },
+    { href: "/admin/departments", label: "Phòng ban", icon: <AnimatedIcon name="building" size={20} /> },
+    { href: "/admin/categories", label: "Danh mục", icon: <AnimatedIcon name="folder" size={20} /> },
+    { href: "/admin/documents", label: "Tài liệu (Files)", icon: <AnimatedIcon name="document" size={20} /> },
+    { href: "/admin/shares", label: "Quản lý chia sẻ", icon: <AnimatedIcon name="share" size={20} /> },
+    { href: "/admin/ask", label: "Hỏi đáp", icon: <AnimatedIcon name="chat" size={20} /> },
+    { href: "/admin/metrics", label: "Số liệu", icon: <AnimatedIcon name="chart" size={20} /> },
   ];
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -272,7 +274,7 @@ export default function AdminLayout({ title, count, sidebarAction, children, act
       <div className="dark-theme">
         <aside>
           <div className="brand">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+            <AnimatedIcon name="document" size={24} />
             Quản trị Hệ thống
           </div>
           
@@ -286,7 +288,7 @@ export default function AdminLayout({ title, count, sidebarAction, children, act
               </a>
             ))}
             <a style={{ marginTop: "auto" }} href="#" onClick={(e) => { e.preventDefault(); sessionStorage.removeItem("access_token"); clearAccountProfile(); window.location.href = "/"; }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+              <AnimatedIcon name="logout" size={20} />
               Đăng xuất
             </a>
           </nav>

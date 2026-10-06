@@ -1,4 +1,6 @@
 "use client";
+
+import AnimatedIcon from "./AnimatedIcon";
 import { useEffect, useRef, useState } from "react";
 import { pickVietnameseVoice } from "./speechVoice";
 
@@ -25,5 +27,5 @@ export default function SpeechControls({ text }: { text: string }) {
   function toggle() { if (state === "SPEAKING") { window.speechSynthesis.pause(); setState("PAUSED"); } else { window.speechSynthesis.resume(); setState("SPEAKING"); } }
   function stop() { window.speechSynthesis.cancel(); utteranceRef.current = undefined; setState("IDLE"); }
   if (!supported || !text.trim()) return null;
-  return <div className="speech-controls" aria-label="Điều khiển đọc câu trả lời">{state === "IDLE" ? <button type="button" onClick={read}>▶ Đọc</button> : <><button type="button" onClick={toggle}>{state === "PAUSED" ? "▶ Tiếp tục" : "Ⅱ Tạm dừng"}</button><button type="button" onClick={stop}>■ Dừng</button></>}</div>;
+  return <div className="speech-controls" aria-label="Điều khiển đọc câu trả lời">{state === "IDLE" ? <button type="button" onClick={read}><AnimatedIcon name="play" size={20} /> Đọc</button> : <><button type="button" onClick={toggle}><AnimatedIcon name={state === "PAUSED" ? "play" : "pause"} size={20} />{state === "PAUSED" ? " Tiếp tục" : " Tạm dừng"}</button><button type="button" onClick={stop}><AnimatedIcon name="stop" size={20} /> Dừng</button></>}</div>;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import AnimatedIcon from "../../components/AnimatedIcon";
+
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY, type AccountProfile } from "../../components/AccountIdentity";
@@ -159,7 +161,7 @@ export default function ProfilePage() {
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src={profile.avatar_url} alt={`Ảnh đại diện của ${profile.display_name}`} referrerPolicy="no-referrer" />
             : <span aria-hidden="true">{profile.display_name.charAt(0).toLocaleUpperCase("vi") || "U"}</span>}
-          {authSource === "NKS" && <button type="button" className="account-profile-avatar-action" aria-label="Đổi ảnh đại diện" onClick={() => { clearFeedback(); setAvatarPanelOpen(true); }}>✎</button>}
+          {authSource === "NKS" && <button type="button" className="account-profile-avatar-action" aria-label="Đổi ảnh đại diện" onClick={() => { clearFeedback(); setAvatarPanelOpen(true); }}><AnimatedIcon name="user" size={20} /></button>}
         </div>
         <div className="account-profile-summary"><h3>{profile.display_name}</h3>{authSource === "NKS" && <button type="button" className="account-profile-password-action" onClick={showPasswordForm}>Đổi mật khẩu</button>}</div>
       </div>
@@ -199,7 +201,7 @@ export default function ProfilePage() {
 
       {avatarPanelOpen && <div className="account-profile-action-backdrop">
         <form className="account-profile-action-dialog account-profile-avatar-dialog" onSubmit={submitAvatar} role="dialog" aria-modal="true" aria-label="Cập nhật ảnh đại diện">
-          <div className="account-profile-action-heading"><button type="button" className="account-profile-action-close" onClick={closeAvatarPanel} aria-label="Đóng cửa sổ đổi ảnh đại diện">×</button></div>
+          <div className="account-profile-action-heading"><button type="button" className="account-profile-action-close" onClick={closeAvatarPanel} aria-label="Đóng cửa sổ đổi ảnh đại diện"><AnimatedIcon name="close" size={20} /></button></div>
           <ProfileImageEditor label="ảnh đại diện" hideLabel aspectRatio={1} outputWidth={512} shape="circle" currentUrl={profile.avatar_url} value={avatarData} onChange={setAvatarData} />
           {error && <p className="error" role="alert">{error}</p>}
           <button type="submit" disabled={busy || !avatarData}>Cập nhật avatar</button>
@@ -208,7 +210,7 @@ export default function ProfilePage() {
 
       {passwordPanelOpen && <div className="account-profile-action-backdrop">
         <form className="account-profile-action-dialog password-change-form" onSubmit={submitPassword} role="dialog" aria-modal="true" aria-labelledby="password-dialog-title">
-          <div className="account-profile-action-heading"><h3 id="password-dialog-title">Đổi mật khẩu</h3><button type="button" className="account-profile-action-close" onClick={closePasswordPanel} aria-label="Đóng cửa sổ đổi mật khẩu">×</button></div>
+          <div className="account-profile-action-heading"><h3 id="password-dialog-title">Đổi mật khẩu</h3><button type="button" className="account-profile-action-close" onClick={closePasswordPanel} aria-label="Đóng cửa sổ đổi mật khẩu"><AnimatedIcon name="close" size={20} /></button></div>
           <p className="form-help">Khoảng trắng trong mật khẩu mới được tự động loại bỏ.</p>
           <label>Mật khẩu hiện tại<input ref={currentPasswordRef} name="old_password" type="password" autoComplete="current-password" required maxLength={128} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} onBlur={() => setCurrentPassword((value) => value.trim())} /></label>
           <label className="password-length-control"><span>Độ dài mật khẩu tự tạo: <strong>{passwordLength} ký tự</strong></span><input type="range" min="8" max="32" step="1" value={passwordLength} onChange={(event) => setPasswordLength(Number(event.target.value))} /></label>
@@ -221,7 +223,7 @@ export default function ProfilePage() {
 
       {cccdPanelOpen && <div className="account-profile-action-backdrop">
         <form className="account-profile-action-dialog account-profile-cccd-dialog" onSubmit={submitCccd} role="dialog" aria-modal="true" aria-labelledby="cccd-dialog-title">
-          <div className="account-profile-action-heading"><h3 id="cccd-dialog-title">Thay đổi thông tin căn cước công dân</h3><button type="button" className="account-profile-action-close" onClick={closeCccdPanel} aria-label="Đóng cửa sổ cập nhật căn cước công dân">×</button></div>
+          <div className="account-profile-action-heading"><h3 id="cccd-dialog-title">Thay đổi thông tin căn cước công dân</h3><button type="button" className="account-profile-action-close" onClick={closeCccdPanel} aria-label="Đóng cửa sổ cập nhật căn cước công dân"><AnimatedIcon name="close" size={20} /></button></div>
           <p className="form-help">Chọn ảnh gốc mặt trước và mặt sau. Ảnh chỉ được chuyển đổi để gửi sau khi bạn bấm cập nhật.</p>
           <div className="identity-document-editors">
             <ProfileImageUpload label="CCCD mặt trước" currentUrl={profile.cccd_front_url} value={cccdFrontFile} maxBytes={profileImageMaxBytes} onChange={(value) => { setCccdFrontFile(value); clearFeedback(); }} />

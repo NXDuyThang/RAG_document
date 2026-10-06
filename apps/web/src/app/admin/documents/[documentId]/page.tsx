@@ -1,4 +1,6 @@
 "use client";
+
+import AnimatedIcon from "../../../../components/AnimatedIcon";
 import { useEffect, useState, FormEvent, useMemo } from "react";
 import AdminLayout from "../../../../components/AdminLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../../components/SearchDocumentNavigation";
@@ -452,7 +454,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   return (
     <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
-      <div className="document-detail-toolbar"><a href="/admin/documents">← Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} /><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
+      <div className="document-detail-toolbar"><a href="/admin/documents"><AnimatedIcon name="arrow" direction="left" size={20} /> Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} /><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
       {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
