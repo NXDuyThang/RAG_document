@@ -6,7 +6,7 @@ describe("authenticated return navigation", () => {
   it("preserves the exact protected document destination through login", () => {
     const destination = currentProtectedDestination(location);
     expect(destination).toBe("/documents/64d000000000000000000001?view=text#details");
-    expect(buildLoginUrl(location)).toBe(`/?returnTo=${encodeURIComponent(destination!)}`);
+    expect(buildLoginUrl(location)).toBe(`/login?returnTo=${encodeURIComponent(destination!)}`);
     expect(postLoginDestination(destination, "USER")).toBe(destination);
   });
 
@@ -17,10 +17,17 @@ describe("authenticated return navigation", () => {
     expect(postLoginDestination(destination, "USER")).toBe(destination);
   });
 
+  it("uses the dedicated login route when there is no protected destination", () => {
+    const publicLocation = { pathname: "/", search: "", hash: "" } as Location;
+    expect(currentProtectedDestination(publicLocation)).toBeNull();
+    expect(buildLoginUrl(publicLocation)).toBe("/login");
+  });
+
   it("rejects external, protocol-relative, login-loop and unknown destinations", () => {
     expect(safeReturnTo("https://attacker.example/documents/1", "USER")).toBeNull();
     expect(safeReturnTo("//attacker.example/documents/1", "USER")).toBeNull();
     expect(safeReturnTo("/", "USER")).toBeNull();
+    expect(safeReturnTo("/login", "USER")).toBeNull();
     expect(safeReturnTo("/untrusted", "USER")).toBeNull();
   });
 

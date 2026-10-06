@@ -1,5 +1,96 @@
 # Current State
 
+## F03.3 — Catalogue nhiều giọng Piper — 2026-10-06
+
+- Thêm cấu hình PIPER_VOICES JSON cho các model/giọng bổ sung, hỗ trợ speakerId trong model nhiều người đọc. Validate id/name/path/JSON/duplicate/speaker và phạm vi num_speakers; provider chọn model/speaker theo voice_id đã allowlist. API chỉ trả id/name. Model identity hash catalogue để generation cache không dùng nhầm cấu hình.
+- Giữ Audio Version lưu file, quản lý/chia sẻ ADMIN và player hiện tại. Dropdown có sẵn nhận catalogue backend; không đổi API/schema/database/dependency. Thay `PiperSpeechProvider.ts`, `config/env.ts`, `app.ts`, `.env.example`, hai file test provider/env và docs feature/HANDOFF/CURRENT_STATE.
+- Đang chờ người dùng xác nhận demo hay thương mại trước khi tải/bật giọng khác: VIVOS model card ghi phi thương mại, 25hours_single ghi Unknown. VAIS1000 hiện tại vẫn hoạt động; chưa có giọng mới được kích hoạt trong local .env. Catalogue Piper đã kiểm tra cùng bộ kiểm thử provider đa engine hiện hành.
+
+## F03.3 — Audio Version bằng engine nội bộ — 2026-10-06
+
+- Người dùng làm rõ Audio Version là phiên bản đi kèm tài liệu do người quản lý tạo/quản lý/quyết định chia sẻ; thay thế luồng browser-only vừa triển khai. Khôi phục nút Tạo phiên bản/Tạo lại/Retry/Xóa, status poll và player file đã lưu. ADMIN là role quản lý hiện tại, USER chỉ nghe ACL.
+- Production dùng Piper native/model trên host API thay ElevenLabs, không thêm npm dependency hoặc API/database khác. Nguồn canonical, private playlist, Mongo metadata, lease/CAS/revision/hash giữ nguyên. WAV duration đo thật; provider không bịa alignment từng từ. Direct speech route không được đăng ký với Piper production.
+- Chỉ ADMIN thay đổi grant Audio, kể cả link do USER tạo; USER giữ nguyên grant khi sửa cài đặt khác. Share nghe/tải riêng chỉ được bật khi Audio hiện tại READY; public chỉ phát/download file và không gọi TTS engine. Giữ bố cục navy, footer Lưu cài đặt/Ngừng chia sẻ/Đóng và khung Liên kết đã chỉnh.
+- Runtime chỉnh: API `app.ts`, `config/env.ts`, `SpeechProvider.ts`, `DocumentAudioService.ts`, `PublicDocumentShareService.ts`, thêm `infrastructure/piper/PiperSpeechProvider.ts`; Web `DocumentAudioPlayer.tsx`, `DocumentShareDialog.tsx`, `PublicDocumentAudioPlayer.tsx`, `PublicDocumentView.tsx`. Xóa controller/test browser-only không còn dùng; chat SpeechControls độc lập giữ nguyên. Cập nhật `.env.example`, scope/features/ADR-028/contracts/data/architecture/security/map/handoff/kế hoạch.
+- Cài local Piper 2023.11.14-2 và model vi_VN-vais1000-medium trong `var/tts` (gitignored); cập nhật riêng nhóm TTS/Piper của `.env`, giữ biến khác. Host production cần cài binary/model riêng và restart API theo HANDOFF. Model có nguồn/license/attribution kèm MODEL_CARD.
+- Test thêm: 6 provider tests (WAV duration/cleanup, stdin injection, model/voice missing, malformed/oversize, timeout, spawn error), 1 service test duration không alignment, 1 integration case chỉ Admin thay đổi grant Audio trên link USER; cập nhật env và integration audio share. Piper thật đã xuất WAV câu thử 4.660861678 giây/205588 bytes tại `var/tts/audio-version-smoke.wav`; sandbox chặn native spawn nên smoke chạy bằng command được duyệt.
+- Kết quả cuối: lint PASS, typecheck PASS, unit 363 tests/50 suites PASS, integration 136 tests/13 suites PASS, build PASS; OpenAPI YAML/378 refs và diff --check PASS. Chưa nghiệm thu UI/nghe trong Browser (không có phiên runtime), chưa chạy pipeline Atlas/private storage thật. Camelot EPERM/fallback trong unit là cảnh báo đã có. Chưa commit/push hoặc deploy host ngoài local.
+
+## F03.3 — Trở lại giọng đọc trình duyệt — 2026-10-06
+
+Mục này là lịch sử, đã được thay thế bởi Audio Version/ADR-028 ở trên sau khi người dùng xác nhận lại yêu cầu.
+
+- Theo yêu cầu mới, DocumentAudioPlayer dùng Web Speech API, không fetch ElevenLabs/speech/audio generation. Public dùng cùng player theo allow_audio, không cần file READY. Giữ giao diện navy, chọn giọng, pause/resume/stop, loop, speed/volume, transcript/click-to-read; duration/±5s là ước tính theo nội dung.
+- BrowserSpeechController chia utterance ngắn và fencing callback để stop/seek/unmount không tiếp tục phiên cũ. Backend default không khởi tạo provider, TTS_ENABLED cũ không bật lại ElevenLabs. Không tạo/lưu/xuất file Audio mới hoặc thêm dependency; dữ liệu/API Audio legacy giữ tương thích.
+- Popup cấp nghe browser mà không kiểm tra stored Audio, bỏ tải Audio mới. Grant tải file legacy vẫn cần allow_audio và Audio hiện tại READY. JWT/ACL, quản lý share, READY/expiry/revoke giữ nguyên.
+- File runtime chỉnh: `DocumentAudioPlayer.tsx`, `PublicDocumentAudioPlayer.tsx`, `browserSpeech.ts` (mới), `PublicDocumentView.tsx`, `DocumentShareDialog.tsx`, API `app.ts`, `config/env.ts`, `PublicDocumentShareService.ts`, `.env.example`. Cập nhật scope, feature Audio/share, ADR-027, OpenAPI, data model, kiến trúc, bảo mật, CODEBASE_MAP, HANDOFF và kế hoạch ban đầu để ghi nhận yêu cầu thay thế.
+- Test thêm: `browserSpeech.test.ts` (5 lifecycle cases); integration public share (1 case nghe không có file/provider, auth, validation, ACL/owner, idempotency, tắt grant/revoke); điều chỉnh test env và grant legacy. Browser không có phiên khả dụng nên chưa nghe thật trên thiết bị. Giọng local/online phụ thuộc browser/OS; không cam kết offline.
+- Kiểm tra cuối: lint PASS, typecheck PASS, unit 360 tests/50 suites PASS, integration 135 tests/13 suites PASS, build PASS, OpenAPI parse/378 local refs PASS và git diff --check PASS. Browser runtime vẫn trả danh sách rỗng nên chưa nghiệm thu nghe thật. Cảnh báo Camelot EPERM/fallback trong unit là cảnh báo đã có. Chưa commit/push.
+
+## F03.3 — Footer popup và khung tài liệu liên kết — 2026-10-06
+
+- Đưa nút Lưu cài đặt/Tạo liên kết xuống footer cùng Ngừng chia sẻ và Đóng, giữ kiểm tra quyền quản lý hiện tại.
+- Tab Liên kết trên trang public có khoảng cách nội dung, tiêu đề và danh sách thẻ đồng bộ. Trạng thái chưa có liên kết nằm trong khung riêng; thẻ yêu cầu đăng nhập dùng nút phù hợp nền sáng và không hiển thị metadata ngoài quyền.
+- Chỉnh `DocumentShareDialog.tsx`, `PublicDocumentView.tsx`, `styles.css` và tài liệu này; không đổi API, thêm dependency hoặc test mới cho thay đổi bố cục. Lint, typecheck, unit (355 tests), integration (134 tests), build và diff --check đều PASS. Chưa kiểm tra trực quan trên browser; cảnh báo Camelot EPERM/fallback đã có vẫn xuất hiện trong unit test.
+
+## F03.3 — Chỉnh giao diện Audio và chia sẻ — 2026-10-06
+
+- Khôi phục player navy và toolbar như giao diện cũ; thêm âm lượng/tắt tiếng, giữ phát file Audio đã lưu. Bản ghi mở bằng nút trên toolbar; phần quản lý Audio nằm dưới player và thu gọn khi đã sẵn sàng.
+- Popup chia sẻ có thẻ chọn đối tượng, nhóm quyền, hàng liên kết/sao chép riêng và khung xem trước mở trang công khai. Nút tải bản gốc trên trang public và tải từng phần Audio có biểu tượng, màu và trạng thái focus đồng bộ; vẫn hiển thị theo grant hiện tại.
+- File chỉnh: `DocumentAudioPlayer.tsx`, `StoredDocumentAudioPlayer.tsx`, `DocumentShareDialog.tsx`, `PublicDocumentView.tsx`, `styles.css` và tài liệu này. Không đổi API/data model hoặc thêm dependency; dùng bộ test hiện có cho thay đổi giao diện.
+- Kiểm tra: lint PASS, typecheck PASS, unit 355 tests/49 suites PASS, integration 134 tests/13 suites PASS, build PASS; git diff --check PASS. Browser runtime vẫn trả danh sách rỗng, chưa xác nhận bằng ảnh chụp giao diện thực tế. Cảnh báo Camelot EPERM/fallback trong unit test là cảnh báo đã có.
+
+## F03.3 — Phiên bản Audio được lưu và Public Share — 2026-10-06
+
+- Đã triển khai DocumentAudio/Mongo repository/private storage playlist, revision/source hash, PENDING/PROCESSING/READY/FAILED, generation lease/CAS, retry/regenerate/delete. Public không phát Web Speech; Play chỉ đọc file đã lưu, không gọi provider.
+- Admin quản lý Audio ở tab tài liệu. USER chỉ nghe theo ACL. Player có play/pause/stop, seek xuyên playlist, ±5s, replay/loop, speed, transcript click-to-seek và highlight theo section. Admin chọn voice trước generation; người đọc không cấu hình lại source voice.
+- Modal share có grant nghe/tải Audio, xem/tải bản gốc riêng; Admin list hiển thị Audio allowed. Public có tab Liên kết và metadata danh mục; PDF/Office original view dùng grant xem riêng. USER mất ACL không còn thấy metadata share mình từng tạo trong list.
+- Đã thêm tests service/repository/seek helper, mở rộng integration public share/audio và test lifecycle xóa document; cập nhật API/Data Model/feature/ADR/HANDOFF/CODEBASE_MAP/SECURITY.
+- Không thêm dependency, không đổi RAG hay user roles. Chưa commit/push. Working tree đã có nhiều thay đổi public/share trước lượt này, được giữ lại.
+- Nghiệm thu browser chưa xác nhận: Browser runtime trả danh sách rỗng. Chưa gọi ElevenLabs/Atlas/private storage thật; test dùng provider/storage fixture và Mongo adapter assertions. Audio tóm tắt, generate chọn một số phần, timing từng từ/xuyên tab không được triển khai ở vòng này. Không bổ sung target_element_id vì quy tắc chỉ liên kết toàn tài liệu.
+- Kết quả cuối: `npm run lint` PASS (không warning mới); `npm run typecheck` PASS; `npm run test` PASS (355 tests/49 suites); `npm run test:integration` PASS (134 tests/13 suites); `npm run build` PASS. OpenAPI YAML parse và mọi local $ref resolve PASS; git diff --check PASS. Unit extractor có cảnh báo Camelot spawn EPERM và dùng fallback đã có, không liên quan Audio.
+- Test mới: `documentAudioService.test.ts` (9 trường hợp generation/playback/cache/revision/failure/retry/lease/cleanup/parent-delete lock), `documentAudioRepository.test.ts` (2 trường hợp BSON/unique index và generation fencing), `audioPlayback.test.ts` (seek boundaries). Mở rộng `documentService.test.ts` (1 trường hợp cleanup trước xóa) và `publicDocumentShare.test.ts` (5 trường hợp audio API/grants/ACL và bản gốc/Office conversion).
+
+## F01 — Làm mới trang vào hệ thống — 2026-10-05
+
+- Trang giới thiệu `/` dùng tên trung tính `Hệ thống Tài liệu` và biểu tượng tài liệu, bỏ thương hiệu NKS khỏi header, nội dung, minh họa và footer.
+- Điều chỉnh tiêu đề, khoảng cách, khung xem trước, thẻ tính năng và lời gọi đăng nhập theo tông navy/xanh dương. Khung xem trước ghi rõ dữ liệu minh họa; nội dung bảo mật dùng ngôn ngữ dành cho người dùng.
+
+## F01 — Avatar tài khoản đã lưu — 2026-10-05
+
+- Avatar tài khoản được chọn nằm trong ô tên đăng nhập. Nút mở dropdown chỉ hiển thị nhãn, số lượng tài khoản và biểu tượng mũi tên. Từng dòng trong dropdown hiển thị avatar, tên hiển thị và tên đăng nhập; ảnh lỗi hoặc chưa có ảnh dùng chữ cái đầu.
+- Sau đăng nhập thành công với tùy chọn ghi nhớ, lưu tên đăng nhập, tên hiển thị và URL avatar trong trình duyệt. Tài khoản lưu từ trước vẫn dùng được và cập nhật avatar ở lần đăng nhập tiếp theo; thao tác xóa loại bỏ cả tên và thông tin avatar đã lưu.
+
+## F01 — Dropdown tài khoản đã lưu — 2026-10-05
+
+- Form đăng nhập gom tên tài khoản đã lưu vào dropdown có giới hạn chiều cao và cuộn. Chọn tài khoản điền tên, xóa mật khẩu đang nhập và đóng dropdown; mỗi dòng có nút xóa riêng. Dropdown đóng khi mất focus hoặc nhấn Escape.
+- Xóa tài khoản cuối cùng lưu danh sách rỗng và loại bỏ khóa lưu cũ, tránh tài khoản đã xóa xuất hiện lại khi tải trang.
+
+## F01 — Căn nút hỗ trợ đăng nhập — 2026-10-05
+
+- Nút `Quên mật khẩu?` dùng chiều rộng theo nội dung, khắc phục CSS toàn cục `form button { width: 100% }` làm tràn hàng tùy chọn. Hàng tùy chọn có thể xuống hàng trên màn hình hẹp để giữ nút trong form.
+
+## Giao diện âm thanh — 2026-10-05
+
+- Trình phát âm thanh trong trang tài liệu dùng nền navy/slate, nút và thanh tiến độ xanh dương đồng bộ với website. Bản ghi nội dung dùng nền tối, chữ sáng và đánh dấu đoạn đang đọc màu xanh dương.
+- Thay đổi chỉ ở CSS trong `apps/web/src/app/styles.css`.
+- Kiểm tra: lint, typecheck, 340 unit tests, 129 integration tests và production build đều PASS.
+
+## F01 — Landing page trước đăng nhập — 2026-10-05
+
+- `/` là trang giới thiệu public responsive với tổng quan tính năng, bảo mật và lời gọi đăng nhập; khách truy cập không còn bị đưa thẳng vào form xác thực.
+- Form đăng nhập hiện ở `/login`. Mọi route nội bộ chưa xác thực chuyển tới `/login?returnTo=...`, giữ đúng path/query/hash sau khi đăng nhập và tiếp tục chặn open redirect, route lạ cùng route Admin đối với User thường.
+- Không thêm API, dependency hoặc cơ chế đăng ký công khai; xác thực và phân quyền backend giữ nguyên.
+- Validation toàn repository: lint, typecheck, 340 unit tests, 129 integration tests và production build PASS. Build sinh riêng landing page static `/` và form đăng nhập static `/login`.
+
+## F03.2 — Đồng bộ tab của public viewer — 2026-10-05
+
+- Link chia sẻ public hiển thị các tab `Thông tin`, `Nội dung`, `Âm thanh`, `Bản gốc`, `Tóm tắt` theo trải nghiệm trang xem của User. Thông tin public bổ sung kích thước tệp và tóm tắt AI nhưng không trả ACL, storage key, checksum hoặc danh sách relation.
+- Âm thanh public dùng Web Speech API tại trình duyệt, không mở ElevenLabs/TTS backend cho anonymous. Bản gốc chỉ xem trực tiếp với PDF khi share bật `allow_download`; kiểm tra quyền download tại backend giữ nguyên.
+- Hover hoặc focus vào liên kết inline trong nội dung public hiển thị thẻ thông tin gồm loại quan hệ, tên, mô tả/tóm tắt, định dạng, phiên bản và ngày cập nhật của tài liệu đích đã được chia sẻ public. Hover card không hiện mã tài liệu hoặc dòng “Mở tài liệu liên kết”; target yêu cầu đăng nhập vẫn không được dựng link và không lộ metadata.
+- Trang quản lý chia sẻ chỉ hiện `Ngừng chia sẻ` khi share còn `ACTIVE`; liên kết đã hết hạn, đã thu hồi hoặc có tài liệu không khả dụng không còn thao tác.
+- Validation toàn repository: lint, typecheck, 339 unit tests, 129 integration tests và production build PASS.
+
 - Cập nhật: 2026-10-02.
 - Giai đoạn: Implementation.
 - Branch: `main`.
@@ -603,3 +694,45 @@ Atlas semantic acceptance BLOCKED (phụ thuộc document READY/index vận hàn
 - Parser version 2 phân đoạn PDF theo dòng/layout/font trước khi ghép paragraph; DOCX/DOC giữ heading/list/table; XLS/XLSX giữ sheet/range/row/cell/formula/merge mà không flatten qua CSV.
 - Chunk giữ `element_ids`, loại nội dung, hierarchy, provenance spreadsheet, `word_count`, version/revision; `document_contents` tiếp tục là source of truth và chunk là dữ liệu dẫn xuất.
 - Admin có endpoint re-extract từ tệp gốc cho dữ liệu cũ đã flatten: `POST /documents/{documentId}/process/reextract`.
+# Public Share / Audio — đối chiếu 2026-10-06
+
+- Đã đối chiếu kế hoạch tại `ke-hoach-public-share-audio.md`; nhiều phần public/share đã có trong working tree trước lượt này.
+- Sub-feature mới: TtsNormalizer và sửa DocumentSpeechService để không chấp nhận raw text cũ khi structured content hiện tại tồn tại; không đọc lặp raw/normalized table rows hoặc metadata kỹ thuật.
+- Thêm hai unit test cho stale content và nguồn bảng/metadata. API integration hiện có bao phủ body không hợp lệ, anonymous, forbidden và not found; unit test hiện có kiểm tra cache/gửi lại đồng thời.
+- Chưa có DocumentAudio bền vững, generation lifecycle hoặc share audio permission. Public Web Speech vẫn chưa đáp ứng kiến trúc Audio được lưu.
+- Không thay hợp đồng API/data model, dependency hoặc cách vận hành; không thay pipeline RAG. Không triển khai target_element_id theo quy tắc liên kết toàn tài liệu.
+- Kiểm tra lượt này: lint PASS; typecheck PASS; unit 342/342 PASS (46 suites); integration 129/129 PASS (13 suites); build PASS. Unit extractor có cảnh báo Camelot spawn EPERM và dùng fallback; không xác nhận tích hợp provider/storage thật hoặc nghiệm thu trình duyệt.
+
+## Khôi phục ElevenLabs bên cạnh Piper (2026-10-06)
+Đã thêm catalogue hai engine và bật ElevenLabs local bằng cấu hình có sẵn. Admin chọn giọng để tạo Audio Version lưu private; không fallback. Quyền nghe/tải giữ nguyên và Play không gọi TTS. Lint PASS; typecheck PASS; unit 385/51 suites PASS; integration 137/13 suites PASS. Build PASS (chạy ngoài sandbox do Next.js spawn EPERM trong sandbox). Test thêm audioSpeechProvider (6), env ElevenLabs (4), integration manager-only multi-engine (1). Không gọi thử API ElevenLabs thật, chưa nghiệm thu Browser/Atlas/private storage thật. Không thêm dependency, commit, push hoặc deploy.
+
+## F03.3 — Chỉnh giao diện tab Âm thanh (2026-10-06)
+- Khung quản lý luôn hiển thị cho Admin, có nhãn trạng thái, nhóm giọng Piper/ElevenLabs, nút tạo/xóa cạnh chọn giọng và thông tin phiên bản đã lưu. Bỏ hiển thị ID người tạo khỏi giao diện.
+- Căn cùng chiều rộng với player navy, giảm khoảng trống giữa các khung, bổ sung thông báo và bố cục responsive cho điện thoại. Không đổi API/quyền/generation.
+- File sửa: apps/web/src/components/DocumentAudioPlayer.tsx và apps/web/src/app/styles.css. Chạy bộ kiểm thử hiện có; không thêm test mô phỏng CSS. Chưa nghiệm thu trực quan trong Browser.
+- Validation: lint PASS; typecheck PASS; unit 385 tests/51 suites PASS; integration 137 tests/13 suites PASS; build PASS; diff --check cho các file sửa PASS.
+
+## F03.3 — Giữ bản cũ và chỉnh typography tab Âm thanh (2026-10-06)
+- Tạo lại giữ các bản READY cũ; nội bộ chọn nghe lại, ADMIN xóa bản đang chọn. Public dùng READY mới nhất hợp lệ, giữ bản trước khi đang tạo/lỗi. CAS/lease bảo vệ xóa riêng, bản khác giữ nguyên ID/file; xóa tài liệu/DELETE gốc dọn tất cả. Giới hạn số bản cấu hình, không auto-delete.
+- Tiêu đề Bản đọc tài liệu/Phiên bản âm thanh dùng font kế thừa, cỡ/chữ thường đồng bộ tab. Ô giọng đọc, tạo lại, xóa cùng chiều rộng/cao desktop; mobile chọn giọng trên hai nút bằng nhau.
+- Cập nhật contracts/OpenAPI/Data Model/feature/ADR-030/security/architecture/handoff/map. Thêm unit history/limit/delete/recovery/fencing và integration validation/auth/role/ACL/not-found/replay delete. Kết quả: lint PASS; typecheck PASS; unit 391 tests/51 suites PASS; integration 138 tests/13 suites PASS; build PASS. Chưa nghiệm thu trực quan Browser, Atlas/storage thật. Không commit/push/deploy.
+
+## ElevenLabs: hiển thị đúng lỗi upstream (2026-10-06)
+- Đã gọi thử endpoint with-timestamps bằng key cấu hình local với câu thử ngắn, không gửi nội dung tài liệu. Kết quả HTTP 401, detail.status=quota_exceeded, không có audio; đây là lỗi hạn mức/credit hoặc giới hạn API key. Chưa thể xác nhận generation thật thành công khi hạn mức chưa được phục hồi.
+- ElevenLabsSpeechProvider ánh xạ mã lỗi allowlist thành thông báo tiếng Việt cố định: quota, key, quyền, voice/model, gói tài khoản, quá tải. Không đưa upstream message/key/nội dung vào log hoặc metadata. DocumentAudioService chỉ lưu message của ElevenLabsSpeechError; lỗi khác vẫn được che bằng thông báo an toàn.
+- File sửa: apps/api/src/infrastructure/elevenlabs/ElevenLabsSpeechProvider.ts; apps/api/src/domain/documentAudio/DocumentAudioService.ts; tests unit provider/service và integration publicDocumentShare. Không đổi API/schema hay key/model/giọng. Giao diện có sẵn đọc error từ status; bản READY cũ vẫn nghe được khi quota failure.
+- Lint PASS; typecheck PASS; unit 403 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS; diff --check PASS. Chưa commit/push/deploy.
+
+## ElevenLabs — đối chiếu credit khả dụng thực tế (2026-10-06)
+- Người dùng báo tài khoản/API vẫn hoạt động và hiển thị 100% credit. Kiểm tra lại bằng đúng key trong .env: API origin https://api.elevenlabs.io, model eleven_v4; không có process override key hoặc key trùng trong .env. Cả POST thường và with-timestamps cùng trả 401 quota_exceeded.
+- Phân tích riêng các số trong thông báo upstream: quota 10000, còn 8 credit, câu thử cần 9 credit. Không đủ credit khả dụng cho request này; chưa chứng minh tài khoản người dùng đang xem là cùng workspace/key, và không khẳng định credit bằng 0. Không gửi nội dung tài liệu, không in key/raw message, không đổi key/model/giọng.
+- Sửa ElevenLabsSpeechProvider để thông báo quota là không đủ cho request; nếu upstream có số hợp lệ, hiển thị còn bao nhiêu/cần bao nhiêu. Chỉ nhận số nguyên an toàn, không lưu thông điệp thô; thiếu/unsafe số dùng mẫu chung. Thêm 2 provider unit tests và mở rộng integration quota error; các bản READY không bị xóa.
+- Lint PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS. Typecheck PASS; build PASS; diff --check PASS. Không tạo audio thành công bằng key hiện tại; chưa commit/push/deploy.
+
+## Tab Âm thanh — bỏ thông báo nhận yêu cầu (2026-10-06)
+- DocumentAudioPlayer.tsx không hiển thị dòng nhận yêu cầu sau POST tạo/tạo lại theo yêu cầu người dùng. Giữ thông báo sau DELETE. Chỉ chỉnh giao diện, không đổi API hoặc lưu trữ.
+- Không thêm test cho chỉnh sửa text nhỏ; chạy kiểm thử hiện có. Lint/typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS; diff --check PASS.
+
+## Audio deployment — ElevenLabs, không VAIS1000 (2026-10-06)
+- Đã đổi .env local thành TTS_ENABLED=false, ELEVENLABS_TTS_ENABLED=true; không sửa key/voice/model/bí mật. .env.example và HANDOFF hướng dẫn Render cùng hai flag. Không cần cài native Piper/model và catalogue runtime chỉ còn ElevenLabs. Adapter/module cũ không xóa, không được nạp model khi disabled; bản đã lưu giữ nguyên.
+- Không đổi API/schema/UI. Cập nhật ADR-031/scope/feature/handoff; chưa đổi Environment Render, commit/push/deploy. Key local vẫn được báo còn 8 credit và câu thử cần 9, cần đủ hạn mức trước khi generation thành công. Quality gates: lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS. Không thêm test cho chỉnh sửa flag vì test env/composite/integration ElevenLabs-only đã có.

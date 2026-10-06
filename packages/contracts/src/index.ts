@@ -180,6 +180,34 @@ export interface AccountProfileDto {
   cccd_back_url?: string | null;
 }
 
+export interface DocumentAudioSectionDto {
+  index: number;
+  element_id: string | null;
+  text: string;
+  start_seconds: number;
+  duration_seconds: number;
+  content_type: string;
+}
+
+export interface DocumentAudioDto {
+  id: string;
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  content_revision: number;
+  is_stale: boolean;
+  voice_id: string;
+  voice_name: string;
+  duration_seconds: number;
+  created_at: string;
+  updated_at: string;
+  created_by?: string;
+  error: string | null;
+  sections: DocumentAudioSectionDto[];
+}
+
+export interface DocumentAudioResponse {
+  data: { audio: DocumentAudioDto | null; versions: DocumentAudioDto[]; can_manage: boolean; can_generate: boolean; voices: Array<{ id: string; name: string }> };
+}
+
 export interface LoginResponse {
   data: {
     access_token: string;
@@ -250,11 +278,11 @@ export interface BookmarkedDocumentDto extends DocumentDto {
 }
 
 export interface PublicDocumentShareStatusResponse {
-  data: { active: boolean; can_manage: boolean; short_code: string | null; allow_download: boolean; expires_at: string | null; created_at: string | null };
+  data: { active: boolean; can_manage: boolean; short_code: string | null; allow_download: boolean; allow_original_view?: boolean; allow_audio?: boolean; allow_audio_download?: boolean; expires_at: string | null; created_at: string | null };
 }
 
 export interface PublicDocumentShareCreatedResponse {
-  data: { short_code: string; allow_download: boolean; expires_at: string | null; created_at: string };
+  data: { short_code: string; allow_download: boolean; allow_original_view?: boolean; allow_audio?: boolean; allow_audio_download?: boolean; expires_at: string | null; created_at: string };
 }
 
 export interface PublicDocumentResponse {
@@ -263,11 +291,20 @@ export interface PublicDocumentResponse {
     title: string;
     description: string | null;
     file_type: FileType;
+    file_size: number;
     version: string | null;
     updated_at: string;
+    ai_summary: string | null;
+    ai_summary_status: "PENDING" | "READY" | "FAILED" | "DISABLED";
+    ai_summary_updated_at: string | null;
     content: string;
     allow_download: boolean;
-    relations: Array<{ relation_type: RelationType; title: string; document_code?: string | null; summary?: string | null; match_text?: string | null; short_code?: string; target_url?: string; requires_login: boolean; target_element_id?: string | null }>;
+    allow_original_view?: boolean;
+    category_name?: string | null;
+    allow_audio?: boolean;
+    allow_audio_download?: boolean;
+    audio?: DocumentAudioDto | null;
+    relations: Array<{ relation_type: RelationType; title: string; document_code?: string | null; summary?: string | null; file_type?: FileType; version?: string | null; updated_at?: string; match_text?: string | null; short_code?: string; target_url?: string; requires_login: boolean; target_element_id?: string | null }>;
     structured: Omit<StructuredDocumentDto, "documentId"> | null;
   };
 }

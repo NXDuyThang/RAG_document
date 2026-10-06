@@ -4,12 +4,9 @@ import { useEffect, useState, type CSSProperties } from "react";
 import type { PublicDocumentResponse, StructuredElementDto } from "@document-rag/contracts";
 import { StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "./StructuredDocumentPresentation";
 import StructuredDocumentSheetView from "./StructuredDocumentSheetView";
+import { linkedPublicDocumentHtml } from "./publicDocumentLinks";
 
 type PublicDocument = PublicDocumentResponse["data"];
-type PublicRelation = PublicDocument["relations"][number];
-
-const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escapeAttribute = (value: string) => escapeHtml(value).replace(/"/g, "&quot;");
 
 function PublicDocumentImage({ apiBase, shareToken, element }: { apiBase: string; shareToken: string; element: StructuredElementDto }) {
   const [source, setSource] = useState<string>();
@@ -30,20 +27,6 @@ function PublicDocumentImage({ apiBase, shareToken, element }: { apiBase: string
     {element.caption && <figcaption>{element.caption}</figcaption>}</figure>;
 }
 
-function linkedHtml(value: string, relations: PublicRelation[]) {
-  let html = escapeHtml(value);
-  for (const relation of relations) {
-    if (relation.requires_login || !relation.match_text) continue;
-    const href = relation.target_url ?? (relation.short_code ? `/s/${relation.short_code}${relation.target_element_id ? `?focus=${encodeURIComponent(relation.target_element_id)}` : ""}` : "");
-    if (!href) continue;
-    const match = escapeHtml(relation.match_text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(`(${match.replace(/\s+/g, "\\s*")})`, "gi");
-    const external = relation.target_url ? ' target="_blank" rel="noopener noreferrer"' : "";
-    html = html.replace(regex, `<a class="public-inline-document-link" href="${escapeAttribute(href)}" title="${escapeAttribute(relation.title)}"${external}>$1<span class="public-inline-document-tooltip">${escapeHtml(relation.title)}</span></a>`);
-  }
-  return html;
-}
-
 export default function PublicStructuredDocumentView({ apiBase, shareToken, document }: { apiBase: string; shareToken: string; document: PublicDocument }) {
   const forceLeftAlign = usesLeftAlignedDocumentPresentation(document.file_type);
   useEffect(() => {
@@ -61,12 +44,12 @@ export default function PublicStructuredDocumentView({ apiBase, shareToken, docu
   const renderPages = (pages: typeof document.structured.pages) => {
     const elements = pages.flatMap((page) => page.elements.map((element) => ({ ...element, __pageNumber: page.pageNumber, __sourceElementIds: [element.id] })));
     return elements.map((element) => {
-    if (element.type === "table" && element.rows) return <StructuredDocumentTable key={element.id} element={element as typeof element & { rows: string[][] }} forceLeftAlign={forceLeftAlign} htmlForText={(text) => linkedHtml(text, document.relations)} />;
+    if (element.type === "table" && element.rows) return <StructuredDocumentTable key={element.id} element={element as typeof element & { rows: string[][] }} forceLeftAlign={forceLeftAlign} htmlForText={(text) => linkedPublicDocumentHtml(text, document.relations)} />;
     if (element.type === "image" && element.media_ref) return <div key={element.id} data-source-element-ids={element.id}><PublicDocumentImage apiBase={apiBase} shareToken={shareToken} element={element} /></div>;
     const text = String(element.text ?? "").trim();
     if (!text) return null;
     const style: CSSProperties = forceLeftAlignedStyle({ ...structuredBlockStyle(element.type, text, element.heading_level), ...sourceElementStyle(element.style), whiteSpace: "pre-wrap" }, forceLeftAlign);
-    return <div key={element.id} id={`element-${element.id}`} data-source-element-ids={element.id} style={style} dangerouslySetInnerHTML={{ __html: structuredTextHtml(element, (runText) => linkedHtml(runText, document.relations)) }} />;
+    return <div key={element.id} id={`element-${element.id}`} data-source-element-ids={element.id} style={style} dangerouslySetInnerHTML={{ __html: structuredTextHtml(element, (runText) => linkedPublicDocumentHtml(runText, document.relations)) }} />;
     });
   };
   return <div className="public-structured-document"><StructuredDocumentSheetView pages={document.structured.pages} containerStyle={{ minHeight: "50vh" }} renderPages={renderPages} /></div>;

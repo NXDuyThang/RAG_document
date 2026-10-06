@@ -1,6 +1,25 @@
 # Handoff
 
-## ElevenLabs TTS cho nội dung tài liệu
+## Triển khai hiện hành — chỉ ElevenLabs (ADR-031)
+
+Theo yêu cầu mới, local/deployment dùng ElevenLabs và tắt Piper/VAIS1000. Trên Render Environment đặt `TTS_ENABLED=false`, `ELEVENLABS_TTS_ENABLED=true`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` và `ELEVENLABS_MODEL` theo tài khoản; redeploy sau thay đổi. Không cần cài Piper binary hoặc tải VAIS1000. `.env` local đã đổi hai flag, giữ nguyên key/voice/model. `.env.example` bật ElevenLabs; cần điền key/voice trước startup. Vercel chạy giao diện; key nằm trên backend. File Audio giữ StorageService/Google Drive, metadata/lịch sử giữ MongoDB. Các bản cũ tiếp tục nghe sau ACL/grant. Environment Render chưa được thay từ workspace này. Key local hiện được API báo còn 8 credit, câu thử cần 9, nên generation thật vẫn cần hạn mức đủ.
+
+Các hướng dẫn Piper/đa engine dưới đây là tùy chọn trước đây, không cần áp dụng cho deployment ElevenLabs hiện hành.
+
+## Audio Version — vận hành hiện hành 2026-10-06 (ADR-029)
+
+- Nhiều giọng: `PIPER_VOICES` là JSON một dòng gồm các giọng bổ sung, ví dụ `[{"id":"vi-other","name":"Tiếng Việt khác","modelPath":"/models/other.onnx","speakerId":0}]`. Giọng mặc định vẫn cấu hình bằng PIPER_VOICE_ID/NAME/MODEL_PATH. Mỗi id phải duy nhất; speakerId optional là số nguyên không âm và nhỏ hơn num_speakers trong model config. Native Piper dùng `--speaker`; không dùng đường dẫn từ client. GET audio chỉ trả id/name, không trả modelPath/speakerId. Restart API để nạp catalogue mới; chọn giọng rồi tạo/tạo lại Audio Version, bản đã lưu không đổi tự động.
+- Model giọng bổ sung cần nguồn/giấy phép phù hợp mục đích. [VIVOS x_low](https://huggingface.co/rhasspy/piper-voices/blob/main/vi/vi_VN/vivos/x_low/MODEL_CARD) có 65 speakers nhưng MODEL_CARD ghi CC BY-NC-SA 4.0; [25hours_single low](https://huggingface.co/rhasspy/piper-voices/blob/main/vi/vi_VN/25hours_single/low/MODEL_CARD) ghi license Unknown. Không tự bật hai bộ này trong cấu hình doanh nghiệp; cần chọn model phù hợp sau khi xác định mục đích sử dụng. Giọng VAIS1000 hiện tại được giữ.
+
+- Deploy Web/API cùng phiên bản. API dùng native Piper để tạo WAV và lưu private StorageService; MongoDB giữ document_audio. Piper không cần ElevenLabs key; để thêm ElevenLabs xem cấu hình ELEVENLABS_TTS_ENABLED bên dưới. Người quản lý ADMIN tạo/tạo lại/retry/xóa, USER nghe theo ACL; public chỉ phát bản READY hiện tại theo grant nghe/tải riêng.
+- Cài native binary [Piper 2023.11.14-2](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2) phù hợp OS của host API; adapter dùng CLI `--model ... --output_file ...` và stdin UTF-8. Giữ các DLL/shared libraries/espeak-ng-data đi kèm. Không thêm npm dependency/Python API. Binary thuộc nhánh archived; pin phiên bản và quản lý cập nhật runtime riêng.
+- Cài model ONNX tiếng Việt và `.onnx.json` cùng tên từ [VAIS1000](https://huggingface.co/rhasspy/piper-voices/tree/main/vi/vi_VN/vais1000/medium); giữ MODEL_CARD/license/attribution của VAIS corpus CC BY 4.0 và các license runtime. Engine/model chạy CPU, cần dung lượng/RAM; WAV lớn hơn MP3 nên giữ giới hạn AUDIO_MAX_BYTES phù hợp. Không có fine-tuning.
+- Cấu hình `TTS_ENABLED=true`, `PIPER_EXECUTABLE`, `PIPER_MODEL_PATH` (đường dẫn server), `PIPER_VOICE_ID`, `PIPER_VOICE_NAME`, `PIPER_TIMEOUT_MS`, `DOCUMENT_AUDIO_MAX_INPUT_CHARS`. Lease phải lớn hơn timeout. Cài engine/model trên máy chủ Express, không phải host Next/Vercel. Nếu host không cài được native runtime, cần host API hỗ trợ binary; không tự chuyển qua dịch vụ ngoài.
+- Local Windows đã cài engine/model trong `var/tts` (gitignored), `.env` chỉ cập nhật nhóm TTS/Piper và giữ biến khác. Linux dùng gói linux_x86_64/aarch64 tương ứng, cấu hình đường dẫn riêng. Restart API sau thay đổi environment. Khi cả TTS_ENABLED và ELEVENLABS_TTS_ENABLED=false, bản đã lưu vẫn nghe được; generation bị từ chối 503.
+- Admin mở tab Âm thanh → Tạo phiên bản âm thanh → theo dõi PENDING/PROCESSING → READY → cấp quyền nghe/tải trong popup. Tạo lại dùng regenerate=true; xóa chỉ xóa Audio. Playlist tải từng phần; Play không gọi engine. Thời lượng đo WAV PCM thật, transcript highlight theo section, không timing từng từ. Job gián đoạn retry sau lease.
+- Route speech tạo đoạn trực tiếp không đăng ký với Piper production; không cho USER dùng nó để tạo Audio ngoài workflow người quản lý. Public không có endpoint generation. Model/source revisions và generation CAS vẫn kiểm tra trước mỗi section/public playback.
+
+## ElevenLabs TTS trước đây — không còn là hướng dẫn bật production
 
 - Bật bằng `TTS_ENABLED=true` trên host Express API và cấu hình `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL=eleven_v4`. Không đặt key trong Vercel frontend hoặc biến `NEXT_PUBLIC_*`.
 - `ELEVENLABS_VOICE_ID` là giọng mặc định. Thêm các giọng cho người dùng lựa chọn bằng `ELEVENLABS_VOICES=Tên giọng|voice_id,Tên giọng khác|voice_id_khác`; backend chỉ chấp nhận ID trong allowlist này và frontend lấy danh sách qua `GET /api/v1/speech/voices`.
@@ -20,8 +39,9 @@
 - API startup phải tạo index của `document_public_shares`; tài khoản MongoDB cần quyền `createIndex`. Unique partial index `document_id` lọc `active: true`; không dùng `$exists: false` vì MongoDB Atlas từ chối biểu thức đó và API sẽ không khởi động (khi đó cả đăng nhập cũng lỗi).
 - Admin hoặc User có quyền đọc có thể tạo link cho document `READY`. User chỉ đổi cấu hình/thu hồi share do chính mình tạo; Admin quản lý mọi share. Nếu share active thuộc tài khoản khác, User vẫn sao chép được URL nhưng không được chiếm quyền quản lý.
 - URL Web mới là `/s/{shortCode}` với code ngẫu nhiên 144-bit; route cũ `/public/documents/{token}` vẫn hoạt động. Web gọi public read/download API không kèm JWT, vì vậy Web/API phải dùng HTTPS. Startup cần tạo thêm unique sparse index `short_code`; record cũ không có short code phải revoke rồi tạo lại nếu cần hiển thị URL trong modal.
-- Khi một route nội bộ hết phiên hoặc được mở khi chưa có JWT, Web chuyển tới `/?returnTo=...`; đăng nhập thành công quay lại đúng path/query/hash đã định mở. Chỉ các route nội bộ đã biết được chấp nhận và User thường không được trả về `/admin/*`.
+- `/` là landing page public và form xác thực nằm tại `/login`. Khi một route nội bộ hết phiên hoặc được mở khi chưa có JWT, Web chuyển tới `/login?returnTo=...`; đăng nhập thành công quay lại đúng path/query/hash đã định mở. Chỉ các route nội bộ đã biết được chấp nhận và User thường không được trả về `/admin/*`.
 - Thu hồi share, soft-delete document hoặc chuyển document khỏi `READY` làm link mất hiệu lực ở request tiếp theo. Public download chỉ hoạt động khi share bật `allow_download`; media và relation tiếp tục qua public-share validation, không dùng raw storage URL.
+- Public viewer có các tab `Thông tin`, `Nội dung`, `Âm thanh`, `Bản gốc`, `Tóm tắt` tương ứng viewer User. Tab âm thanh phát Audio Version đã lưu do ADMIN tạo bằng Piper hoặc ElevenLabs; tab `Bản gốc` chỉ mở PDF khi share bật `allow_download`.
 
 ## Tái lập chỉ mục nội dung
 
@@ -195,3 +215,24 @@ Ghi vào phần Blocker của `docs/CURRENT_STATE.md`, nêu file và yêu cầu 
 # Re-extract dữ liệu pipeline cũ
 
 Sau khi triển khai parser PDF `4.2.0-ocr-media` và DOCX `2.3.0-ocr-media`, tài liệu cũ không tự có ảnh/OCR. Admin gọi `POST /api/v1/documents/{documentId}/process/reextract`; worker đọc lại tệp gốc, dựng cấu trúc và media reference, chạy OCR khi được bật, ghi đè `document_contents`, rồi tái tạo toàn bộ chunk/embedding. Re-index từ `CONTENT` không sửa được cấu trúc đã flatten và không bổ sung được media/OCR. Biến cấu hình chunk là `CHUNK_SIZE_WORDS` và `CHUNK_OVERLAP_WORDS`; tên `*_TOKENS` cũ vẫn được đọc làm fallback migration.
+# Bàn giao F03.3 — DocumentAudio legacy (được thay thế bởi giọng đọc trình duyệt)
+
+- Khởi động API bình thường để tạo unique index `document_audio_document_unique`. Không cần dependency mới hoặc backfill Audio; share cũ mặc định không có quyền nghe/tải Audio. `allow_original_view` thiếu ở link cũ kế thừa allow_download.
+- Bật `TTS_ENABLED=true` và cấu hình ElevenLabs server-side hiện có khi muốn tạo Audio. READY vẫn nghe được khi tắt TTS vì playback chỉ dùng MongoDB/private storage. Không đặt key vào NEXT_PUBLIC.
+- Cấu hình mới trong `.env.example`: `DOCUMENT_AUDIO_MAX_SECTIONS`, `DOCUMENT_AUDIO_MAX_BYTES`, `DOCUMENT_AUDIO_LEASE_MS`; lease phải lớn hơn ELEVENLABS_TIMEOUT_MS và đủ cho một thao tác provider/storage. Giới hạn section tính cả title và hàng bảng. Private local storage phải nằm trên volume bền vững; nếu dùng Google Drive thì tiếp tục dùng driver hiện có.
+- Admin mở tài liệu READY → tab Âm thanh → chọn giọng → Tạo phiên bản âm thanh. POST trả 202, UI poll status. Sẵn sàng rồi mới bật “Nghe phiên bản âm thanh” trong modal chia sẻ; tùy chọn tải Audio độc lập, tải theo từng phần của playlist.
+- Tạo lại dùng cùng endpoint với regenerate=true. Retry FAILED dùng POST; khi process/API restart làm gián đoạn job, đợi lease hết hạn rồi retry. Không tự resume/call provider sau restart. File phần cũ được dọn khi retry/regenerate/delete; xóa document chờ Audio cleanup và từ chối nếu Audio đang xử lý.
+- Public xem PDF/Office rendition qua `/original` với grant xem bản gốc riêng; LibreOffice vẫn là điều kiện vận hành Office preview. Cấp quyền xem gửi bytes PDF cho trình duyệt; download grant điều khiển endpoint/nút tải riêng, không phải DRM.
+- Chưa chạy nghiệm thu bằng ElevenLabs/Atlas/storage thật. Browser runtime không có phiên khả dụng nên chưa xác nhận responsive/nghe thực tế trên desktop/tablet/mobile. Timing dùng alignment, không đo thời lượng container file bằng decoder; nếu cần timing từng từ/độ chính xác media tuyệt đối thì bổ sung sau.
+- MongoDB và object storage không có transaction chung: process chết đúng giữa save file và save manifest có thể để file orphan không có storage key trong record; cần đối soát storage khi vận hành dài hạn. Generation fencing vẫn chặn worker cũ xuất bản record.
+
+## Tạo Audio Version bằng ElevenLabs hoặc Piper
+Bật ELEVENLABS_TTS_ENABLED=true và cấu hình ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL; thêm giọng qua ELEVENLABS_VOICES dạng Tên|id,Tên|id. TTS_ENABLED chỉ bật Piper và có thể chạy đồng thời. Restart API sau khi đổi môi trường. Admin chọn giọng có nhãn ElevenLabs/Piper trong tab Âm thanh rồi tạo hoặc tạo lại. ElevenLabs gửi nội dung canonical ra dịch vụ và dùng hạn mức tài khoản; key không đưa ra client. Không tự fallback. Cấu hình local đã bật ElevenLabs với key/voice có sẵn. Voice ID API có namespace piper__ hoặc elevenlabs__; file cũ vẫn nghe được.
+
+## Audio history và giao diện — ADR-030
+Deploy Web/API/contracts đồng bộ. Tab Âm thanh chọn bản đã lưu để nghe; Tạo lại giữ bản cũ, Xóa âm thanh chỉ xóa bản đang chọn. Bản READY mới nhất được dùng cho share; bản cũ đúng nguồn vẫn nghe được khi tạo bản mới thất bại/đang chạy. ADMIN xóa riêng bằng DELETE documents/{documentId}/audio/{audioId}; endpoint DELETE gốc xóa tất cả. DOCUMENT_AUDIO_MAX_VERSIONS mặc định 10, có thể cấu hình và restart API. Khi đầy, trả 409 yêu cầu xóa bản không cần dùng, không tự loại bản cũ. Nếu xóa storage lỗi, retry cùng ID hoặc xóa tất cả để hoàn tất cleanup. Lịch sử cũ chỉ nghe sau ACL, public không chọn lịch sử. Mongo không cần đổi index/migration; retained_versions là trường optional.
+
+## Xử lý lỗi tạo âm thanh ElevenLabs
+Nếu trạng thái FAILED báo hết hạn mức: mở tài khoản ElevenLabs tương ứng key đang cấu hình, kiểm tra credit còn lại và giới hạn usage của API key. Cần phục hồi hạn mức hợp lệ hoặc cấu hình key có quyền Text to Speech và đủ hạn mức; restart API nếu đổi key rồi bấm Thử lại. Không sửa model/voice chỉ vì nhận quota_exceeded. API có thể trả HTTP 401 cho quota; phải đọc mã detail.status, không kết luận mọi 401 là key sai. Adapter chỉ ánh xạ mã allowlist sang thông báo cố định, không lưu/log upstream message. Bản READY cũ vẫn được giữ và phát; không tự retry job FAILED. Lời gọi thử local ngày 2026-10-06 nhận 401 quota_exceeded, chưa tạo file thật thành công.
+
+Cập nhật chẩn đoán credit: quota_exceeded nghĩa hạn mức khả dụng không đủ cho yêu cầu, không đồng nghĩa balance bằng 0. Lời gọi local với key trong .env ngày 2026-10-06 được ElevenLabs báo quota 10000, remaining 8, required 9; endpoint thường và timestamps giống nhau. Khi dashboard cho số khác, kiểm tra đúng tài khoản/workspace/key và xem % là used hay remaining. Thông báo mới chỉ trích xuất remaining/required là số nguyên an toàn từ mẫu quota; không đưa raw response vào metadata/log. Job FAILED cũ giữ thông báo lúc thất bại; bấm Thử lại sau khi xử lý hạn mức để nạp thông báo hiện tại.

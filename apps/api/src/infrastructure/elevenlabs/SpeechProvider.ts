@@ -5,6 +5,8 @@ export interface SpeechAlignment {
 }
 
 export interface SpeechResult {
+  /** Exact container duration when the local engine does not supply word alignment. */
+  durationSeconds?: number;
   audioBase64: string;
   alignment: SpeechAlignment;
   contentType: string;

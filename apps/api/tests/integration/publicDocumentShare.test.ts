@@ -9,6 +9,10 @@ import type { PublicDocumentShareRecord, PublicDocumentShareRepository } from ".
 import type { DocumentRelationRecord, RelationRepository } from "../../src/domain/relations/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
+import { InMemoryDocumentAudio } from "../helpers/inMemoryDocumentAudio";
+import { AudioSpeechProvider } from "../../src/infrastructure/speech/AudioSpeechProvider";
+import { ElevenLabsSpeechProvider } from "../../src/infrastructure/elevenlabs/ElevenLabsSpeechProvider";
+import type { SpeechProvider } from "../../src/infrastructure/elevenlabs/SpeechProvider";
 
 class Documents implements DocumentRepository {
   constructor(public records: DocumentRecord[]) {}
@@ -32,12 +36,12 @@ class PublicShares implements PublicDocumentShareRepository {
   async findActiveByTokenHash(tokenHash: string) { return this.records.find((share) => share.token_hash === tokenHash && share.active) ?? null; }
   async findByCodeOrTokenHash(code: string, tokenHash: string) { return this.records.find((share) => share.short_code === code || share.token_hash === tokenHash) ?? null; }
   async listRecent(limit: number, createdBy?: string) { return this.records.filter((share) => !createdBy || share.created_by === createdBy).slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime()).slice(0, limit); }
-  async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date) {
+  async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload) {
     if (await this.findActiveByDocumentId(documentId)) return null;
-    const share = { id: new ObjectId().toHexString(), document_id: documentId, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, expires_at: expiresAt, created_by: actorId, created_at: createdAt };
+    const share = { id: new ObjectId().toHexString(), document_id: documentId, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, expires_at: expiresAt, created_by: actorId, created_at: createdAt };
     this.records.push(share); return share;
   }
-  async updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date) { const share = await this.findActiveByDocumentId(documentId); if (!share) return null; share.allow_download = allowDownload; share.expires_at = expiresAt; return share; }
+  async updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload) { const share = await this.findActiveByDocumentId(documentId); if (!share) return null; share.allow_download = allowDownload; share.allow_original_view = allowOriginalView; share.allow_audio = allowAudio; share.allow_audio_download = allowAudioDownload; share.expires_at = expiresAt; return share; }
   async revokeActive(documentId: string, actorId: string, revokedAt: Date) { const share = await this.findActiveByDocumentId(documentId); if (!share) return false; share.active = false; share.revoked_by = actorId; share.revoked_at = revokedAt; return true; }
 }
 
@@ -58,30 +62,226 @@ const userId = "64a000000000000000000002";
 const departmentId = "64b000000000000000000001";
 const categoryId = "64c000000000000000000001";
 
-async function fixture() {
+async function fixture(withAudio = false, multiEngine = false, speechOverride?: SpeechProvider) {
   const now = new Date("2026-09-21T08:00:00.000Z");
   const users: UserRecord[] = [
     { id: adminId, username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
     { id: userId, username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
   ];
-  const base: DocumentRecord = { id: "64d000000000000000000001", document_code: "QT-01", title: "Quy trình công khai", description: "Bản chỉ đọc", original_file_name: "private.pdf", storage_key: "secret-storage-key", file_type: "PDF", mime_type: "application/pdf", file_size: 999, checksum_sha256: "secret-checksum", category_id: categoryId, department_id: departmentId, access_level: "RESTRICTED", allowed_department_ids: [], allowed_user_ids: [userId], version: "1.0", status: "READY", processing_attempts: 1, chunk_count: 2, created_by: adminId, created_at: now, updated_at: now };
+  const base: DocumentRecord = { id: "64d000000000000000000001", document_code: "QT-01", title: "Quy trình công khai", description: "Bản chỉ đọc", original_file_name: "private.pdf", storage_key: "secret-storage-key", file_type: "PDF", mime_type: "application/pdf", file_size: 999, checksum_sha256: "secret-checksum", category_id: categoryId, department_id: departmentId, access_level: "RESTRICTED", allowed_department_ids: [], allowed_user_ids: [userId], version: "1.0", status: "READY", processing_attempts: 1, chunk_count: 2, ai_summary: "Tóm tắt an toàn cho người xem.", ai_summary_status: "READY", ai_summary_updated_at: now, created_by: adminId, created_at: now, updated_at: now };
   const pending = { ...base, id: "64d000000000000000000002", title: "Chưa sẵn sàng", status: "PENDING" as const };
   const linked = { ...base, id: "64d000000000000000000003", document_code: "PRIVATE-02", title: "Tài liệu đích riêng tư", description: "Tóm tắt không được rò rỉ", allowed_user_ids: [] };
   const documents = new Documents([base, pending, linked]);
   const shares = new PublicShares();
   const relations = new Relations();
   const audits = new InMemoryAudits();
-  const processing = { getRawText: async (documentId: string) => documentId === base.id ? "Nội dung đã được phép công khai." : null, getStructuredDocument: async () => null } as unknown as ProcessingRepository;
+  const processing = { getRawText: async (documentId: string) => documentId === base.id ? "Nội dung đã được phép công khai." : null, getStructuredDocument: async () => withAudio ? { documentId: base.id, type: "structured_document", parserVersion: "2", revision: 0, pages: [{ pageNumber: 1, elements: [{ id: "e1", type: "paragraph", text: "Nội dung đã được phép công khai.", order: 0 }] }] } : null } as unknown as ProcessingRepository;
   const storage = { save: async () => "unused", read: async () => Buffer.from("original"), delete: async () => undefined };
-  const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData([], []), documents, relations, processingRepository: processing, publicDocumentShares: shares, storage, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
+  const converter = { convert: jest.fn(async (_content: Buffer, _type: DocumentRecord["file_type"]) => Buffer.from("%PDF-rendition")) };
+  const audioRepository = new InMemoryDocumentAudio();
+  const provider = { model: "test-model", voiceId: "test-voice", voices: [{ id: "test-voice", name: "Giọng thử" }], synthesize: jest.fn(async () => ({ audioBase64: "WA==", contentType: "audio/mpeg", alignment: { characters: ["X"], character_start_times_seconds: [0], character_end_times_seconds: [2] } })) };
+  const speechProvider = speechOverride ?? (multiEngine ? new AudioSpeechProvider([{ id: "elevenlabs", name: "ElevenLabs", provider }]) : provider);
+  const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData([], []), documents, relations, processingRepository: processing, publicDocumentShares: shares, storage, previewConverter: converter, documentAudio: audioRepository, speechProvider: withAudio ? speechProvider : undefined, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
   const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string;
-  return { app, documents, shares, relations, audits, ready: base, linked, pending, adminToken: await login("admin"), userToken: await login("user") };
+  return { app, documents, shares, relations, audits, audioRepository, provider, converter, ready: base, linked, pending, adminToken: await login("admin"), userToken: await login("user") };
 }
 
 describe("public document share", () => {
+  it("reports ElevenLabs quota errors through generation status without exposing upstream secrets", async () => {
+    let exhausted = false;
+    const upstream = jest.fn(async () => exhausted
+      ? new Response(JSON.stringify({ detail: { status: "quota_exceeded", message: "You have 8 credits remaining, while 9 credits are required. secret-key full private text" } }), { status: 401 })
+      : new Response(JSON.stringify({ audio_base64: "WA==", alignment: { characters: ["X"], character_start_times_seconds: [0], character_end_times_seconds: [2] } }), { status: 200 }));
+    const eleven = new ElevenLabsSpeechProvider({ apiBaseUrl: "https://api.elevenlabs.io/", apiKey: "secret-key", voiceId: "voice", voices: [{ id: "voice", name: "Giọng thử" }], model: "eleven_v4", outputFormat: "mp3_44100_128", timeoutMs: 1000 }, upstream as typeof fetch);
+    const composite = new AudioSpeechProvider([{ id: "elevenlabs", name: "ElevenLabs", provider: eleven }]);
+    const { app, ready, adminToken, userToken, audioRepository } = await fixture(true, false, composite);
+    const path = `/api/v1/documents/${ready.id}/audio`; const headers = { Authorization: `Bearer ${adminToken}` };
+    const old = await request(app).post(path).set(headers).send({});
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    exhausted = true;
+    expect((await request(app).post(path).set(headers).send({ regenerate: true })).status).toBe(202);
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "FAILED"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const state = await request(app).get(path).set(headers);
+    expect(state.body.data.audio).toMatchObject({ status: "FAILED", error: expect.stringContaining("Hạn mức") });
+    expect(state.body.data.audio.error).toContain("còn 8 credit, yêu cầu cần 9 credit");
+    expect(JSON.stringify(state.body)).not.toContain("secret-key");
+    expect(JSON.stringify(state.body)).not.toContain("full private text");
+    expect(state.body.data.versions.map((version: { id: string }) => version.id)).toEqual([old.body.data.id]);
+    expect((await request(app).get(`${path}/${old.body.data.id}/sections/0`).set("Authorization", `Bearer ${userToken}`)).status).toBe(200);
+  });
+  it("retains old audio after regeneration and permits only Admin to delete a selected version", async () => {
+    const { app, ready, linked, adminToken, userToken, audioRepository } = await fixture(true);
+    const path = `/api/v1/documents/${ready.id}/audio`;
+    const adminHeaders = { Authorization: `Bearer ${adminToken}` }; const userHeaders = { Authorization: `Bearer ${userToken}` };
+    const first = await request(app).post(path).set(adminHeaders).send({});
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const second = await request(app).post(path).set(adminHeaders).send({ regenerate: true });
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const oldPath = `${path}/${first.body.data.id}`;
+    expect((await request(app).get(path).set(userHeaders)).body.data.versions.map((item: { id: string }) => item.id)).toEqual([second.body.data.id, first.body.data.id]);
+    expect((await request(app).get(`${oldPath}/sections/0`).set(userHeaders)).status).toBe(200);
+    expect((await request(app).delete(oldPath)).status).toBe(401);
+    expect((await request(app).delete(oldPath).set(userHeaders)).status).toBe(403);
+    expect((await request(app).delete(`${path}/bad-id`).set(adminHeaders)).status).toBe(400);
+    expect((await request(app).delete(`${oldPath}?unexpected=1`).set(adminHeaders)).status).toBe(400);
+    expect((await request(app).delete(`/api/v1/documents/${linked.id}/audio/${first.body.data.id}`).set(userHeaders)).status).toBe(403);
+    expect((await request(app).delete(`/api/v1/documents/64d000000000000000000099/audio/${first.body.data.id}`).set(adminHeaders)).status).toBe(404);
+    expect((await request(app).delete(oldPath).set(adminHeaders)).status).toBe(204);
+    expect((await request(app).delete(oldPath).set(adminHeaders)).status).toBe(404);
+    expect((await request(app).get(`${oldPath}/sections/0`).set(userHeaders)).status).toBe(404);
+    expect((await request(app).get(`${path}/${second.body.data.id}/sections/0`).set(userHeaders)).status).toBe(200);
+  });
+  it("creates a stored ElevenLabs Audio Version through the manager-only API", async () => {
+    const { app, ready, adminToken, userToken, audioRepository, provider } = await fixture(true, true);
+    const path = `/api/v1/documents/${ready.id}/audio`;
+    const settings = { voice_id: "elevenlabs__test-voice" };
+    expect((await request(app).post(path).send(settings)).status).toBe(401);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send(settings)).status).toBe(403);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ voice_id: "missing" })).status).toBe(409);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send(settings)).status).toBe(202);
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(await audioRepository.find(ready.id)).toMatchObject({ status: "READY", voice_id: settings.voice_id });
+    expect(provider.synthesize).toHaveBeenCalledWith(expect.any(String), "test-voice");
+    const calls = provider.synthesize.mock.calls.length;
+    await request(app).get(path).set("Authorization", `Bearer ${userToken}`);
+    expect(provider.synthesize).toHaveBeenCalledTimes(calls);
+    expect((await request(app).post(`/api/v1/documents/${ready.id}/speech`).set("Authorization", `Bearer ${userToken}`).send({})).status).toBe(404);
+  });
   let logSpy: jest.SpyInstance;
   beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); });
   afterEach(() => logSpy.mockRestore());
+
+  it("allows only the Audio manager to change listening/download grants on a user's share", async () => {
+    const { app, ready, audioRepository, adminToken, userToken } = await fixture(true);
+    const path = `/api/v1/documents/${ready.id}`;
+    const adminHeaders = { Authorization: `Bearer ${adminToken}` }; const userHeaders = { Authorization: `Bearer ${userToken}` };
+    await request(app).post(`${path}/audio`).set(adminHeaders).send({});
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: true })).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({})).status).toBe(201);
+    expect((await request(app).post(`${path}/public-share`).set(adminHeaders).send({ allow_audio: true })).status).toBe(201);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: true, allow_original_view: true })).status).toBe(201);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: false })).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: true, allow_audio_download: true })).status).toBe(403);
+  });
+
+  it("requires a saved Audio Version before granting listening and preserves share permissions", async () => {
+    const { app, ready, linked, adminToken, userToken, provider } = await fixture();
+    const path = `/api/v1/documents/${ready.id}/public-share`;
+    const headers = { Authorization: `Bearer ${adminToken}` };
+    expect((await request(app).post(path).send({ allow_audio: true })).status).toBe(401);
+    expect((await request(app).post(path).set(headers).send({ allow_audio: "yes" })).status).toBe(400);
+    expect((await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_audio: true })).status).toBe(404);
+    expect((await request(app).post(path).set(headers).send({ allow_audio: true })).status).toBe(409);
+    const created = await request(app).post(path).set(headers).send({ allow_audio: false });
+    expect(created.status).toBe(201);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send({ allow_audio: false })).status).toBe(403);
+    const repeated = await request(app).post(path).set(headers).send({ allow_audio: false });
+    expect(repeated.body.data.short_code).toBe(created.body.data.short_code);
+    const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
+    expect((await request(app).get(publicPath)).body.data).toMatchObject({ allow_audio: false, audio: null, allow_audio_download: false });
+    expect((await request(app).post(`/api/v1/documents/${ready.id}/audio`).set(headers).send({})).status).toBe(503);
+    await request(app).post(path).set(headers).send({ allow_audio: false });
+    expect((await request(app).get(publicPath)).body.data.allow_audio).toBe(false);
+    await request(app).delete(path).set(headers);
+    expect((await request(app).get(publicPath)).status).toBe(410);
+    expect(provider.synthesize).not.toHaveBeenCalled();
+  });
+
+  it("converts original Office bytes and rechecks the share after conversion", async () => {
+    const { app, ready, shares, converter, adminToken } = await fixture();
+    ready.file_type = "DOCX";
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_original_view: true });
+    const path = `/api/v1/public/documents/${created.body.data.short_code}/original`;
+    expect((await request(app).get(path)).status).toBe(200);
+    expect(converter.convert).toHaveBeenCalledWith(Buffer.from("original"), "DOCX");
+    converter.convert.mockImplementationOnce(async () => { shares.records[0]!.active = false; return Buffer.from("%PDF-rendition"); });
+    const revoked = await request(app).get(path);
+    expect(revoked.status).toBe(410);
+    expect(revoked.body.error.code).toBe("REVOKED");
+  });
+
+  it("hides a user's managed share metadata after document access is removed", async () => {
+    const { app, ready, userToken } = await fixture();
+    await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({});
+    ready.allowed_user_ids = [];
+    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
+  });
+
+  it("separates original viewing from original download and invalidates both with share revocation", async () => {
+    const { app, ready, adminToken } = await fixture();
+    const path = `/api/v1/documents/${ready.id}/public-share`;
+    const created = await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false, allow_original_view: true });
+    expect(created.body.data.allow_original_view).toBe(true);
+    const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
+    expect((await request(app).get(`${publicPath}/original`)).status).toBe(200);
+    expect((await request(app).get(`${publicPath}/download`)).status).toBe(403);
+    await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: true, allow_original_view: false });
+    expect((await request(app).get(`${publicPath}/original`)).status).toBe(403);
+    expect((await request(app).get(`${publicPath}/download`)).status).toBe(200);
+    await request(app).delete(path).set("Authorization", `Bearer ${adminToken}`);
+    expect((await request(app).get(`${publicPath}/original`)).status).toBe(410);
+  });
+
+  it("validates audio API authentication, manager permission, payload, path and missing resources", async () => {
+    const { app, ready, pending, linked, adminToken, userToken, provider } = await fixture(true);
+    const path = `/api/v1/documents/${ready.id}/audio`;
+    expect((await request(app).post(path).send({})).status).toBe(401);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send({})).status).toBe(403);
+    expect((await request(app).delete(path).set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ voice_id: "" })).status).toBe(400);
+    expect((await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ text: "injected" })).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/invalid/audio").set("Authorization", `Bearer ${adminToken}`)).status).toBe(400);
+    expect((await request(app).get(`${path}?extra=1`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(400);
+    expect((await request(app).get(`/api/v1/documents/${linked.id}/audio`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+    expect((await request(app).get("/api/v1/documents/64d000000000000000000099/audio").set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
+    expect((await request(app).post(`/api/v1/documents/${pending.id}/audio`).set("Authorization", `Bearer ${adminToken}`).send({})).status).toBe(409);
+    expect(provider.synthesize).not.toHaveBeenCalled();
+  });
+
+  it("plays stored public audio only under explicit grants and rechecks download, revision, expiry and revoke", async () => {
+    const { app, ready, shares, audioRepository, provider, adminToken, userToken } = await fixture(true);
+    const path = `/api/v1/documents/${ready.id}`;
+    const headers = { Authorization: `Bearer ${adminToken}` };
+    expect((await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true })).status).toBe(409);
+    expect((await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true, allow_audio_download: true })).status).toBe(409);
+    expect((await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio_download: true })).status).toBe(400);
+    const generation = await request(app).post(`${path}/audio`).set(headers).send({});
+    expect(generation.status).toBe(202);
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect((await audioRepository.find(ready.id))?.status).toBe("READY");
+    const again = await request(app).post(`${path}/audio`).set(headers).send({});
+    expect(again.status).toBe(200); expect(again.body.data.id).toBe(generation.body.data.id);
+    const created = await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: false });
+    const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
+    const sectionPath = `${publicPath}/audio/${generation.body.data.id}/sections/0`;
+    expect((await request(app).get(publicPath)).body.data.audio).toBeNull();
+    expect((await request(app).get(sectionPath)).status).toBe(403);
+    await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true });
+    const view = await request(app).get(publicPath);
+    expect(view.body.data.audio).toMatchObject({ status: "READY", voice_name: "Giọng thử" });
+    expect(JSON.stringify(view.body.data.audio)).not.toMatch(/storage_key|document_id|created_by|source_hash/u);
+    const calls = provider.synthesize.mock.calls.length;
+    expect((await request(app).get(sectionPath)).status).toBe(200);
+    expect((await request(app).get(sectionPath)).headers["cache-control"]).toBe("no-store");
+    expect((await request(app).get(`${sectionPath}?download=1`)).status).toBe(403);
+    expect((await request(app).get(`${sectionPath}?download=0`)).status).toBe(400);
+    await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true, allow_audio_download: true });
+    expect((await request(app).get(`${sectionPath}?download=1`)).headers["content-disposition"]).toContain("attachment");
+    expect((await request(app).get(`${path}/audio/${generation.body.data.id}/sections/0`).set("Authorization", `Bearer ${userToken}`)).status).toBe(200);
+    expect(provider.synthesize).toHaveBeenCalledTimes(calls);
+    ready.content_revision = 1;
+    expect((await request(app).get(publicPath)).body.data.audio).toBeNull();
+    expect((await request(app).get(sectionPath)).status).toBe(404);
+    ready.content_revision = 0;
+    shares.records[0]!.expires_at = new Date(0);
+    expect((await request(app).get(sectionPath)).status).toBe(410);
+    shares.records[0]!.expires_at = undefined;
+    await request(app).delete(`${path}/public-share`).set(headers);
+    expect((await request(app).get(sectionPath)).body.error.code).toBe("REVOKED");
+    expect((await request(app).delete(`${path}/audio`).set(headers)).status).toBe(204);
+    expect((await request(app).delete(`${path}/audio`).set(headers)).status).toBe(204);
+  });
 
   it("lets an authorized User publish a READY document and returns a minimal public read-only view", async () => {
     const { app, ready, adminToken, userToken, audits } = await fixture();
@@ -104,7 +304,7 @@ describe("public document share", () => {
     expect(publicView.headers["cache-control"]).toBe("no-store");
     expect(publicView.headers["x-robots-tag"]).toContain("noindex");
     expect(publicView.headers["referrer-policy"]).toBe("no-referrer");
-    expect(publicView.body.data).toEqual({ document_code: "QT-01", title: "Quy trình công khai", description: "Bản chỉ đọc", file_type: "PDF", version: "1.0", updated_at: ready.updated_at.toISOString(), content: "Nội dung đã được phép công khai.", allow_download: false, relations: [], structured: null });
+    expect(publicView.body.data).toEqual({ document_code: "QT-01", category_name: null, title: "Quy trình công khai", description: "Bản chỉ đọc", file_type: "PDF", file_size: 999, version: "1.0", updated_at: ready.updated_at.toISOString(), ai_summary: "Tóm tắt an toàn cho người xem.", ai_summary_status: "READY", ai_summary_updated_at: ready.ai_summary_updated_at?.toISOString(), content: "Nội dung đã được phép công khai.", allow_download: false, allow_original_view: false, allow_audio: false, allow_audio_download: false, audio: null, relations: [], structured: null });
     expect(JSON.stringify(publicView.body)).not.toMatch(/secret-storage-key|secret-checksum|RESTRICTED|64d000000000000000000001/);
     expect((await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}/download`)).status).toBe(403);
     expect(audits.entries.some((entry) => entry.action === "DOCUMENT_PUBLIC_SHARE_CREATED" && entry.actor_user_id === userId)).toBe(true);
@@ -206,6 +406,6 @@ describe("public document share", () => {
 
     const targetShare = await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
     const publicView = await request(app).get(`/api/v1/public/documents/${sourceCode}`);
-    expect(publicView.body.data.relations[0]).toMatchObject({ title: "Tài liệu đích riêng tư", document_code: "PRIVATE-02", match_text: "sensitive note", short_code: targetShare.body.data.short_code, requires_login: false, target_element_id: "section-2" });
+    expect(publicView.body.data.relations[0]).toMatchObject({ title: "Tài liệu đích riêng tư", document_code: "PRIVATE-02", summary: "Tóm tắt không được rò rỉ", file_type: "PDF", version: "1.0", updated_at: linked.updated_at.toISOString(), match_text: "sensitive note", short_code: targetShare.body.data.short_code, requires_login: false, target_element_id: "section-2" });
   });
 });

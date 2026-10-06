@@ -151,7 +151,8 @@ apps/
     tsconfig.build.json             # Chỉ emit source vào dist
   web/
     src/app/layout.tsx              # Next.js root layout
-    src/app/page.tsx                # Login F01
+    src/app/page.tsx                # Landing page public trước đăng nhập
+    src/app/login/page.tsx          # Form đăng nhập F01
     src/app/loginError.ts           # Ánh xạ status login an toàn: chỉ 401 là sai credential
     src/app/api/auth/login/route.ts # Proxy login cùng origin từ Vercel/Next.js tới Express API
     src/app/api/auth/login/loginProxy.ts # Validate body và chuẩn hóa URL backend HTTPS cho proxy
@@ -180,9 +181,13 @@ apps/
     src/app/s/[shareToken]/page.tsx # URL public ưu tiên dạng ngắn, không cần đăng nhập
     src/components/PublicDocumentView.tsx # View public dùng chung, tách khỏi layout quản trị
     src/components/PublicStructuredDocumentView.tsx # Structured content public dùng presentation helpers và inline relation tooltip
+    src/components/publicDocumentLinks.ts # Dựng link và hover card metadata public với HTML escaping
+    src/components/PublicDocumentAudioPlayer.tsx # Tab Audio public phát StoredDocumentAudioPlayer theo grant/READY
+    src/components/PublicOriginalDocumentViewer.tsx # Tab PDF gốc public, chỉ tải khi share cấp allow_download
     src/app/admin/shares/page.tsx # Danh sách toàn hệ thống, creator, copy và revoke cho Admin
     src/app/shares/page.tsx # Danh sách liên kết của User hiện tại
     src/components/ShareManagementView.tsx # UI danh sách chia sẻ theo role
+    src/components/shareManagement.ts # Quy tắc thao tác theo trạng thái share
     src/components/DocumentShareDialog.tsx # Modal internal/public share, expiry, download, copy và revoke
     src/components/authNavigation.ts # returnTo nội bộ an toàn và đích sau đăng nhập
     src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
@@ -232,3 +237,17 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - `apps/web/src/components/structuredTablePresentation.ts`: dựng hàng/cell canonical cho viewer, phục hồi merge coverage và loại trailing empty columns của spreadsheet cũ.
 - `apps/api/src/domain/processing/Chunker.ts`: chunk theo section/paragraph/table-row và lưu provenance dẫn xuất.
 - `apps/api/src/domain/documents/DocumentPreviewService.ts`: kiểm tra READY/ACL, trả PDF gốc hoặc gọi LibreOffice headless tạo PDF rendition Office trong vùng tạm cô lập.
+# Module nguồn đọc Audio (2026-10-06)
+
+- `apps/api/src/domain/documents/TtsNormalizer.ts`: lấy nội dung hiển thị từ structured document, chuẩn hóa NFC/khoảng trắng và ưu tiên hàng bảng normalized; dùng bởi DocumentSpeechService. Không đọc chunk/metadata kỹ thuật.
+- `apps/api/src/domain/documentAudio/`: entity/repository boundary và DocumentAudioService (generation, lease, private sections, retry/delete, DTO).
+- `apps/api/src/infrastructure/mongodb/documentAudioRepository.ts`: unique document key, CAS và generation fencing.
+- `apps/api/src/interfaces/http/documentAudioRoutes.ts`: JWT/ACL API cho status/generate/delete/playback; public playback nằm trong publicDocumentRoutes.
+- `apps/web/src/components/StoredDocumentAudioPlayer.tsx`, `audioPlayback.ts`: player playlist dùng chung nội bộ/public, transcript và seek xuyên sections.
+- `apps/web/src/components/DocumentAudioPlayer.tsx`: quản lý Audio Version/poll trạng thái cho ADMIN; USER chỉ nghe StoredDocumentAudioPlayer.
+- `apps/api/src/infrastructure/piper/PiperSpeechProvider.ts`: local Piper process, WAV PCM duration, timeout/limits và cleanup; test `piperSpeechProvider.test.ts`.
+- `docs/features/F03-document-audio.md`: hợp đồng nghiệp vụ và giới hạn vận hành F03.3.
+
+- apps/api/src/infrastructure/speech/AudioSpeechProvider.ts: catalogue nhiều engine, namespace voice, route generation đúng provider; unit audioSpeechProvider.test.ts.
+
+- Audio history dùng DocumentAudioService.readyVersions/removeVersion, snapshots retained_versions trong domain/documentAudio/types và Mongo repository; không thêm collection/module. DocumentAudioPlayer chọn lịch sử, StoredDocumentAudioPlayer dùng typography đồng bộ tab. Contract GET Audio bổ sung versions, router thêm DELETE /audio/:audioId.

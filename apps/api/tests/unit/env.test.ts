@@ -1,4 +1,4 @@
-import { parseElevenLabsVoices, parseNksAdminIdentifiers, validateEnv } from "../../src/config/env";
+import { parseElevenLabsVoices, parseNksAdminIdentifiers, parsePiperVoices, validateEnv } from "../../src/config/env";
 
 function validEnvironment(): NodeJS.ProcessEnv {
   return {
@@ -58,6 +58,16 @@ function validEnvironment(): NodeJS.ProcessEnv {
 }
 
 describe("environment configuration", () => {
+  it("enables ElevenLabs independently from Piper", () => {
+    expect(validateEnv({ ...validEnvironment(), ELEVENLABS_TTS_ENABLED: "true", ELEVENLABS_API_KEY: "test-key", ELEVENLABS_VOICE_ID: "test-voice" }).ELEVENLABS_TTS_ENABLED).toBe(true);
+  });
+  it.each([
+    { ELEVENLABS_API_KEY: "", ELEVENLABS_VOICE_ID: "voice" },
+    { ELEVENLABS_API_KEY: "key", ELEVENLABS_VOICE_ID: "" },
+    { ELEVENLABS_API_KEY: "key", ELEVENLABS_VOICE_ID: "voice", DOCUMENT_AUDIO_LEASE_MS: "60000" },
+  ])("rejects incomplete or unsafe ElevenLabs configuration %j", (settings) => {
+    expect(() => validateEnv({ ...validEnvironment(), ELEVENLABS_TTS_ENABLED: "true", ...settings })).toThrow("Invalid environment variables");
+  });
   it("accepts a complete valid configuration", () => {
     const validated = validateEnv(validEnvironment());
 
@@ -115,15 +125,22 @@ describe("environment configuration", () => {
     expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("gemini");
   });
 
-  it("requires server-side ElevenLabs credentials only when TTS is enabled", () => {
+  it("requires a configured local engine when Audio Version generation is enabled, without ElevenLabs keys", () => {
     const disabled = validEnvironment();
     expect(validateEnv(disabled).TTS_ENABLED).toBe(false);
     const enabled = validEnvironment();
     enabled.TTS_ENABLED = "true";
-    expect(() => validateEnv(enabled)).toThrow("Invalid environment variables: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID");
+    expect(() => validateEnv(enabled)).toThrow("PIPER_EXECUTABLE");
+    Object.assign(enabled, { PIPER_EXECUTABLE: "piper", PIPER_MODEL_PATH: "/models/voice.onnx", PIPER_VOICE_ID: "vi", PIPER_VOICE_NAME: "Tiếng Việt" });
+    expect(validateEnv(enabled).TTS_ENABLED).toBe(true);
     enabled.ELEVENLABS_API_KEY = "server-secret";
     enabled.ELEVENLABS_VOICE_ID = "voice-fixed";
     expect(validateEnv(enabled).TTS_ENABLED).toBe(true);
+  });
+
+  it("requires the audio lease to exceed the local synthesis timeout", () => {
+    const enabled = { ...validEnvironment(), TTS_ENABLED: "true", PIPER_EXECUTABLE: "piper", PIPER_MODEL_PATH: "/models/voice.onnx", PIPER_VOICE_ID: "vi", PIPER_VOICE_NAME: "Tiếng Việt", DOCUMENT_AUDIO_LEASE_MS: "1000", PIPER_TIMEOUT_MS: "2000" };
+    expect(() => validateEnv(enabled)).toThrow("DOCUMENT_AUDIO_LEASE_MS must exceed PIPER_TIMEOUT_MS");
   });
 
   it("parses named ElevenLabs voices, keeps the default first and rejects malformed IDs", () => {
@@ -131,6 +148,14 @@ describe("environment configuration", () => {
       { id: "voice-default", name: "Giọng mặc định" }, { id: "voice-female", name: "Giọng nữ" }, { id: "voice-male", name: "Giọng nam" },
     ]);
     expect(() => parseElevenLabsVoices("voice-default", "Giọng lỗi|bad id")).toThrow("ELEVENLABS_VOICES");
+  });
+
+  it("parses additional local voices and multi-speaker selections without changing the default", () => {
+    expect(parsePiperVoices("vi-default", "Mặc định", "/models/default.onnx", JSON.stringify([{ id: "vi-2", name: "Giọng khác", modelPath: "/models/multi.onnx", speakerId: 2 }]))).toEqual([{ id: "vi-default", name: "Mặc định", modelPath: "/models/default.onnx" }, { id: "vi-2", name: "Giọng khác", modelPath: "/models/multi.onnx", speakerId: 2 }]);
+    expect(parsePiperVoices("vi-default", "Mặc định", "/models/default.onnx", "")).toHaveLength(1);
+  });
+  it.each(["not-json", "{}", '[{"id":"vi-default","name":"duplicate","modelPath":"/models/a.onnx"}]', '[{"id":"bad id","name":"voice","modelPath":"/models/a.onnx"}]', '[{"id":"vi-2","name":"voice","modelPath":"https://example.com/a.onnx"}]', '[{"id":"vi-2","name":"voice","modelPath":"/models/a.onnx","speakerId":-1}]', '[{"id":"vi-2","name":"voice","modelPath":"/models/a.onnx","speakerId":1.5}]', '[{"id":"vi-2","name":"voice","modelPath":"/models/a.onnx","unexpected":"value"}]'])("rejects invalid local voice configuration %s", (configured) => {
+    expect(() => parsePiperVoices("vi-default", "Mặc định", "/models/default.onnx", configured)).toThrow("PIPER_VOICES");
   });
 
   it("rejects Ollama as the active AI provider", () => {

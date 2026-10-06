@@ -986,9 +986,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [allow_download]
               properties:
                 allow_download: { type: boolean }
+                allow_original_view: { type: boolean, description: Quyền xem PDF hoặc Office rendition; nếu bỏ qua thì dùng giá trị allow_download để tương thích link cũ }
+                allow_audio: { type: boolean, default: false, description: Chỉ ADMIN thay đổi; cần Audio Version READY và đúng revision/nguồn hiện tại }
+                allow_audio_download: { type: boolean, default: false, description: Chỉ ADMIN thay đổi; cần allow_audio=true và Audio READY hiện tại; tải từng phần độc lập bản gốc }
                 expires_at: { type: string, format: date-time }
       responses:
         '201':
@@ -1052,6 +1054,25 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { description: Liên kết hết hạn hoặc đã thu hồi }
+
+  /public/documents/{shareToken}/original:
+    get:
+      tags: [Public Documents]
+      operationId: viewPublicOriginalDocument
+      summary: Xem PDF gốc hoặc PDF rendition của Office khi allow_original_view=true
+      security: []
+      parameters:
+        - { name: shareToken, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' } }
+      responses:
+        '200':
+          description: Bytes PDF, no-store, không yêu cầu quyền download
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: ORIGINAL_NOT_ALLOWED }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { description: Liên kết hết hạn hoặc thu hồi }
+        '503': { description: Storage hoặc converter không khả dụng }
 
   /public/documents/{shareToken}/download:
     get:
@@ -1240,10 +1261,139 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /documents/{documentId}/audio:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [Documents]
+      operationId: getDocumentAudio
+      summary: Phiên bản âm thanh đã lưu và quyền thao tác của tài khoản
+      responses:
+        '200':
+          description: data.versions liệt kê các bản READY đã lưu mới nhất trước. Admin nhận data.audio là generation hiện tại; người đọc nhận bản READY mới nhất khi đang tạo lại. Lease hết hạn hiển thị FAILED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentAudioResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Documents]
+      operationId: generateDocumentAudio
+      summary: Admin tạo hoặc tạo lại âm thanh từ document_contents
+      description: Admin yêu cầu tạo Audio Version bằng Piper hoặc ElevenLabs theo voice_id có namespace; worker lưu playlist âm thanh private và metadata MongoDB. Không nhận text tùy ý. READY cùng nguồn/model/voice được dùng lại nếu regenerate=false; đang xử lý trả 409. Không cấu hình engine thì trả 503. Người đọc Play chỉ phát file đã lưu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                voice_id: { type: string, minLength: 1, maxLength: 128 }
+                regenerate: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Dùng lại phiên bản READY hiện tại
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/DocumentAudio' } } }
+        '202':
+          description: Yêu cầu đã lưu, tạo Audio ở nền
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/DocumentAudio' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Vượt giới hạn yêu cầu tạo Audio }
+        '503': { description: Provider chưa được bật hoặc storage/repository không khả dụng }
+    delete:
+      tags: [Documents]
+      operationId: deleteDocumentAudio
+      summary: Admin xóa toàn bộ Audio và các phiên bản đã lưu; idempotent
+      responses:
+        '204': { description: Không còn phiên bản Audio }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Audio đang xử lý; không thể xóa }
+        '503': { description: Xóa storage thất bại; giữ cleanup_keys để retry }
+
+  /documents/{documentId}/audio/{audioId}:
+    delete:
+      tags: [Documents]
+      operationId: deleteDocumentAudioVersion
+      summary: Admin xóa riêng một phiên bản âm thanh đã lưu
+      description: Không xóa các bản khác. Xóa bản mới nhất sẽ dùng bản READY trước đó cho trang chia sẻ nếu còn đúng revision/source. Đang tạo hoặc xóa trả 409; xóa lại ID không tồn tại trả 404.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - name: audioId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Đã xóa phiên bản được chọn }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { description: Xóa storage thất bại; giữ cleanup để retry }
+
+  /documents/{documentId}/audio/{audioId}/sections/{sectionIndex}:
+    get:
+      tags: [Documents]
+      operationId: playDocumentAudioSection
+      summary: Đọc file Audio đã lưu sau khi kiểm tra JWT/ACL và tài liệu READY
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - { name: audioId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: sectionIndex, in: path, required: true, schema: { type: string, pattern: '^\d{1,6}$' } }
+      responses:
+        '200':
+          description: Bytes Audio, private/no-store; không gọi TTS
+          content:
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/wav: { schema: { type: string, format: binary } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: File Audio không khả dụng }
+
+  /public/documents/{shareToken}/audio/{audioId}/sections/{sectionIndex}:
+    get:
+      tags: [Public Documents]
+      operationId: playPublicDocumentAudioSection
+      summary: Public phát Audio khi grant cho phép; download có grant riêng
+      description: Kiểm tra share active/chưa hết hạn/chưa revoke, document READY và revision hiện tại ở mỗi request. Không sinh âm thanh. Không cung cấp URL storage. Query ngoài hợp đồng bị từ chối.
+      security: []
+      parameters:
+        - { name: shareToken, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' } }
+        - { name: audioId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: sectionIndex, in: path, required: true, schema: { type: string, pattern: '^\d{1,6}$' } }
+        - { name: download, in: query, schema: { type: string, enum: ['1'] }, description: Yêu cầu attachment; cần allow_audio_download=true }
+      responses:
+        '200':
+          description: Bytes Audio với no-store/noindex/no-referrer; attachment nếu download=1
+          content:
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/wav: { schema: { type: string, format: binary } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: AUDIO_NOT_ALLOWED }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { description: Link đã hết hạn hoặc thu hồi }
+        '503': { description: File Audio không khả dụng }
+
   /speech/voices:
     get:
       tags: [Documents]
       operationId: listSpeechVoices
+      deprecated: true
+      description: Legacy adapter; không đăng ký trong production dùng Audio Version Audio Version. Giọng cho generation lấy từ GET documents/{documentId}/audio.
       summary: Danh sách giọng ElevenLabs được backend cho phép sử dụng
       responses:
         '200':
@@ -1268,6 +1418,8 @@ paths:
     post:
       tags: [Documents]
       operationId: synthesizeDocumentSpeech
+      deprecated: true
+      description: Legacy adapter; không đăng ký trong production dùng Audio Version. Admin tạo Audio Version qua POST documents/{documentId}/audio, người đọc chỉ phát file đã lưu.
       summary: Tạo audio ElevenLabs và timestamp cho một đoạn thuộc tài liệu READY sau khi kiểm tra quyền
       parameters:
         - $ref: '#/components/parameters/DocumentId'
@@ -1717,6 +1869,56 @@ components:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   schemas:
+    DocumentAudioSection:
+      type: object
+      additionalProperties: false
+      required: [index, element_id, text, start_seconds, duration_seconds, content_type]
+      properties:
+        index: { type: integer, minimum: 0 }
+        element_id: { type: string, nullable: true, description: Timing của transcript trong tài liệu hiện tại; không phải liên kết tới đoạn tài liệu đích }
+        text: { type: string }
+        start_seconds: { type: number, minimum: 0 }
+        duration_seconds: { type: number, minimum: 0 }
+        content_type: { type: string, enum: [audio/mpeg, audio/wav] }
+    DocumentAudio:
+      type: object
+      additionalProperties: false
+      required: [id, status, content_revision, is_stale, voice_id, voice_name, duration_seconds, created_at, updated_at, error, sections]
+      properties:
+        id: { type: string, format: uuid, description: ID của generation; thay đổi khi tạo lại }
+        status: { type: string, enum: [PENDING, PROCESSING, READY, FAILED] }
+        content_revision: { type: integer, minimum: 0 }
+        is_stale: { type: boolean }
+        voice_id: { type: string }
+        voice_name: { type: string }
+        duration_seconds: { type: number, minimum: 0, description: Tổng timing từ alignment provider }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        created_by: { type: string, description: Chỉ trả cho Admin, không có trong public DTO }
+        error: { type: string, nullable: true }
+        sections:
+          type: array
+          description: Chỉ trả transcript khi READY; không có storage key
+          items: { $ref: '#/components/schemas/DocumentAudioSection' }
+    DocumentAudioResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [audio, versions, can_manage, can_generate, voices]
+          properties:
+            audio: { allOf: [{ $ref: '#/components/schemas/DocumentAudio' }], nullable: true }
+            versions:
+              type: array
+              description: Các bản READY đã lưu, mới nhất trước; chỉ trả sau JWT/ACL, không trả storage key. Public không nhận lịch sử này.
+              items: { $ref: '#/components/schemas/DocumentAudio' }
+            can_manage: { type: boolean }
+            can_generate: { type: boolean }
+            voices:
+              type: array
+              description: Chỉ Admin nhận cấu hình giọng đọc
+              items: { type: object, properties: { id: { type: string }, name: { type: string } } }
     HealthResponse:
       type: object
       required: [status, timestamp]
@@ -2054,12 +2256,15 @@ components:
       properties:
         data:
           type: object
-          required: [active, can_manage, short_code, allow_download, expires_at, created_at]
+          required: [active, can_manage, short_code, allow_download, allow_original_view, allow_audio, allow_audio_download, expires_at, created_at]
           properties:
             active: { type: boolean }
             can_manage: { type: boolean, description: Admin hoặc tài khoản đã tạo share active có thể đổi cấu hình và thu hồi. }
             short_code: { type: string, nullable: true }
             allow_download: { type: boolean }
+            allow_original_view: { type: boolean }
+            allow_audio: { type: boolean }
+            allow_audio_download: { type: boolean }
             expires_at: { type: string, format: date-time, nullable: true }
             created_at: { type: string, format: date-time, nullable: true }
     PublicDocumentShareCreatedResponse:
@@ -2068,10 +2273,13 @@ components:
       properties:
         data:
           type: object
-          required: [short_code, allow_download, expires_at, created_at]
+          required: [short_code, allow_download, allow_original_view, allow_audio, allow_audio_download, expires_at, created_at]
           properties:
             short_code: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
             allow_download: { type: boolean }
+            allow_original_view: { type: boolean }
+            allow_audio: { type: boolean }
+            allow_audio_download: { type: boolean }
             expires_at: { type: string, format: date-time, nullable: true }
             created_at: { type: string, format: date-time }
     PublicDocumentResponse:
@@ -2080,17 +2288,43 @@ components:
       properties:
         data:
           type: object
-          required: [document_code, title, description, file_type, version, updated_at, content, allow_download, relations, structured]
+          required: [document_code, category_name, title, description, file_type, file_size, version, updated_at, ai_summary, ai_summary_status, ai_summary_updated_at, content, allow_download, allow_original_view, allow_audio, allow_audio_download, audio, relations, structured]
           properties:
             document_code: { type: string, nullable: true }
+            category_name: { type: string, nullable: true }
             title: { type: string }
             description: { type: string, nullable: true }
             file_type: { $ref: '#/components/schemas/FileType' }
+            file_size: { type: integer, minimum: 0, description: Kích thước tệp dùng ở tab Thông tin public. }
             version: { type: string, nullable: true }
             updated_at: { type: string, format: date-time }
+            ai_summary: { type: string, nullable: true, description: Tóm tắt dẫn xuất dùng ở tab Tóm tắt public. }
+            ai_summary_status: { type: string, enum: [PENDING, READY, FAILED, DISABLED] }
+            ai_summary_updated_at: { type: string, format: date-time, nullable: true }
             content: { type: string, description: Nội dung trích xuất read-only; không phải bytes tệp gốc. }
             allow_download: { type: boolean }
-            relations: { type: array, items: { type: object } }
+            allow_original_view: { type: boolean }
+            allow_audio: { type: boolean }
+            allow_audio_download: { type: boolean }
+            audio: { allOf: [{ $ref: '#/components/schemas/DocumentAudio' }], nullable: true, description: Chỉ có khi share cho nghe và Audio READY đúng revision; không có creator/document/storage IDs }
+            relations:
+              type: array
+              items:
+                type: object
+                required: [relation_type, title, requires_login]
+                properties:
+                  relation_type: { $ref: '#/components/schemas/RelationType' }
+                  title: { type: string }
+                  document_code: { type: string, nullable: true, description: Chỉ target có public share hợp lệ; dùng để khớp inline, không hiển thị trong hover card. }
+                  summary: { type: string, nullable: true }
+                  file_type: { $ref: '#/components/schemas/FileType' }
+                  version: { type: string, nullable: true }
+                  updated_at: { type: string, format: date-time }
+                  match_text: { type: string, nullable: true }
+                  short_code: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
+                  target_url: { type: string, format: uri }
+                  requires_login: { type: boolean }
+                  target_element_id: { type: string, nullable: true }
             structured: { type: object, nullable: true, description: Structured content đã bỏ documentId nội bộ. }
     UpdateDocumentRequest:
       type: object

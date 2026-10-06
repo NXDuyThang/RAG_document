@@ -10,6 +10,8 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 
 ## 3. Ca sử dụng
 
+- Khách truy cập `/` xem trang giới thiệu public trước khi đăng nhập; hệ thống chỉ mở form xác thực khi người dùng chọn đăng nhập tại `/login`.
+- Khi một route nội bộ yêu cầu xác thực nhưng chưa có phiên, Web chuyển tới `/login?returnTo=...`; đăng nhập thành công quay lại đúng route nội bộ hợp lệ. Không chấp nhận URL ngoài hệ thống, route không thuộc allowlist hoặc route Admin đối với User thường.
 - Với `ADMIN_AUTH_DRIVER=local`, người dùng đăng nhập bằng username/password nội bộ và xem hồ sơ hiện tại.
 - Với `ADMIN_AUTH_DRIVER=nks`, mọi đăng nhập luôn kiểm tra username/email và password hash trong MongoDB trước. Chỉ khi cặp credential nội bộ không khớp mới fallback qua API NKS. Tài khoản chưa có record được tạo idempotent sau khi NKS xác thực thành công: identifier thuộc `NKS_ADMIN_IDENTIFIER` hoặc `NKS_ADMIN_IDENTIFIERS` nhận role `ADMIN`; identifier ngoài allowlist mặc định nhận role `USER` và phòng ban active có tên `NKS_DEFAULT_USER_DEPARTMENT_NAME` (vận hành hiện tại: Tài chính).
 - Sau login NKS trả `access_token`, backend gọi `POST /api/nks/user` bằng token đó để lấy hồ sơ hiện hành theo contract tham chiếu trong `bansaoprofile`. Token NKS không được trả cho frontend, lưu MongoDB hoặc ghi log. NKS từ chối login/profile thì không phát JWT nội bộ; NKS chấp nhận thì bản ghi local được đồng bộ `auth_source=NKS`, `status=ACTIVE` và tên hiển thị.
@@ -86,5 +88,5 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 
 - API, model, index và audit đúng tài liệu.
 - Test không dùng hash/mật khẩu production và không phụ thuộc thứ tự chạy.
-- UI có màn hình login, trạng thái lỗi chung; khu quản trị cho phép liệt kê, tạo, xem chi tiết, chỉnh sửa và khóa/mở khóa tài khoản LOCAL. Tài khoản NKS chỉ hiển thị trạng thái do nguồn quản lý.
+- UI có landing page public tại `/`, màn hình login và trạng thái lỗi chung tại `/login`; khu quản trị cho phép liệt kê, tạo, xem chi tiết, chỉnh sửa và khóa/mở khóa tài khoản LOCAL. Tài khoản NKS chỉ hiển thị trạng thái do nguồn quản lý.
 - Các quality gate trong `AGENTS.md` đều đạt.

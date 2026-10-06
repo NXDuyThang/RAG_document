@@ -200,6 +200,9 @@ Chỉ mục:
   short_code?: string;         // random URL-safe 144-bit; hiển thị lại link ổn định
   active: boolean;
   allow_download: boolean;
+  allow_original_view?: boolean; // thiếu trường ở record cũ: dùng allow_download
+  allow_audio?: boolean;         // ADMIN thay đổi; Audio Version READY đúng nguồn/revision; thiếu trường: false
+  allow_audio_download?: boolean; // chỉ hợp lệ khi allow_audio=true
   expires_at?: Date;
   created_by: ObjectId;
   created_at: Date;
@@ -490,3 +493,46 @@ Không đưa password, JWT, secret, toàn bộ nội dung tài liệu, embedding
 - Retry chỉ từ `FAILED`: chuyển lại `PENDING`, enqueue một job; worker claim bằng lease, tăng `processing_attempts`, xóa chunk dở dang rồi xử lý lại. Request retry đồng thời phải tạo tối đa một attempt mới.
 - Demo 1 không re-index document `READY`. Đổi model hoặc cấu hình chunking trên dữ liệu đã READY cần migration/feature riêng.
 - Chỉ chuyển `READY` sau khi số chunk và embedding hợp lệ đã được lưu đầy đủ.
+
+## 13. document_audio (F03.3)
+
+Một record hiện hành cho mỗi document, unique index `{ document_id: 1 }`. `_id`, `document_id`, `created_by` dùng ObjectId; `id` là UUID generation mới mỗi lần tạo lại/xóa. Không TTL-delete record vì cần giữ tham chiếu file để cleanup.
+
+```ts
+{
+  _id: ObjectId;
+  document_id: ObjectId;
+  id: string;
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  content_revision: number;
+  source_hash: string; // hash title + revision + canonical entries; chống re-extract dùng lại revision
+  voice_id: string;
+  voice_name: string;
+  model: string;
+  duration_seconds: number; // tổng timing alignment provider
+  sections: Array<{
+    index: number;
+    element_id: string | null;
+    text: string;
+    start_seconds: number;
+    duration_seconds: number;
+    content_type: "audio/mpeg" | "audio/wav";
+    storage_key: string;
+  }>;
+  cleanup_keys: string[];
+  created_by: ObjectId;
+  created_at: Date;
+  updated_at: Date;
+  lease_expires_at: Date;
+  error: string | null; // thông báo an toàn, không phải raw exception
+}
+```
+
+Sections là playlist file nhỏ, không ghép MP3/WAV bằng cách nối byte. `element_id` chỉ phục vụ timing/transcript của tài liệu hiện tại, không tạo quan hệ chính thức tới đoạn của tài liệu đích. API không trả storage keys/source hash/model/lease; public không trả document ID hoặc created_by. Public chỉ nhận Audio READY khớp revision và source hash hiện tại.
+
+Claim đầu tiên dùng unique document index. Tạo lại/xóa dùng compare-and-swap generation cũ và kiểm tra lease. Worker chỉ lưu khi generation/status/lease trong DB còn hiệu lực. File đã lưu dở và cleanup_keys còn lại được dọn khi retry/regenerate/delete; lỗi storage giữ record FAILED để thử lại. Play không gọi provider. Xóa document dọn Audio trước và giữ generation lock đến khi document mutation kết thúc, kể cả chưa có Audio; nếu Audio đang chạy hoặc cleanup lỗi thì từ chối xóa document để Admin thử lại sau.
+
+Audio Version: voice_id cho generation mới có namespace piper__<voice> hoặc elevenlabs__<voice>; voice_name hiển thị engine và giọng. Trường/schema không đổi; bản cũ tiếp tục phát file đã lưu.
+
+## Audio Version history — ADR-030
+Mỗi document_audio vẫn có document_id unique, generation/CAS/lease hiện hành; thêm retained_versions optional (mảng snapshot READY gồm id, document_id, status, content_revision, source_hash, voice_id/name, model, sections/storage_key, duration, created_by/at, updated_at, error). Không lồng snapshot đệ quy. Nested created_by là string ID, top-level created_by là BSON ObjectId như trước. deleting_version_id optional đánh dấu bản đang xóa để không playback phần bị dọn. Bản ghi cũ thiếu các trường này được coi lịch sử rỗng, không cần migration. Xóa riêng giữ nguyên ID/timestamp/file các bản khác. Partial files của generation FAILED được cleanup khi retry; file READY cũ không đưa vào cleanup khi tạo lại.

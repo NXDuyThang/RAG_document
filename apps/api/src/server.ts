@@ -10,6 +10,7 @@ async function start(): Promise<void> {
   await defaultRepositories.recentlyOpened.ensureIndexes();
   await defaultRepositories.bookmarks.ensureIndexes();
   await defaultRepositories.publicDocumentShares.ensureIndexes();
+  await defaultRepositories.documentAudio.ensureIndexes();
   await defaultRepositories.processingRepository.ensureIndexes();
   await defaultRepositories.relations.ensureIndexes();
   await defaultRepositories.searchRepository.ensureIndexes();

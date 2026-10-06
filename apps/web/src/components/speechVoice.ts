@@ -123,7 +123,7 @@ function mergeStandaloneListMarkers(lines: SpeechDocumentLine[]): SpeechDocument
   return merged;
 }
 
-export function buildSpeechDocumentLines(structuredDocument: StructuredDocumentDto | null | undefined, fallbackText: string): SpeechDocumentLine[] {
+export function buildSpeechDocumentLines(structuredDocument: StructuredDocumentDto | Omit<StructuredDocumentDto, "documentId"> | null | undefined, fallbackText: string): SpeechDocumentLine[] {
   const structuredLines = structuredDocument?.pages.flatMap((page) => [...page.elements].sort((left, right) => left.order - right.order).flatMap(elementLines)) ?? [];
   if (structuredLines.length > 0) return mergeStandaloneListMarkers(structuredLines);
   return splitSpeechText(fallbackText, 1800).map((text, index) => ({ id: `fallback-${index}`, type: "paragraph", text }));

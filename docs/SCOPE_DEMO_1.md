@@ -14,7 +14,8 @@
 - Nhận PDF có lớp văn bản hoặc trang scan, DOCX, DOC, XLS và XLSX.
 - Kiểm tra quyền tải lên, phần mở rộng, MIME, dung lượng và metadata bắt buộc.
 - Lưu tệp gốc trong vùng không public; lưu checksum, phiên bản và trạng thái.
-- Admin có thể phát hành/thu hồi URL public read-only riêng cho document `READY`. URL không cho tải tệp gốc, không lộ relation tới tài liệu khác và không đổi nghĩa access level `PUBLIC` nội bộ.
+- Theo F03.2 và kế hoạch public/share được yêu cầu ngày 2026-10-06, tài khoản có quyền đọc có thể phát hành URL public read-only cho document READY; creator quản lý link của mình, Admin quản lý mọi link. Grant xem/tải bản gốc và nghe/tải Audio tách riêng. Relation target chỉ trả metadata khi target có share public còn hiệu lực; target private được làm mờ. Không đổi nghĩa access level PUBLIC nội bộ.
+- Theo xác nhận mới ngày 2026-10-06, mỗi tài liệu có Audio Version do ADMIN tạo/tạo lại/xóa bằng Piper trên máy chủ hoặc ElevenLabs theo giọng được chọn. Lưu playlist âm thanh vào private storage và metadata/revision/status trong MongoDB; USER nghe ACL, public chỉ nghe bản READY hiện tại theo grant. Play chỉ phát file đã lưu. Theo ADR-030, tạo lại giữ các bản cũ cho đến khi Admin xóa; nội bộ chọn nghe lịch sử, public phát bản READY mới nhất hợp lệ. Không thêm role Manager, huấn luyện giọng hoặc Audio tóm tắt. Chi tiết ở `docs/features/F03-document-audio.md`, ADR-029.
 - Xem danh sách, chi tiết và bản trình bày PDF bằng PDF.js; PDF dùng tệp gốc, DOC/DOCX/XLS/XLSX dùng PDF rendition do LibreOffice headless tạo sau khi kiểm tra quyền. Tệp gốc vẫn có thể tải xuống, cập nhật metadata, xóa và xử lý lại.
 - Admin chỉnh sửa bản văn bản có cấu trúc dùng cho trình xem web theo kiểu soạn thảo trực tiếp (đoạn, tiêu đề, danh sách, bảng và định dạng cơ bản); thao tác này không sửa tệp gốc và không phải workflow soạn thảo/phê duyệt.
 - Trạng thái xử lý: `PENDING`, `PROCESSING`, `READY`, `FAILED`.
@@ -73,3 +74,5 @@
 Demo 1 chỉ được xem là hoàn thành khi người không có quyền không thể phát hiện tài liệu qua mọi API, search, relation, RAG và trích dẫn; đồng thời ba luồng demo trong `docs/DEMO_DATASET.md` chạy lại được từ dữ liệu seed.
 
 Vai trò, trạng thái triển khai và ranh giới của từng capability AI được định nghĩa tại `docs/AI_ROLE.md`; tài liệu này không mở rộng các mục ngoài phạm vi nêu trên.
+
+Theo ADR-031 và yêu cầu mới nhất, deployment hiện hành chỉ dùng ElevenLabs cho Audio Version; tắt Piper/VAIS1000 bằng TTS_ENABLED=false. Giữ toàn bộ cơ chế lưu file/lịch sử/nghe/tải/ACL đã triển khai.

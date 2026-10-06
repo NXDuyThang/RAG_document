@@ -11,7 +11,7 @@ export function currentProtectedDestination(location: Pick<Location, "pathname" 
 
 export function buildLoginUrl(location: Pick<Location, "pathname" | "search" | "hash">): string {
   const destination = currentProtectedDestination(location);
-  return destination ? `/?returnTo=${encodeURIComponent(destination)}` : "/";
+  return destination ? `/login?returnTo=${encodeURIComponent(destination)}` : "/login";
 }
 
 export function safeReturnTo(value: unknown, role: AuthenticatedRole): string | null {

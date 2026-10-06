@@ -169,6 +169,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   }, [doc?.ai_summary_status, doc?.status, documentId, token]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
   useEffect(() => {
+    const openAudio = (event: Event) => { if ((event as CustomEvent<string>).detail === documentId) setViewMode("AUDIO"); };
+    window.addEventListener("document-audio-open", openAudio);
+    return () => window.removeEventListener("document-audio-open", openAudio);
+  }, [documentId]);
+  useEffect(() => {
     if (!structuredDoc || !searchParams?.focus) return;
     const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(searchParams.focus!));
     if (!target) return;

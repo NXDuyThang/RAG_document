@@ -51,6 +51,23 @@ describe("DocumentSpeechService", () => {
     expect(provider.synthesize).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects stale raw text when canonical content exists", async () => {
+    const { service, processing, provider } = fixture("Nội dung đã xóa");
+    (processing.getStructuredDocument as jest.Mock).mockResolvedValue({ pages: [{ elements: [{ type: "paragraph", text: "Nội dung hiện tại" }] }] });
+    await expect(service.synthesize("doc", "Nội dung đã xóa", actor)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(provider.synthesize).not.toHaveBeenCalled();
+  });
+
+  it("does not read raw table rows or technical metadata over normalized content", async () => {
+    const { service, processing, provider } = fixture();
+    (processing.getStructuredDocument as jest.Mock).mockResolvedValue({ content_hash: "secret-hash", pages: [{ elements: [{ type: "table", text: "Bảng thô", rows: [["Hàng cũ"]], normalized_rows: [{ cells: [{ text: "Hàng mới" }] }] }] }] });
+    for (const text of ["Hàng cũ", "Bảng thô", "secret-hash"]) {
+      await expect(service.synthesize("doc", text, actor)).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    await service.synthesize("doc", "Hàng mới", actor);
+    expect(provider.synthesize).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects text outside the authorized document and documents without readable content", async () => {
     await expect(fixture().service.synthesize("doc", "Nội dung tài liệu khác", actor)).rejects.toMatchObject({ code: "CONFLICT", statusCode: 409 });
     await expect(fixture(null).service.synthesize("doc", "Nội dung AI", actor)).rejects.toMatchObject({ code: "DEPENDENCY_UNAVAILABLE", statusCode: 503 });

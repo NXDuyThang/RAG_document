@@ -139,7 +139,15 @@ const environmentSchema = {
   CHAT_RETENTION_DAYS: positiveInteger({ default: 90 }),
 
   TTS_ENABLED: booleanFlag({ default: false }),
+  PIPER_EXECUTABLE: str({ default: "" }),
+  PIPER_MODEL_PATH: str({ default: "" }),
+  PIPER_VOICE_ID: str({ default: "" }),
+  PIPER_VOICE_NAME: str({ default: "" }),
+  PIPER_VOICES: str({ default: "" }),
+  PIPER_TIMEOUT_MS: positiveInteger({ default: 60000 }),
+  DOCUMENT_AUDIO_MAX_INPUT_CHARS: positiveInteger({ default: 1800 }),
   ELEVENLABS_API_BASE_URL: url({ default: "https://api.elevenlabs.io/" }),
+  ELEVENLABS_TTS_ENABLED: booleanFlag({ default: false }),
   ELEVENLABS_API_KEY: str({ default: "" }),
   ELEVENLABS_VOICE_ID: str({ default: "" }),
   ELEVENLABS_VOICES: str({ default: "" }),
@@ -150,6 +158,10 @@ const environmentSchema = {
   ELEVENLABS_PRONUNCIATION_DICTIONARY_ID: str({ default: "" }),
   ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID: str({ default: "" }),
   TTS_CACHE_MAX_ENTRIES: positiveInteger({ default: 100 }),
+  DOCUMENT_AUDIO_MAX_SECTIONS: positiveInteger({ default: 500 }),
+  DOCUMENT_AUDIO_MAX_VERSIONS: positiveInteger({ default: 10 }),
+  DOCUMENT_AUDIO_MAX_BYTES: positiveInteger({ default: 104857600 }),
+  DOCUMENT_AUDIO_LEASE_MS: positiveInteger({ default: 600000 }),
   TTS_RATE_LIMIT_PER_MINUTE: positiveInteger({ default: 10 }),
 
   LOG_LEVEL: str({ choices: ["debug", "info", "warn", "error"] }),
@@ -218,10 +230,14 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   if (validated.OCR_ENABLED && !validated.GEMINI_OCR_MODEL.trim()) {
     throw new Error("Invalid environment variables: GEMINI_OCR_MODEL");
   }
-  if (validated.TTS_ENABLED && (!validated.ELEVENLABS_API_KEY.trim() || !validated.ELEVENLABS_VOICE_ID.trim())) {
-    throw new Error("Invalid environment variables: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID");
-  }
-  parseElevenLabsVoices(validated.ELEVENLABS_VOICE_ID, validated.ELEVENLABS_VOICES);
+  if (validated.TTS_ENABLED && (!validated.PIPER_EXECUTABLE.trim() || !validated.PIPER_MODEL_PATH.trim() || !validated.PIPER_VOICE_ID.trim() || !validated.PIPER_VOICE_NAME.trim())) throw new Error("Invalid environment variables: PIPER_EXECUTABLE, PIPER_MODEL_PATH, PIPER_VOICE_ID, PIPER_VOICE_NAME");
+  if (validated.TTS_ENABLED && validated.DOCUMENT_AUDIO_LEASE_MS <= validated.PIPER_TIMEOUT_MS) throw new Error("Invalid environment variables: DOCUMENT_AUDIO_LEASE_MS must exceed PIPER_TIMEOUT_MS");
+  if (validated.TTS_ENABLED) parsePiperVoices(validated.PIPER_VOICE_ID, validated.PIPER_VOICE_NAME, validated.PIPER_MODEL_PATH, validated.PIPER_VOICES);
+  if (validated.ELEVENLABS_TTS_ENABLED && (!validated.ELEVENLABS_API_KEY.trim() || !/^[A-Za-z0-9_-]{1,116}$/u.test(validated.ELEVENLABS_VOICE_ID.trim()))) throw new Error("Invalid environment variables: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID");
+  if (validated.ELEVENLABS_TTS_ENABLED && validated.DOCUMENT_AUDIO_LEASE_MS <= validated.ELEVENLABS_TIMEOUT_MS) throw new Error("Invalid environment variables: DOCUMENT_AUDIO_LEASE_MS must exceed ELEVENLABS_TIMEOUT_MS");
+  const elevenVoices = parseElevenLabsVoices(validated.ELEVENLABS_VOICE_ID, validated.ELEVENLABS_VOICES);
+  if (validated.ELEVENLABS_TTS_ENABLED && elevenVoices.some((voice) => voice.id.length > 116)) throw new Error("Invalid environment variables: ELEVENLABS_VOICES");
+  if (validated.TTS_ENABLED && parsePiperVoices(validated.PIPER_VOICE_ID, validated.PIPER_VOICE_NAME, validated.PIPER_MODEL_PATH, validated.PIPER_VOICES).some((voice) => voice.id.length > 121)) throw new Error("Invalid environment variables: PIPER_VOICES");
   if (Boolean(validated.ELEVENLABS_PRONUNCIATION_DICTIONARY_ID.trim()) !== Boolean(validated.ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID.trim())) {
     throw new Error("Invalid environment variables: ELEVENLABS_PRONUNCIATION_DICTIONARY_ID, ELEVENLABS_PRONUNCIATION_DICTIONARY_VERSION_ID");
   }
@@ -231,6 +247,23 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
 
 export function parseNksAdminIdentifiers(primary: string, additional: string): string[] {
   return [...new Set([primary, ...additional.split(",")].map((value) => value.trim().toLowerCase()).filter(Boolean))];
+}
+
+export function parsePiperVoices(defaultVoiceId: string, defaultName: string, defaultModelPath: string, configured: string): Array<{ id: string; name: string; modelPath: string; speakerId?: number }> {
+  const invalid = () => new Error("Invalid environment variables: PIPER_VOICES");
+  let entries: unknown = [];
+  if (configured.trim()) { try { entries = JSON.parse(configured); } catch { throw invalid(); } }
+  if (!Array.isArray(entries)) throw invalid();
+  const result = [{ id: defaultVoiceId, name: defaultName, modelPath: defaultModelPath }, ...entries].map((entry: unknown) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw invalid();
+    const value = entry as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["id", "name", "modelPath", "speakerId"].includes(key))) throw invalid();
+    if (typeof value.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(value.id) || typeof value.name !== "string" || !value.name.trim() || value.name.trim().length > 80 || typeof value.modelPath !== "string" || !value.modelPath.trim().endsWith(".onnx") || value.modelPath.includes("\0") || /^https?:/iu.test(value.modelPath.trim())) throw invalid();
+    if (value.speakerId !== undefined && (typeof value.speakerId !== "number" || !Number.isSafeInteger(value.speakerId) || value.speakerId < 0)) throw invalid();
+    return { id: value.id, name: value.name.trim(), modelPath: value.modelPath.trim(), ...(typeof value.speakerId === "number" ? { speakerId: value.speakerId } : {}) };
+  });
+  if (new Set(result.map((voice) => voice.id)).size !== result.length) throw invalid();
+  return result;
 }
 
 export function parseElevenLabsVoices(defaultVoiceId: string, configured: string): Array<{ id: string; name: string }> {

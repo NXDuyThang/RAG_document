@@ -148,3 +148,34 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-30; mở rộng ADR-021/ADR-023.
 - Quyết định: User có thể phát hành liên kết public cho document `READY` mà User đang có quyền đọc. User chỉ cấu hình hoặc thu hồi share do chính mình tạo; nếu share active thuộc tài khoản khác thì chỉ được sao chép URL. Admin quản lý được mọi share và mỗi document vẫn chỉ có một share active.
 - Lý do: popup Chia sẻ của User cần cùng khả năng phát hành như Admin nhưng không được vượt ACL hiện tại hoặc chiếm quyền quản lý liên kết của tài khoản khác.
+## ADR-026 — DocumentAudio lưu bền vững và public playback (2026-10-06)
+
+Trạng thái: lifecycle lưu file được khôi phục theo ADR-028; provider ElevenLabs được thay bằng Piper nội bộ. ADR-027 đã bị thay thế sau xác nhận mô hình Audio Version.
+
+- Accepted theo yêu cầu trực tiếp triển khai phần còn thiếu trong `ke-hoach-public-share-audio.md`. Dùng MongoDB collection document_audio và StorageService hiện có; SpeechProvider ElevenLabs tiếp tục là boundary text → audio, không thêm công nghệ/dependency.
+- Một phiên bản hiện hành gồm playlist sections có timing/source element, revision/source hash và trạng thái. Admin generate một lần, người đọc phát file đã lưu. Public không dùng Web Speech hoặc generation endpoint. Worker nền có lease và generation CAS; job gián đoạn được Admin retry sau hết lease.
+- Share thêm grant nghe/tải Audio, xem bản gốc độc lập download; public thêm tab Liên kết và danh mục theo kế hoạch mới. Giữ compatibility grants của link cũ. Không mở rộng RAG, user roles, Audio tóm tắt hoặc relation anchor.
+
+## ADR-027 — Trở lại giọng đọc trình duyệt (2026-10-06)
+
+Trạng thái: Superseded bởi ADR-028 sau khi người dùng làm rõ yêu cầu Audio Version, không phải nút đọc TTS.
+
+- Accepted theo yêu cầu trực tiếp: dùng Browser để đọc như trước, không dùng API ElevenLabs. Player dùng Web Speech API chung nội bộ/public; production không khởi tạo SpeechProvider, TTS_ENABLED cũ không bật lại ElevenLabs.
+- Nút phát tạo giọng tại trình duyệt; không lưu/xuất file âm thanh. Không thêm engine, dependency hoặc dịch vụ TTS khác. Các giọng thiết bị có thể xử lý cục bộ hoặc online theo browser/OS.
+- allow_audio cho phép public đọc nội dung mà không cần stored audio READY. Popup gửi allow_audio_download=false; file legacy/API và ACL giữ tương thích. Không xóa collection/storage cũ. Thời lượng/seek theo nội dung là ước tính, không phải media timing.
+
+## ADR-028 — Audio Version với bộ máy giọng đọc nội bộ (2026-10-06)
+
+- Accepted theo xác nhận mới: mỗi tài liệu có bản Audio do người quản lý tạo/quản lý/chọn chia sẻ. Khôi phục lifecycle stored Audio của ADR-026; thay ElevenLabs bằng Piper executable qua SpeechProvider. Browser chỉ phát file đã lưu, không phải nguồn tạo Audio Version.
+- Backend Node/Express và MongoDB/private StorageService giữ nguyên. Piper tạo WAV PCM trên host, text qua stdin và spawn không shell; model/executable/voice/timeout/giới hạn input cấu hình môi trường. Không dùng dịch vụ TTS ngoài hoặc API key; không thêm dependency npm. Runtime/model native được cài riêng, cần tài nguyên CPU/RAM và giữ thông tin nguồn/license của model.
+- WAV duration đo từ fmt/data chunks, không có alignment từng từ. Giữ transcript/seek theo section và bản Audio chỉ READY khi mọi section đã lưu hợp lệ.
+- ADMIN tạo/tạo lại/retry/xóa và quyết định grant nghe/tải Audio. USER chỉ nghe ACL, không thay đổi grant Audio kể cả link do mình tạo (giữ nguyên grant khi sửa quyền bản gốc/expiry). Public chỉ phát/tải theo grant, share còn hiệu lực và nguồn/revision hiện tại. allow_audio yêu cầu saved Audio READY; Play không gọi engine. Không tạo role mới hoặc voice training.
+
+## ADR-029 — Khôi phục ElevenLabs cùng Piper (2026-10-06)
+Yêu cầu mới cho phép ADMIN chọn ElevenLabs hoặc Piper khi tạo Audio Version. ELEVENLABS_TTS_ENABLED độc lập TTS_ENABLED (Piper). Catalogue có namespace; không fallback giữa providers. Playlist vẫn lưu private, metadata MongoDB và quyền nghe/tải giữ nguyên. Chỉ generation gọi provider, Play phát file đã lưu. Không khôi phục endpoint TTS trực tiếp cho người đọc.
+
+## ADR-030 — Giữ bản âm thanh cũ khi tạo lại (2026-10-06)
+Theo yêu cầu trực tiếp, tạo lại thêm bản READY mới và giữ các bản cũ đến khi ADMIN xóa riêng. Metadata lịch sử retained_versions nằm trong document_audio; private playback đọc theo ID sau ACL. Public dùng READY mới nhất hợp lệ, vẫn nghe bản cũ trong lúc generation mới chưa hoàn tất. Không công khai lịch sử. DELETE /documents/{documentId}/audio/{audioId} xóa riêng; DELETE gốc và xóa tài liệu dọn tất cả. Giới hạn số bản cấu hình DOCUMENT_AUDIO_MAX_VERSIONS, đạt giới hạn từ chối tạo thêm 409, không tự xóa bản nào.
+
+## ADR-031 — Deployment chỉ dùng ElevenLabs (2026-10-06)
+Người dùng xác nhận không cần VAIS1000 khi triển khai Render Free, vẫn dùng ElevenLabs. Tắt TTS_ENABLED (Piper), bật ELEVENLABS_TTS_ENABLED; không cài/download engine/model trên deployment. Adapter Piper giữ làm mã tùy chọn, không được khởi tạo hoặc load model khi flag false. Không đổi lưu file/lịch sử/phân quyền Audio Version. Credit khả dụng của key cần đủ cho generation.

@@ -1,199 +1,54 @@
-"use client";
-import { FormEvent, useState } from "react";
-import type { LoginResponse } from "@document-rag/contracts";
-import { ACCOUNT_PROFILE_STORAGE_KEY } from "../components/AccountIdentity";
-import { postLoginDestination } from "../components/authNavigation";
-import { AUTH_SERVICE_MESSAGE, loginErrorMessage } from "./loginError";
+const features = [
+  { icon: "⌕", title: "Tìm kiếm chính xác", description: "Tìm theo metadata, từ khóa hoặc ngữ nghĩa trong phạm vi tài liệu bạn được phép xem." },
+  { icon: "✦", title: "Hỏi đáp có nguồn", description: "Nhận câu trả lời từ kho nội bộ cùng trích dẫn để đối chiếu nội dung nhanh chóng." },
+  { icon: "◇", title: "Tài liệu có cấu trúc", description: "Đọc nội dung, bảng biểu, bản gốc, tóm tắt và các tài liệu liên quan trên một giao diện." },
+  { icon: "◎", title: "Phân quyền xuyên suốt", description: "Quyền truy cập được kiểm tra tại backend trước tìm kiếm, xem nội dung và trả trích dẫn." },
+];
 
-export default function LoginPage({ searchParams }: { searchParams?: { returnTo?: string | string[] } }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [passwordVisible, setPasswordVisible] = useState(false);
-  
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError("");
-    const data = new FormData(event.currentTarget);
-    try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST", 
-        headers: { "content-type": "application/json" }, 
-        body: JSON.stringify({ username: data.get("username"), password: data.get("password") }) 
-      });
-      if (!response.ok) {
-        setError(loginErrorMessage(response.status));
-        return;
-      }
-      const body = await response.json() as LoginResponse;
-      sessionStorage.setItem("access_token", body.data.access_token);
-      sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
-      window.location.href = postLoginDestination(searchParams?.returnTo, body.data.user.role);
-    } catch {
-      setError(AUTH_SERVICE_MESSAGE);
-    } finally { 
-      setBusy(false); 
-    }
-  }
+function DocumentLogo() {
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></svg>;
+}
 
-  return (
-    <>
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(-20px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        body { margin: 0; padding: 0; }
-        .login-wrapper {
-          min-height: 100vh;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background: #0f172a;
-          background-image: 
-            radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), 
-            radial-gradient(at 50% 0%, hsla(225,39%,30%,0.2) 0, transparent 50%), 
-            radial-gradient(at 100% 0%, hsla(339,49%,30%,0.2) 0, transparent 50%);
-          font-family: 'Inter', sans-serif;
-          margin: 0;
-          color: white;
-        }
-        .login-card {
-          background: rgba(30, 41, 59, 0.7);
-          backdrop-filter: blur(12px);
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          padding: 48px;
-          border-radius: 24px;
-          width: 100%;
-          max-width: 440px;
-          box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-          animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .login-title {
-          font-size: 2rem;
-          font-weight: 800;
-          margin-bottom: 8px;
-          background: linear-gradient(to right, #60a5fa, #a78bfa);
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-          text-align: center;
-          margin-top: 0;
-        }
-        .login-subtitle {
-          color: #94a3b8;
-          text-align: center;
-          margin-bottom: 32px;
-          font-size: 0.95rem;
-        }
-        .input-group {
-          margin-bottom: 24px;
-        }
-        .input-group label {
-          display: block;
-          margin-bottom: 8px;
-          color: #cbd5e1;
-          font-size: 0.9rem;
-          font-weight: 500;
-        }
-        .input-group input {
-          width: 100%;
-          padding: 14px 16px;
-          background: rgba(15, 23, 42, 0.6);
-          border: 1px solid #334155;
-          border-radius: 12px;
-          color: white;
-          font-size: 1rem;
-          transition: all 0.2s;
-          outline: none;
-          box-sizing: border-box;
-        }
-        .input-group input:focus {
-          border-color: #3b82f6;
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
-          background: rgba(15, 23, 42, 0.8);
-        }
-        .password-input-wrap {
-          position: relative;
-        }
-        .password-input-wrap input {
-          padding-right: 56px;
-        }
-        .password-visibility-btn {
-          position: absolute;
-          top: 0;
-          right: 8px;
-          bottom: 0;
-          display: grid;
-          place-items: center;
-          width: 40px;
-          height: 40px;
-          margin: auto 0;
-          padding: 0;
-          color: #93c5fd;
-          border: 0;
-          background: transparent;
-          cursor: pointer;
-        }
-        .password-visibility-btn svg { display: block; width: 21px; height: 21px; }
-        .password-visibility-btn:hover { color: #dbeafe; }
-        .password-visibility-btn:focus-visible { outline: 2px solid #60a5fa; border-radius: 6px; }
-        .login-btn {
-          width: 100%;
-          padding: 14px;
-          background: linear-gradient(135deg, #2563eb, #4f46e5);
-          color: white;
-          border: none;
-          border-radius: 12px;
-          font-size: 1rem;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.2s;
-          margin-top: 8px;
-        }
-        .login-btn:hover:not(:disabled) {
-          transform: translateY(-2px);
-          box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.4);
-        }
-        .login-btn:disabled {
-          opacity: 0.7;
-          cursor: not-allowed;
-        }
-        .error-message {
-          background: rgba(239, 68, 68, 0.1);
-          color: #f87171;
-          padding: 12px;
-          border-radius: 8px;
-          border: 1px solid rgba(239, 68, 68, 0.2);
-          margin-bottom: 24px;
-          font-size: 0.9rem;
-          text-align: center;
-        }
-      `}} />
-      <div className="login-wrapper">
-        <div className="login-card">
-          <h1 className="login-title">Đăng nhập</h1>
-          <p className="login-subtitle">Kho tài liệu nội bộ và quản trị hệ thống</p>
-          
-          <form onSubmit={login}>
-            {error && <div className="error-message" role="alert">{error}</div>}
-            
-            <div className="input-group">
-              <label>Tên đăng nhập hoặc email</label>
-              <input name="username" minLength={3} maxLength={254} required autoComplete="username" placeholder="Nhập tên đăng nhập hoặc email..." />
-            </div>
-            
-            <div className="input-group">
-              <label>Mật khẩu</label>
-              <div className="password-input-wrap"><input name="password" type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder="••••••••" /><button type="button" className="password-visibility-btn" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible
-                ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 4.2A10.7 10.7 0 0112 4c5 0 9 5 9 8a10.2 10.2 0 01-2 3.5"/><path d="M6.6 6.6C4.4 8 3 10.3 3 12c0 3 4 8 9 8a9.8 9.8 0 004.1-.9"/></svg>
-                : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>}
-              </button></div>
-            </div>
-            
-            <button className="login-btn" disabled={busy}>
-              {busy ? "Đang xử lý..." : "Đăng nhập hệ thống"}
-            </button>
-          </form>
+export default function HomePage() {
+  return <main className="landing-page">
+    <header className="landing-header">
+      <a className="landing-brand" href="/" aria-label="Hệ thống tài liệu nội bộ"><span><DocumentLogo /></span><strong>Hệ thống Tài liệu</strong></a>
+      <nav aria-label="Điều hướng trang giới thiệu"><a href="#tinh-nang">Tính năng</a><a href="#bao-mat">Bảo mật</a><a className="landing-login-link" href="/login">Đăng nhập</a></nav>
+    </header>
+
+    <section className="landing-hero">
+      <div className="landing-hero-copy">
+        <span className="landing-eyebrow">KHÔNG GIAN LÀM VIỆC VỚI TÀI LIỆU</span>
+        <h1>Kho tài liệu tập trung.<br /><span>Thông tin trong tầm tay.</span></h1>
+        <p>Tìm kiếm, đọc và hỏi đáp về tài liệu nội bộ trong một không gian làm việc. Kết quả đi kèm nguồn để bạn dễ dàng đối chiếu.</p>
+        <div className="landing-hero-actions"><a className="landing-primary-cta" href="/login">Đăng nhập hệ thống <span aria-hidden="true">→</span></a><a className="landing-secondary-cta" href="#tinh-nang">Khám phá tính năng</a></div>
+        <div className="landing-assurance"><span>✓ Tài liệu nội bộ</span><span>✓ Trích dẫn nguồn</span><span>✓ Kiểm soát truy cập</span></div>
+      </div>
+
+      <div className="landing-product-preview" aria-label="Minh họa giao diện tìm kiếm tài liệu">
+        <div className="landing-preview-top"><span><i /><i /><i /></span><small>Kho tài liệu nội bộ</small><b>MINH HỌA</b></div>
+        <div className="landing-preview-search"><span aria-hidden="true">⌕</span><span>Tìm quy trình, biểu mẫu, hướng dẫn…</span><kbd>Enter</kbd></div>
+        <div className="landing-preview-body">
+          <aside><span className="active">Kho tài liệu</span><span>Tìm kiếm</span><span>Hỏi đáp</span><span>Liên kết chia sẻ</span></aside>
+          <div className="landing-preview-results">
+            <div className="landing-preview-summary"><span>Tài liệu mẫu</span><small>Minh họa kết quả tìm kiếm</small></div>
+            <article><span className="landing-file-badge">PDF</span><div><strong>Quy trình quản lý tài liệu nội bộ</strong><p>Hướng dẫn tiếp nhận, phân loại và lưu trữ tài liệu…</p><small>Cập nhật gần đây · Phiên bản 2.1</small></div></article>
+            <article><span className="landing-file-badge docx">DOCX</span><div><strong>Hướng dẫn vận hành hệ thống</strong><p>Các bước thực hiện và thông tin hỗ trợ người dùng…</p><small>Tài liệu liên quan · Phiên bản 1.4</small></div></article>
+          </div>
         </div>
       </div>
-    </>
-  );
+    </section>
+
+    <section className="landing-section" id="tinh-nang">
+      <div className="landing-section-heading"><span>NỀN TẢNG TRI THỨC TẬP TRUNG</span><h2>Một luồng làm việc xuyên suốt với tài liệu</h2><p>Từ tìm kiếm đến đọc, đối chiếu và hỏi đáp, mọi thao tác đều tôn trọng quyền hiện tại của người dùng.</p></div>
+      <div className="landing-feature-grid">{features.map((feature) => <article key={feature.title}><span aria-hidden="true">{feature.icon}</span><h3>{feature.title}</h3><p>{feature.description}</p></article>)}</div>
+    </section>
+
+    <section className="landing-security" id="bao-mat">
+      <div><span className="landing-security-icon" aria-hidden="true">⌾</span><div><small>QUYỀN TRUY CẬP RÕ RÀNG</small><h2>Đúng tài liệu. Đúng người.</h2><p>Tài liệu và kết quả hỏi đáp được hiển thị theo quyền truy cập của bạn. Đăng nhập bằng tài khoản được cấp để bắt đầu làm việc.</p></div></div>
+      <a href="/login">Truy cập không gian làm việc <span aria-hidden="true">→</span></a>
+    </section>
+
+    <footer className="landing-footer"><a className="landing-brand" href="/"><span><DocumentLogo /></span><strong>Hệ thống Tài liệu</strong></a><p>Kho tri thức nội bộ dành cho doanh nghiệp.</p><a href="/login">Đăng nhập</a></footer>
+  </main>;
 }
