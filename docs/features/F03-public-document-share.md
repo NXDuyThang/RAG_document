@@ -15,8 +15,10 @@ Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL và p
 - Download public chỉ hoạt động khi `allow_download=true`; ẩn nút phía frontend không thay thế kiểm tra backend.
 - Public DTO không trả document ID, ACL, storage key, checksum hoặc media nội bộ. Relation chỉ trả metadata target khi target có public share còn hiệu lực; target private chỉ trả trạng thái yêu cầu đăng nhập.
 - Public route đặt `no-store`, `noindex`, `no-referrer`; không dùng Admin layout và không có CRUD/RAG/debug.
-- Public viewer có `Thông tin`, `Nội dung`, `Liên kết`, `Bản gốc`, `Tóm tắt`; `Âm thanh` chỉ hiện khi share bật grant và có DocumentAudio hiện tại READY. Player phát playlist đã lưu, không gọi Web Speech/TTS khi Play. `Bản gốc` dùng allow_original_view với PDF hoặc Office rendition. Theo yêu cầu kế hoạch ngày 2026-10-06, danh sách relation được đặt riêng ở tab Liên kết, không ở cuối nội dung.
+- Theo yêu cầu mới nhất ngày 2026-10-07, public viewer có ba tab `Thông tin`, `Nội dung`, `Bản gốc`. Danh sách liên kết nằm dưới mô tả trong `Thông tin`. Tab `Nội dung` có nút `Âm thanh` (chỉ khi share bật grant và có DocumentAudio hiện tại READY) và `Tóm tắt` (trừ khi DISABLED) để mở panel phía trên văn bản; mặc định đóng, mở một panel tại một thời điểm, bấm lại hoặc `Đóng` để ẩn. Rời tab Nội dung đóng panel và dừng player. Player phát playlist đã lưu, không gọi Web Speech/TTS khi Play. `Bản gốc` dùng allow_original_view với PDF hoặc Office rendition.
 - Lỗi public được phân biệt: `NOT_FOUND`, `EXPIRED`, `REVOKED`, `DOCUMENT_ARCHIVED`.
+- Theo yêu cầu mới nhất ngày 2026-10-08, tiêu đề tài liệu căn giữa header ngang với Hệ thống Tài liệu, loại tệp đứng ngay trước tiêu đề. Nhãn Chế độ chỉ đọc nằm tại vị trí tiêu đề cũ trong card, nút Tải bản gốc nằm bên phải cùng hàng với nhãn và chỉ xuất hiện khi allow_download=true. Trên màn hình hẹp, nhóm loại tệp/tiêu đề xuống hàng riêng và vẫn căn giữa; hàng tab có thể cuộn ngang.
+- Header không hiển thị dòng mô tả hoặc câu mặc định “Tài liệu được chia sẻ ở chế độ chỉ đọc”; mô tả vẫn nằm trong tab Thông tin. Thương hiệu Hệ thống Tài liệu dùng cùng lớp landing-brand, font và icon document động 22px như trang chủ (hover/focus, tôn trọng reduced motion); chữ dùng màu tối phù hợp nền sáng của trang chia sẻ.
 
 ## API
 
@@ -37,6 +39,6 @@ Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL và p
 - Link ổn định khi cập nhật; revoke/expire có hiệu lực ở request kế tiếp.
 - `allow_download=false` bị chặn trực tiếp ở API; `true` tải được.
 - Public relation không lộ title/code/summary/note của target private; target có share hợp lệ mới được trả metadata và short code.
-- Public viewer không dựng danh sách relation ở cuối nội dung; giữ inline preview và tab Liên kết riêng. Target private không lộ metadata; tab riêng chỉ có thông báo chung và nút đăng nhập.
-- Public viewer không mở bản gốc khi allow_original_view=false, không tải khi allow_download=false; tab Audio chỉ có khi allow_audio=true và phiên bản Audio READY hiện tại. Người quản lý tạo bản Audio trước khi cấp grant nghe/tải; public chỉ phát file đã lưu, không gọi engine TTS.
+- Public viewer không dựng danh sách relation ở cuối nội dung; giữ inline preview, đặt danh sách ở tab Thông tin. Target private không lộ metadata; chỉ có thông báo chung và nút đăng nhập.
+- Public viewer không mở bản gốc khi allow_original_view=false, không tải khi allow_download=false; nút Âm thanh trong Nội dung chỉ có khi allow_audio=true và phiên bản Audio READY hiện tại. Kiểm tra đóng/mở/chuyển panel Âm thanh và Tóm tắt, rời tab dừng audio. Người quản lý tạo bản Audio trước khi cấp grant nghe/tải; public chỉ phát file đã lưu, không gọi engine TTS.
 - Theo xác nhận Audio Version (ADR-028), chỉ ADMIN được thay đổi allow_audio/allow_audio_download. USER quản lý share của mình có thể giữ nguyên grant Audio do Admin đã cấp khi sửa quyền bản gốc/expiry, nhưng không tự cấp hoặc thay đổi quyền Audio.

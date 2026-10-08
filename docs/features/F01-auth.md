@@ -11,6 +11,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 ## 3. Ca sử dụng
 
 - Khách truy cập `/` xem trang giới thiệu public trước khi đăng nhập; hệ thống chỉ mở form xác thực khi người dùng chọn đăng nhập tại `/login`.
+- Khi trình duyệt có tài khoản đã ghi nhớ, `/login` mặc định hiện avatar, “Xin chào” và tên hiển thị của tài khoản gần nhất, ẩn ô identifier và không hiện email. Icon chuyển tài khoản mở danh sách tên/avatar đã lưu và “Đăng nhập bằng tài khoản khác”; chọn tài khoản khác mở lại ô username/email. Đổi tài khoản xóa mật khẩu đang nhập; tài khoản đã lưu vẫn phải xác thực bằng mật khẩu, không lưu mật khẩu hoặc JWT vào localStorage.
 - Khi một route nội bộ yêu cầu xác thực nhưng chưa có phiên, Web chuyển tới `/login?returnTo=...`; đăng nhập thành công quay lại đúng route nội bộ hợp lệ. Không chấp nhận URL ngoài hệ thống, route không thuộc allowlist hoặc route Admin đối với User thường.
 - Với `ADMIN_AUTH_DRIVER=local`, người dùng đăng nhập bằng username/password nội bộ và xem hồ sơ hiện tại.
 - Với `ADMIN_AUTH_DRIVER=nks`, mọi đăng nhập luôn kiểm tra username/email và password hash trong MongoDB trước. Chỉ khi cặp credential nội bộ không khớp mới fallback qua API NKS. Tài khoản chưa có record được tạo idempotent sau khi NKS xác thực thành công: identifier thuộc `NKS_ADMIN_IDENTIFIER` hoặc `NKS_ADMIN_IDENTIFIERS` nhận role `ADMIN`; identifier ngoài allowlist mặc định nhận role `USER` và phòng ban active có tên `NKS_DEFAULT_USER_DEPARTMENT_NAME` (vận hành hiện tại: Tài chính).

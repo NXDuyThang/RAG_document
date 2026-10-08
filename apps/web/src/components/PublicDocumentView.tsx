@@ -16,7 +16,8 @@ const errorMessages: Record<string, string> = {
   REVOKED: "Liên kết này không còn khả dụng.",
   DOCUMENT_ARCHIVED: "Tài liệu hiện không còn khả dụng.",
 };
-type ViewMode = "INFO" | "TEXT" | "AUDIO" | "ORIGINAL" | "SUMMARY" | "LINKS";
+type ViewMode = "INFO" | "TEXT" | "ORIGINAL";
+type ContentPanel = "AUDIO" | "SUMMARY" | null;
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -30,11 +31,12 @@ function formatBytes(bytes: number) {
 export default function PublicDocumentView({ shareToken }: { shareToken: string }) {
   const [document, setDocument] = useState<PublicDocumentResponse["data"]>();
   const [viewMode, setViewMode] = useState<ViewMode>("INFO");
+  const [contentPanel, setContentPanel] = useState<ContentPanel>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    setDocument(undefined); setError(""); setViewMode("INFO");
+    setDocument(undefined); setError(""); setViewMode("INFO"); setContentPanel(null);
     void fetch(`${apiBase}/public/documents/${encodeURIComponent(shareToken)}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(errorMessages[body.error?.code] ?? "Không thể mở liên kết này."); }
@@ -47,20 +49,21 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
 
   return <main className="public-document-page">
     <header className="public-document-header">
-      <a href="/" aria-label="Hệ thống Tài liệu"><span className="public-document-logo" aria-hidden="true"><AnimatedIcon name="document" size={22} /></span><strong>Hệ thống Tài liệu</strong></a>
-      <div className="public-document-header-actions"><span>Chế độ chỉ đọc</span>{document?.allow_download && <a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><AnimatedIcon name="download" size={20} />Tải bản gốc</a>}</div>
+      <a className="landing-brand" href="/" aria-label="Hệ thống Tài liệu"><span aria-hidden="true"><AnimatedIcon animated name="document" size={22} /></span><strong>Hệ thống Tài liệu</strong></a>
+      {document && <div className="public-document-heading"><span className="public-document-file-type">{document.file_type}</span><h1 className="public-document-header-title">{document.title}</h1></div>}
     </header>
     {error ? <section className="public-document-error" role="alert"><h1>Không thể mở tài liệu</h1><p>{error}</p><a className="btn-secondary" href="/">Về trang chủ</a></section>
       : !document ? <p className="public-document-loading">Đang tải tài liệu…</p>
         : <article className="public-document-card">
-          <header className="public-document-title"><span>{document.file_type}</span><div><h1>{document.title}</h1><p>{document.description || "Tài liệu được chia sẻ ở chế độ chỉ đọc"}</p></div></header>
+          <header className="public-document-title">
+            <div className="public-document-title-actions"><span className="public-document-readonly">Chế độ chỉ đọc</span>{document.allow_download && <a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><AnimatedIcon name="download" size={20} />Tải bản gốc</a>}</div>
+          </header>
+          <div className="public-document-toolbar">
           <div className="public-document-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
-            <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => setViewMode("INFO")}>Thông tin</button>
+            <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => { setViewMode("INFO"); setContentPanel(null); }}>Thông tin</button>
             <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}>Nội dung</button>
-            {document.allow_audio && document.audio?.status === "READY" && <button type="button" role="tab" aria-selected={viewMode === "AUDIO"} className={viewMode === "AUDIO" ? "active" : ""} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>}
-            <button type="button" role="tab" aria-selected={viewMode === "ORIGINAL"} className={viewMode === "ORIGINAL" ? "active" : ""} disabled={!(document.allow_original_view ?? document.allow_download)} title={!(document.allow_original_view ?? document.allow_download) ? "Chủ liên kết chưa cho phép xem bản gốc" : undefined} onClick={() => setViewMode("ORIGINAL")}>Bản gốc</button>
-            <button type="button" role="tab" aria-selected={viewMode === "LINKS"} className={viewMode === "LINKS" ? "active" : ""} onClick={() => setViewMode("LINKS")}>Liên kết</button>
-            {document.ai_summary_status !== "DISABLED" && <button type="button" role="tab" aria-selected={viewMode === "SUMMARY"} className={viewMode === "SUMMARY" ? "active" : ""} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>}
+            <button type="button" role="tab" aria-selected={viewMode === "ORIGINAL"} className={viewMode === "ORIGINAL" ? "active" : ""} disabled={!(document.allow_original_view ?? document.allow_download)} title={!(document.allow_original_view ?? document.allow_download) ? "Chủ liên kết chưa cho phép xem bản gốc" : undefined} onClick={() => { setViewMode("ORIGINAL"); setContentPanel(null); }}>Bản gốc</button>
+          </div>
           </div>
           {viewMode === "INFO" ? <section className="public-document-panel public-document-info" role="tabpanel">
             <dl>
@@ -73,10 +76,7 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
               <div><dt>Cập nhật</dt><dd>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(document.updated_at))}</dd></div>
             </dl>
             <div className="public-document-description"><h2>Mô tả</h2><p>{document.description || "Chưa có mô tả cho tài liệu này."}</p></div>
-          </section> : viewMode === "TEXT" ? <section className="public-document-panel public-document-content" role="tabpanel" aria-label="Nội dung tài liệu"><PublicStructuredDocumentView apiBase={apiBase} shareToken={shareToken} document={document} /></section>
-            : viewMode === "AUDIO" && document.allow_audio && document.audio?.status === "READY" ? <section className="public-document-panel" role="tabpanel"><PublicDocumentAudioPlayer document={document} sectionBase={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/audio/${document.audio.id}/sections`} /></section>
-              : viewMode === "ORIGINAL" && (document.allow_original_view ?? document.allow_download) ? <section className="public-document-panel public-document-original" role="tabpanel"><PublicOriginalDocumentViewer apiBase={apiBase} shareToken={shareToken} title={document.title} /></section>
-                : viewMode === "LINKS" ? <section className="public-document-panel public-document-links" role="tabpanel" aria-label="Tài liệu liên kết">
+            <section className="public-document-links" aria-label="Tài liệu liên kết">
                   <header className="public-links-heading"><h2>Tài liệu liên kết</h2><p>Các tài liệu được liên kết với tài liệu đang xem.</p></header>
                   {document.relations.length === 0 ? <div className="public-links-empty"><AnimatedIcon name="share" size={36} /><h3>Chưa có tài liệu liên kết</h3><p>Các tài liệu liên kết sẽ xuất hiện tại đây khi được bổ sung.</p></div> : <div className="public-related-list">{document.relations.map((relation, index) => <article key={index} className="public-related-card">
                     {relation.requires_login ? <><h3>Tài liệu yêu cầu quyền truy cập</h3><p>Đăng nhập để xem theo quyền được cấp.</p><a className="public-related-login" href="/login">Đăng nhập <AnimatedIcon name="arrow" size={20} /></a></> : <>
@@ -86,8 +86,20 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
                     </>}
                   </article>)}</div>}
                 </section>
-                : viewMode === "SUMMARY" ? <section className="public-document-panel public-document-summary" role="tabpanel"><DocumentAiSummary document={{ status: "READY", ai_summary: document.ai_summary, ai_summary_status: document.ai_summary_status }} /></section>
-                  : <p className="public-document-unavailable" role="tabpanel">Chế độ xem này không khả dụng với liên kết hiện tại.</p>}
+          </section> : viewMode === "TEXT" ? <section className="public-document-panel public-document-content" role="tabpanel" aria-label="Nội dung tài liệu">
+            {(document.allow_audio && document.audio?.status === "READY" || document.ai_summary_status !== "DISABLED") && <div className="public-content-tools" role="group" aria-label="Công cụ đọc tài liệu">
+              {document.allow_audio && document.audio?.status === "READY" && <button type="button" aria-expanded={contentPanel === "AUDIO"} aria-controls="public-content-audio" onClick={() => setContentPanel((panel) => panel === "AUDIO" ? null : "AUDIO")}><AnimatedIcon name="volume" size={20} />Âm thanh</button>}
+              {document.ai_summary_status !== "DISABLED" && <button type="button" aria-expanded={contentPanel === "SUMMARY"} aria-controls="public-content-summary" onClick={() => setContentPanel((panel) => panel === "SUMMARY" ? null : "SUMMARY")}><AnimatedIcon name="chat" size={20} />Tóm tắt</button>}
+            </div>}
+            {contentPanel && <div className="public-content-panel">
+              <button type="button" className="public-content-panel-close" aria-label="Đóng panel" onClick={() => setContentPanel(null)}><AnimatedIcon name="close" size={20} />Đóng</button>
+              {contentPanel === "AUDIO" && document.allow_audio && document.audio?.status === "READY" && <section id="public-content-audio" aria-label="Âm thanh tài liệu"><PublicDocumentAudioPlayer document={document} sectionBase={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/audio/${document.audio.id}/sections`} /></section>}
+              {contentPanel === "SUMMARY" && document.ai_summary_status !== "DISABLED" && <section id="public-content-summary" className="public-document-summary" aria-label="Tóm tắt tài liệu"><DocumentAiSummary document={{ status: "READY", ai_summary: document.ai_summary, ai_summary_status: document.ai_summary_status }} /></section>}
+            </div>}
+            <PublicStructuredDocumentView apiBase={apiBase} shareToken={shareToken} document={document} />
+          </section>
+            : viewMode === "ORIGINAL" && (document.allow_original_view ?? document.allow_download) ? <section className="public-document-panel public-document-original" role="tabpanel"><PublicOriginalDocumentViewer apiBase={apiBase} shareToken={shareToken} title={document.title} /></section>
+              : <p className="public-document-unavailable" role="tabpanel">Chế độ xem này không khả dụng với liên kết hiện tại.</p>}
           <footer>Liên kết chỉ cho phép xem. {document.allow_download ? "Chủ sở hữu đã cho phép tải bản gốc." : "Tải bản gốc chưa được cấp quyền."}</footer>
         </article>}
   </main>;

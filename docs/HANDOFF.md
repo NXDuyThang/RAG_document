@@ -2,7 +2,7 @@
 
 ## Animated icons — 2026-10-06
 
-- Web dùng GIF/PNG Flaticon được đóng gói ở `apps/web/public/icons/flaticon/`; không cần thư viện hoặc dịch vụ ngoài. Giữ thư mục public khi build/deploy; GIF chỉ tải khi hover/focus, reduced motion dùng PNG.
+- Trang chủ `/` và icon thương hiệu trên trang chia sẻ công khai dùng GIF/PNG Flaticon được đóng gói ở `apps/web/public/icons/flaticon/`; không cần thư viện hoặc dịch vụ ngoài. Giữ thư mục public khi build/deploy; các icon này bật `animated` để tải GIF khi hover/focus, reduced motion dùng PNG. Các icon còn lại ngoài trang chủ và thành phần dùng chung mặc định dùng SVG nét đơn, kế thừa màu chữ, không tải ảnh Flaticon.
 - Theo yêu cầu người dùng, đã bỏ dòng ghi nguồn khỏi root layout. `sources.json` và README trong thư mục asset vẫn ghi nguồn từng icon và giấy phép. Bản miễn phí yêu cầu attribution hiển thị; khi triển khai cần ghi nguồn ở vị trí phù hợp hoặc giấy phép cho phép không ghi nguồn. Chưa xác minh giấy phép Premium của người dùng.
 
 ## Triển khai hiện hành — chỉ ElevenLabs (ADR-031)

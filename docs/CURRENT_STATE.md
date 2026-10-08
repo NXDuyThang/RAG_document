@@ -1,5 +1,52 @@
 # Current State
 
+## F03.2 — Hover nút Đóng chỉ đổi màu viền — 2026-10-08
+
+- Nút Đóng dùng chung cho panel Âm thanh/Tóm tắt chỉ đổi viền sang xanh khi hover; giữ nền #f8fafc và chữ/icon #334155. Selector hover đủ ưu tiên để ghi đè nền xanh của button toàn cục.
+- Chỉ sửa `apps/web/src/app/styles.css` và CURRENT_STATE. Không thêm test cho chỉnh CSS; dùng bộ kiểm thử có sẵn. Lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS; diff --check PASS. Chưa kiểm tra trực quan bằng Browser. Chưa commit/push.
+
+## F03.2 — Đồng bộ thương hiệu trang chia sẻ với trang chủ — 2026-10-08
+
+- Bỏ dòng mô tả/câu mặc định Tài liệu được chia sẻ ở chế độ chỉ đọc khỏi header card; mô tả vẫn có trong tab Thông tin. Thương hiệu Hệ thống Tài liệu dùng chung lớp landing-brand, font/size/weight/khung icon và AnimatedIcon document động 22px như trang chủ; chữ màu tối trên nền sáng. Hover/focus và reduced motion dùng cơ chế có sẵn.
+- Sửa `apps/web/src/components/PublicDocumentView.tsx`, `apps/web/src/app/styles.css`; cập nhật đặc tả F03.2, CURRENT_STATE và ghi chú phạm vi icon động trong CODEBASE_MAP, HANDOFF, README asset để thay quy tắc cũ chỉ trang chủ dùng icon động. Không thêm module/dependency hoặc đổi API/schema.
+- Không thêm test cho chỉnh hiển thị; lint PASS, typecheck PASS, unit 405 tests/51 suites PASS, integration 139 tests/13 suites PASS, build PASS, diff --check PASS. Chưa kiểm tra trực quan bằng Browser; cảnh báo Camelot fallback có sẵn không chặn unit. Chưa commit/push.
+
+## F03.2 — Căn giữa tiêu đề và chuyển nút tải lên hàng chỉ đọc — 2026-10-08
+
+- Theo yêu cầu tiếp theo, nhóm loại tệp và tiêu đề căn giữa header; loại tệp đứng ngay trước tiêu đề. Nút Tải bản gốc chuyển lên bên phải cùng hàng với Chế độ chỉ đọc, tiếp tục phụ thuộc allow_download. Trên màn hình hẹp, nhóm loại tệp/tiêu đề xuống hàng riêng và vẫn căn giữa.
+- Sửa `apps/web/src/components/PublicDocumentView.tsx`, `apps/web/src/app/styles.css`, cập nhật `docs/features/F03-public-document-share.md` và CURRENT_STATE. Không thêm dependency/module hoặc đổi API/schema/cách vận hành; giữ các thay đổi có sẵn.
+- Không thêm test cho chỉnh bố cục; lint PASS, typecheck PASS, unit 405 tests/51 suites PASS, integration 139 tests/13 suites PASS, build PASS và diff --check PASS. Chưa kiểm tra trực quan bằng Browser. Cảnh báo Camelot fallback có sẵn không chặn unit. Chưa commit/push.
+
+## F03.2 — Sắp xếp header trang tài liệu chia sẻ — 2026-10-08
+
+- Chuyển tiêu đề tài liệu lên header ngang với Hệ thống Tài liệu; chuyển nhãn Chế độ chỉ đọc về vị trí tiêu đề cũ trong card. Nút Tải bản gốc nằm bên phải hàng tab Thông tin/Nội dung/Bản gốc và tiếp tục chỉ hiện khi allow_download=true. Màn hình hẹp cho tiêu đề xuống dòng và cuộn hàng tab ngang.
+- Sửa `apps/web/src/components/PublicDocumentView.tsx`, `apps/web/src/app/styles.css` và `docs/features/F03-public-document-share.md`; cập nhật CURRENT_STATE. Không thêm module/dependency hoặc đổi API/schema/cách vận hành. Giữ các thay đổi có sẵn trong working tree.
+- Không thêm test cho chỉnh bố cục; dùng bộ kiểm thử hiện có. Lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS; diff --check PASS. Chưa kiểm tra trực quan bằng Browser. Cảnh báo Camelot fallback có sẵn trong unit không chặn kiểm thử. Chưa commit/push.
+
+## Giao diện — Dùng SVG thông thường ngoài trang chủ — 2026-10-07
+
+- Theo yêu cầu mới nhất, icon mặc định trong `AnimatedIcon.tsx` dùng SVG nét đơn với currentColor, thay bộ PNG Flaticon trên mọi trang ngoài trang chủ và thành phần dùng chung. Đủ 30 loại icon hiện có; giữ kích thước, hướng mũi tên, gạch chéo ẩn mật khẩu, nhãn truy cập và trạng thái disabled/bookmark. SVG không có nền trắng của ảnh. Chỉ trang chủ vẫn dùng PNG/GIF qua prop animated theo yêu cầu trước.
+- Sửa `apps/web/src/components/AnimatedIcon.tsx`, `apps/web/src/app/styles.css`; cập nhật CODEBASE_MAP, HANDOFF, README asset và CURRENT_STATE. Không thêm module/dependency/API/schema. Không thêm test cho đổi hình icon; chạy bộ kiểm thử hiện có.
+- Lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS; diff --check PASS. Chưa kiểm tra trực quan bằng Browser do không có kết nối khả dụng. Chưa commit/push.
+
+## F03.2 — Gộp tab trang chia sẻ công khai — 2026-10-07
+
+- Trang `/s/{shareToken}` và `/public/documents/{shareToken}` dùng ba tab Thông tin, Nội dung, Bản gốc. Danh sách liên kết nằm dưới mô tả trong Thông tin; vẫn giữ thông báo chung/đăng nhập cho target private. Nội dung có nút Âm thanh/Tóm tắt mở panel phía trên văn bản, mặc định đóng; mở một panel tại một thời điểm, bấm lại hoặc Đóng để ẩn, rời tab Nội dung đóng panel. Audio vẫn dùng player có sẵn và chỉ hiện khi allow_audio cùng audio READY; tóm tắt DISABLED không có nút.
+- Sửa `apps/web/src/components/PublicDocumentView.tsx`, `apps/web/src/app/styles.css`, cập nhật `docs/features/F03-public-document-share.md` và CURRENT_STATE. Không thay API/schema/quyền/dependency/cách vận hành; các icon tiếp tục dùng dạng tĩnh. Không thêm module hoặc entry point.
+- Không thêm test cho chỉnh bố cục; dùng các test public-share hiện có để kiểm tra validation/auth/ACL/not-found/expired/revoked/grants/idempotency. Lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS; diff --check PASS. Chưa nghiệm thu trực quan và thao tác panel bằng Browser do không có kết nối khả dụng. Chưa commit/push.
+
+## Giao diện — Chỉ trang chủ dùng icon động — 2026-10-07
+
+- `AnimatedIcon` mặc định hiển thị PNG tĩnh và không đăng ký listener animation; chỉ `apps/web/src/app/page.tsx` truyền `animated` để giữ GIF khi hover/focus. Toàn bộ trang khác, menu và thành phần dùng chung dùng icon tĩnh. Giữ hướng icon, kích thước, trạng thái disabled/bookmark và fallback; trang chủ tiếp tục tôn trọng reduced motion.
+- Sửa `apps/web/src/components/AnimatedIcon.tsx`, `apps/web/src/app/page.tsx`; cập nhật README asset, CODEBASE_MAP và HANDOFF. Không thêm dependency/API/schema hoặc module. Không thêm test cho thay đổi hiển thị này; kiểm tra chỉ trang chủ bật `animated`, chạy bộ kiểm thử hiện có.
+- Lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS sau khi chạy lại ngoài sandbox vì spawn EPERM; diff --check PASS. Chưa kiểm tra trực quan do Browser chưa có kết nối khả dụng. Chưa commit/push.
+
+## F01 — Lời chào và chuyển tài khoản tại trang đăng nhập — 2026-10-07
+
+- `/login` hiện avatar, “Xin chào” và tên tài khoản đã ghi nhớ gần nhất; ẩn ô identifier khi dùng tài khoản đã lưu, không hiển thị email. Icon hai mũi tên tĩnh mở danh sách tài khoản đã lưu và lựa chọn “Đăng nhập bằng tài khoản khác”; đã khôi phục icon cũ theo yêu cầu mới nhất. Chọn tài khoản khác mở lại ô username/email; đổi/xóa tài khoản đang chọn xóa mật khẩu, tắt hiện mật khẩu và chuyển focus tới ô phù hợp.
+- Sửa `apps/web/src/app/login/page.tsx` và cập nhật `docs/features/F01-auth.md`, tài liệu trạng thái này. Giữ cơ chế ghi nhớ tùy chọn hiện có; vẫn yêu cầu mật khẩu để xác thực. Không thay API/schema/dependency/cách vận hành.
+- Không thêm test cho chỉnh giao diện này; chạy bộ kiểm thử auth/navigation và toàn bộ quality gates hiện có. Lint PASS; typecheck PASS; unit 405 tests/51 suites PASS; integration 139 tests/13 suites PASS; build PASS. Browser không có kết nối khả dụng nên chưa kiểm tra trực quan và tương tác thực tế. Cảnh báo Camelot fallback có sẵn trong unit; không chặn kiểm thử. Chưa commit/push.
+
 ## Giao diện — Bỏ dòng ghi nguồn icon — 2026-10-06
 
 - Bỏ dòng Animated icons designed by Freepik / Magnific from Flaticon khỏi root layout và CSS liên quan theo yêu cầu người dùng; cập nhật CODEBASE_MAP/HANDOFF/README asset cho đúng trạng thái. Catalog nguồn và giấy phép vẫn lưu cùng asset.
