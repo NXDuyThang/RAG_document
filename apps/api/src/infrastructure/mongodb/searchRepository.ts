@@ -12,6 +12,7 @@ interface SearchDocumentDb extends MongoAccessDocument {
   description?: string;
   version?: string;
   category_id: ObjectId;
+  created_by?: ObjectId;
   file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
 }
 
@@ -69,8 +70,8 @@ export class MongoSearchRepository implements SearchRepository {
     if (filters.file_type) query.file_type = filters.file_type;
     if (filters.file_types) query.file_type = { $in: filters.file_types };
     if (filters.document_ids) query._id = { $in: filters.document_ids.map((id) => new ObjectId(id)) };
-    const documents = await this.documents.find(query, { projection: { document_code: 1, title: 1, description: 1, version: 1 } }).sort({ _id: 1 }).toArray();
-    return documents.map((document) => ({ id: document._id.toHexString(), document_code: document.document_code, title: document.title, description: document.description, version: document.version }));
+    const documents = await this.documents.find(query, { projection: { document_code: 1, title: 1, description: 1, version: 1, category_id: 1, department_id: 1, created_by: 1, file_type: 1 } }).sort({ _id: 1 }).toArray();
+    return documents.map((document) => ({ id: document._id.toHexString(), document_code: document.document_code, title: document.title, description: document.description, version: document.version, category_id: document.category_id?.toHexString(), department_id: document.department_id?.toHexString(), created_by: document.created_by?.toHexString(), file_type: document.file_type }));
   }
 
   async keywordCandidates(query: string, documentIds: string[], limit: number): Promise<SearchCandidate[]> {
@@ -121,6 +122,13 @@ export class MongoSearchRepository implements SearchRepository {
     if (!pattern || documentIds.length === 0) return 0;
     const chunks = await this.chunks.find({ document_id: { $in: documentIds.map((id) => new ObjectId(id)) }, content: { $regex: pattern, $options: "i" } }, { projection: { content: 1 } }).toArray();
     return chunks.reduce((total, chunk) => total + countLiteralOccurrences(chunk.content, query), 0);
+  }
+
+  async findChunkDocumentIds(chunkIds: string[]): Promise<{ chunk_id: string; document_id: string }[]> {
+    if (!chunkIds.length) return [];
+    // Internal provenance lookup only: never read or return chunk text here.
+    const chunks = await this.chunks.find({ _id: { $in: chunkIds.map((id) => new ObjectId(id)) } }, { projection: { document_id: 1 } }).toArray();
+    return chunks.map((chunk) => ({ chunk_id: chunk._id.toHexString(), document_id: chunk.document_id.toHexString() }));
   }
 
   private chunkCandidate(chunk: SearchChunkDb, rawScore: number, occurrenceCount?: number): SearchCandidate {

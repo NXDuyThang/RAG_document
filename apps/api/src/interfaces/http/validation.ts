@@ -145,12 +145,13 @@ export const schemas = {
   ragQuery: z.strictObject({
     question: z.string().trim().min(1).max(3000),
     session_id: z.string().trim().min(1).max(100).optional(),
+    context_chat_id: objectId.optional(),
     filters: z.strictObject({
       department_id: objectId.optional(),
       category_id: objectId.optional(),
       document_ids: z.array(objectId).max(50).optional(),
     }).optional(),
-  }),
+  }).refine((value) => !value.context_chat_id || Boolean(value.session_id), { path: ["session_id"], message: "session_id is required with context_chat_id" }),
   listChats: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), session_id: z.string().trim().min(1).max(100).optional(), user_id: objectId.optional() }),
   chatId: z.object({ chatId: objectId }),
   feedback: z.strictObject({ chat_id: objectId, rating: z.enum(["HELPFUL", "NOT_HELPFUL"]), reason: z.enum(["WRONG_SOURCE", "MISSING_INFORMATION", "IRRELEVANT", "OTHER"]).optional(), comment: z.string().trim().max(2000).optional() }).superRefine((value, context) => {

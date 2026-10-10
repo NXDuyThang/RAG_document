@@ -5,11 +5,10 @@ import AnimatedIcon from "./AnimatedIcon";
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
-import SpeechControls from "./SpeechControls";
 import UserLayout from "./UserLayout";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
-const sampleQuestions = ["Tôi có thể xem bao nhiêu tài liệu?", "Liệt kê danh sách tài liệu tôi có thể xem"];
+const sampleQuestions = ["Hệ thống có bao nhiêu loại tài liệu?", "Liệt kê các phòng ban trong hệ thống", "Tôi có thể xem bao nhiêu tài liệu?", "Liệt kê danh sách tài liệu tôi có thể xem"];
 const reasons: Array<{ value: FeedbackReason; label: string }> = [
   { value: "WRONG_SOURCE", label: "Nguồn không đúng" },
   { value: "MISSING_INFORMATION", label: "Thiếu thông tin" },
@@ -32,6 +31,7 @@ const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], str
 };
 
 export default function QuestionAnswerView({ admin = false }: { admin?: boolean }) {
+  const [openingHistory, setOpeningHistory] = useState(false);
   const [chats, setChats] = useState<ChatDto[]>([]);
   const [selected, setSelected] = useState<ChatDto>();
   const [page, setPage] = useState(1);
@@ -66,17 +66,22 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
   useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns]);
 
   async function openChat(id: string) {
+    if (asking || openingHistory) return;
+    setOpeningHistory(true);
     setHistoryError(""); setFeedbackMode(false); setFeedbackMessage("");
     try {
       const response = await fetch(`${apiBase}/chats/${id}`, { headers: { authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error();
-      setSelected((await response.json() as { data: ChatDto }).data);
+      const chat = (await response.json() as { data: ChatDto }).data;
+      setSelected(chat); setTurns([]); setSessionId(chat.session_id);
     } catch { setHistoryError("Không thể mở lượt hỏi đáp này."); }
+    finally { setOpeningHistory(false); }
   }
 
   async function sendQuestion(normalizedQuestion: string) {
-    if (!normalizedQuestion || asking) return;
+    if (!normalizedQuestion || asking || openingHistory) return;
     const turnId = nextTurnId.current++;
+    const contextChat = selected;
     setSelected(undefined); setFeedbackMode(false); setFeedbackMessage(""); setQuestion("");
     setTurns((current) => [...current, { id: turnId, question: normalizedQuestion }]);
     setAsking(true);
@@ -84,9 +89,17 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
       const response = await fetch(`${apiBase}/rag/query`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify({ question: normalizedQuestion, ...(sessionId ? { session_id: sessionId } : {}) }),
+        body: JSON.stringify({ question: normalizedQuestion, ...(contextChat ? { session_id: contextChat.session_id, context_chat_id: contextChat.id } : sessionId ? { session_id: sessionId } : {}) }),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const error = response.status === 401 ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+          : response.status === 429 ? "Bạn đang hỏi quá nhanh hoặc hệ thống đang bận. Vui lòng thử lại sau."
+            : response.status === 400 ? "Câu hỏi hoặc bộ lọc chưa hợp lệ. Vui lòng kiểm tra và gửi lại."
+              : response.status === 404 ? "Lượt hỏi đáp tham chiếu không còn khả dụng. Vui lòng bắt đầu câu hỏi mới."
+                : "Dịch vụ hỏi đáp đang tạm thời không khả dụng. Vui lòng thử lại sau.";
+        setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error } : turn));
+        return;
+      }
       const body = await response.json() as RagResponse;
       setSessionId(body.data.session_id);
       setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, response: body.data } : turn));
@@ -97,7 +110,7 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
   }
 
   function startNewConversation() {
-    if (asking) return;
+    if (asking || openingHistory) return;
     setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]);
     setFeedbackMode(false); setFeedbackMessage(""); questionRef.current?.focus();
   }
@@ -118,6 +131,7 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
 
   function submit(event: FormEvent) { event.preventDefault(); void sendQuestion(question.trim()); }
   function handleQuestionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendQuestion(question.trim()); }
   }
 
@@ -127,20 +141,20 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
   return <Layout title="Hỏi đáp" activePath={activePath}>
     <div className="qa-workspace">
       <section className="qa-history" aria-label="Lịch sử hỏi đáp">
-        <div className="qa-history-heading"><div><h3>Lịch sử</h3><p>Các câu hỏi gần đây của bạn</p></div><button type="button" onClick={startNewConversation} disabled={asking}>Hỏi mới</button></div>
+        <div className="qa-history-heading"><div><h3>Lịch sử</h3><p>Các câu hỏi gần đây của bạn</p></div><button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Hỏi mới</button></div>
         {historyError && <p className="qa-state qa-state-error" role="alert">{historyError}</p>}
         {historyLoading && <p className="qa-state">Đang tải lịch sử…</p>}
         {!historyLoading && !historyError && chats.length === 0 && <p className="qa-state">Bạn chưa có lượt hỏi đáp nào.</p>}
-        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.id} className={selected?.id === chat.id ? "active" : ""} onClick={() => void openChat(chat.id)}>
+        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.id} disabled={asking || openingHistory} className={selected?.id === chat.id ? "active" : ""} onClick={() => void openChat(chat.id)}>
           <strong>{chat.question}</strong><span>{new Date(chat.created_at).toLocaleString("vi-VN")}</span><small>{statusLabel[chat.status]}</small>
         </button>)}</div>
         {chats.length > 0 && <div className="qa-pagination"><button type="button" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}>‹</button><span>{page}/{totalPages}</span><button type="button" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}>›</button></div>}
       </section>
 
       <section className="qa-conversation-panel" aria-label="Hỏi đáp tài liệu">
-        <header className="qa-conversation-heading"><div><h3>Hỏi đáp tài liệu</h3><p>Câu trả lời chỉ sử dụng tài liệu bạn được phép đọc.</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking}>Cuộc trò chuyện mới</button>}</header>
+        <header className="qa-conversation-heading"><div><h3>Hỏi đáp tài liệu</h3><p>Câu trả lời chỉ sử dụng tài liệu bạn được phép đọc.</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Cuộc trò chuyện mới</button>}</header>
         <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
-          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>Đặt câu hỏi về nội dung trong kho tài liệu của bạn.</p><div className="rag-suggestions">{sampleQuestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking}>{sample}</button>)}</div></div>}
+          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>Đặt câu hỏi về nội dung trong kho tài liệu của bạn.</p><div className="rag-suggestions">{sampleQuestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking || openingHistory}>{sample}</button>)}</div></div>}
           {selected && <HistoricalAnswer chat={selected} documentBasePath={documentBasePath} />}
           {selected && !admin && <div className="history-feedback"><h4>Câu trả lời này có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
             {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
@@ -149,7 +163,7 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
           {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} />)}
           <div ref={conversationEndRef} />
         </div>
-        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor="qa-question">Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id="qa-question" value={question} maxLength={3000} rows={2} placeholder="Nhập câu hỏi về tài liệu…" onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking} /><button type="submit" className="rag-send-button" disabled={asking || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><AnimatedIcon name="arrow" size={20} direction="up" /></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
+        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor="qa-question">Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id="qa-question" value={question} maxLength={3000} rows={2} placeholder="Nhập câu hỏi về tài liệu…" onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking || openingHistory} /><button type="submit" className="rag-send-button" disabled={asking || openingHistory || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><AnimatedIcon name="arrow" size={20} direction="up" /></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
       </section>
     </div>
   </Layout>;
@@ -162,9 +176,9 @@ function CitationList({ citations, documentBasePath }: { citations: RagCitationD
 
 function HistoricalAnswer({ chat, documentBasePath }: { chat: ChatDto; documentBasePath: string }) {
   const answer = chat.answer ?? "Không có câu trả lời.";
-  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[chat.status]}</span></div><p className="rag-answer-text">{answer}</p><SpeechControls text={answer} />{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
+  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[chat.status]}</span></div><p className="rag-answer-text">{answer}</p>{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
 }
 
 function LiveTurn({ turn, documentBasePath }: { turn: ChatTurn; documentBasePath: string }) {
-  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[turn.response.status]}</span></div><p className="rag-answer-text">{turn.response.answer}</p><SpeechControls text={turn.response.answer} />{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p></div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="sr-only">Đang tìm nguồn và soạn câu trả lời</span></p></div>}</div>;
+  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[turn.response.status]}</span></div><p className="rag-answer-text">{turn.response.answer}</p>{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p></div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="sr-only">Đang tìm nguồn và soạn câu trả lời</span></p></div>}</div>;
 }

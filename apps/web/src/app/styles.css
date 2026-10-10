@@ -506,13 +506,12 @@ body:has(.account-profile-page) { overflow: hidden; background: #1a202c; }
 .rag-typing-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; animation: rag-typing 1.2s infinite ease-in-out; }
 .rag-typing-dot:nth-child(2) { animation-delay: .15s; }.rag-typing-dot:nth-child(3) { animation-delay: .3s; }
 @keyframes rag-typing { 0%,60%,100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-4px); opacity: 1; } }
-.rag-citations { display: grid; gap: 12px; margin-top: 22px; }
+.rag-citations { margin-top: 22px; }
 .rag-citations summary { color: #bfdbfe; cursor: pointer; font-weight: 700; }
-.rag-citations:not([open]) { display: block; }
 .rag-document-list { margin: 14px 0 0; padding-left: 22px; line-height: 1.8; }
 .rag-document-list a { color: #93c5fd; }
 .rag-citations h4 { margin: 0; color: #f8fafc; }
-.rag-citations article { border: 1px solid #334155; border-radius: 10px; background: #0f172a; padding: 15px; }
+.rag-citations article { margin-top: 12px; border: 1px solid #334155; border-radius: 10px; background: #0f172a; padding: 15px; }
 .rag-citations article > a { color: #60a5fa; font-weight: 700; text-decoration: none; }
 .rag-citations article > a:hover { text-decoration: underline; }
 .rag-citations article > div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 7px; color: #94a3b8; font-size: .8rem; }

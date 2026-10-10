@@ -2,10 +2,11 @@ import { Collection, Db, ObjectId } from "mongodb";
 import type { ChatRecordInput, ChatRepository } from "../../domain/rag/types";
 import type { ChatHistoryRepository, ChatListQuery, StoredChatRecord } from "../../domain/history/types";
 
-interface ChatDb extends Omit<ChatRecordInput, "user_id" | "retrieved_chunk_ids" | "citations"> {
+interface ChatDb extends Omit<ChatRecordInput, "user_id" | "retrieved_chunk_ids" | "citations" | "answer_document_ids"> {
   _id: ObjectId;
   user_id: ObjectId;
   retrieved_chunk_ids: ObjectId[];
+  answer_document_ids?: ObjectId[];
   citations: Array<Omit<ChatRecordInput["citations"][number], "document_id" | "chunk_id"> & { document_id: ObjectId; chunk_id: ObjectId }>;
   expires_at?: Date;
 }
@@ -29,11 +30,17 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
       ...input,
       user_id: new ObjectId(input.user_id),
       retrieved_chunk_ids: input.retrieved_chunk_ids.map((id) => new ObjectId(id)),
+      answer_document_ids: input.answer_document_ids?.map((id) => new ObjectId(id)),
       citations: input.citations.map((citation) => ({ ...citation, document_id: new ObjectId(citation.document_id), chunk_id: new ObjectId(citation.chunk_id) })),
       expires_at: new Date(input.created_at.getTime() + this.retentionDays * 86_400_000),
     };
     const result = await this.chats.insertOne(document as ChatDb);
     return { id: result.insertedId.toHexString() };
+  }
+
+  async findLatestBySession(userId: string, sessionId: string): Promise<ChatRecordInput | null> {
+    const chat = await this.chats.findOne({ user_id: new ObjectId(userId), session_id: sessionId, expires_at: { $gt: new Date() } }, { sort: { created_at: -1, _id: -1 } });
+    return chat ? this.fromDb(chat) : null;
   }
 
   async list(query: ChatListQuery & { owner_user_id?: string }): Promise<{ chats: StoredChatRecord[]; total: number }> {
@@ -59,6 +66,7 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
       id: chat._id.toHexString(),
       user_id: chat.user_id.toHexString(),
       retrieved_chunk_ids: chat.retrieved_chunk_ids.map((id) => id.toHexString()),
+      answer_document_ids: chat.answer_document_ids?.map((id) => id.toHexString()),
       citations: chat.citations.map((citation) => ({ ...citation, document_id: citation.document_id.toHexString(), chunk_id: citation.chunk_id.toHexString() })),
       expires_at: chat.expires_at ?? new Date(chat.created_at.getTime() + this.retentionDays * 86_400_000),
     };

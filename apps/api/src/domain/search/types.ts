@@ -29,6 +29,10 @@ export interface SearchDocument {
   title: string;
   description?: string;
   version?: string;
+  category_id?: string;
+  department_id?: string;
+  created_by?: string;
+  file_type?: FileType;
 }
 
 export interface SearchCandidate {
@@ -100,4 +104,5 @@ export interface SearchRepository {
   keywordCandidates(query: string, documentIds: string[], limit: number): Promise<SearchCandidate[]>;
   vectorCandidates(vector: readonly number[], documentIds: string[], limit: number, embeddingModel: string): Promise<SearchCandidate[]>;
   countIdentifierOccurrences(query: string, documentIds: string[]): Promise<number>;
+  findChunkDocumentIds?(chunkIds: string[]): Promise<{ chunk_id: string; document_id: string }[]>;
 }

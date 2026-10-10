@@ -39,13 +39,23 @@ test("lists only the user's history and hides citations after access is revoked"
   expect(own.total).toBe(1); expect(own.chats[0]?.citations).toHaveLength(1);
   search.readable = false;
   const revoked = await service.list({ page: 1, limit: 20 }, user, "request-2");
-  expect(revoked.chats[0]).toMatchObject({ question: "Câu hỏi", answer: "Câu trả lời", citations: [], citations_unavailable: true });
+  expect(revoked.chats[0]).toMatchObject({ question: "Câu hỏi", answer: "Câu trả lời không còn khả dụng vì trạng thái hoặc quyền truy cập nguồn đã thay đổi.", citations: [], citations_unavailable: true });
 });
 
 test("returns not found for another user's chat and forbids user_id filtering", async () => {
   const { service } = fixture();
   await expect(service.get("64f000000000000000000002", user, "request")).rejects.toMatchObject({ statusCode: 404 });
   await expect(service.list({ page: 1, limit: 20, user_id: other.id }, user, "request")).rejects.toMatchObject({ statusCode: 403 });
+});
+
+test("hides the answer if an uncited context document is no longer readable", async () => {
+  const { service, chats } = fixture();
+  chats.records[0]!.answer_document_ids = [docId, "64c000000000000000000002"];
+  const response = await service.get(chats.records[0]!.id, user, "request");
+  expect(response.citations).toHaveLength(1);
+  expect(response.citations_unavailable).toBe(true);
+  expect(response.answer).toContain("không còn khả dụng");
+  expect(response).not.toHaveProperty("answer_document_ids");
 });
 
 test("Admin sees only their own history and own detail is audited", async () => {

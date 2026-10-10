@@ -2,6 +2,7 @@ import { ForbiddenError } from "../../common/errors/httpErrors";
 import { NotFoundError } from "../../common/errors/AppError";
 import type { AuditRepository, UserRecord } from "../auth/types";
 import type { SearchRepository } from "../search/types";
+import { answerDocumentIds } from "../rag/answerSources";
 import type { AdminMetrics, ChatDto, ChatHistoryRepository, ChatListQuery, FeedbackDto, FeedbackInput, FeedbackRepository, MetricsRepository, StoredChatRecord } from "./types";
 
 export class HistoryService {
@@ -50,12 +51,14 @@ export class HistoryService {
   }
 
   private async filterCitations(chats: StoredChatRecord[], actor: UserRecord): Promise<ChatDto[]> {
-    const documentIds = [...new Set(chats.flatMap((chat) => chat.citations.map((citation) => citation.document_id)))];
+    const sources = await Promise.all(chats.map((chat) => answerDocumentIds(chat, this.search)));
+    const documentIds = [...new Set(chats.flatMap((chat, index) => [...(sources[index] ?? []), ...chat.citations.map((citation) => citation.document_id)]))];
     const readable = documentIds.length ? await this.search.findAuthorizedDocuments(actor, { document_ids: documentIds }) : [];
     const readableIds = new Set(readable.map((document) => document.id));
-    return chats.map((chat) => {
+    return chats.map((chat, index) => {
       const citations = chat.citations.filter((citation) => readableIds.has(citation.document_id));
-      return { id: chat.id, session_id: chat.session_id, question: chat.question, answer: chat.answer ?? null, status: chat.status, citations, citations_unavailable: citations.length < chat.citations.length, latency_ms: chat.latency_ms, created_at: chat.created_at.toISOString() };
+      const unavailable = citations.length < chat.citations.length || (chat.status === "COMPLETED" && (sources[index] === null || sources[index]!.some((id) => !readableIds.has(id))));
+      return { id: chat.id, session_id: chat.session_id, question: chat.question, answer: unavailable ? "Câu trả lời không còn khả dụng vì trạng thái hoặc quyền truy cập nguồn đã thay đổi." : chat.answer ?? null, status: chat.status, citations, citations_unavailable: unavailable, latency_ms: chat.latency_ms, created_at: chat.created_at.toISOString() };
     });
   }
 

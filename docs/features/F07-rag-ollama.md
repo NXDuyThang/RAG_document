@@ -17,6 +17,7 @@ F06. Dùng `LlmProvider`, `EmbeddingProvider`, `Search/RetrievalService`, `Docum
 - `COMPLETED`: answer cùng ít nhất một citation hợp lệ;
 - `NO_CONTEXT`: câu trả lời từ chối ngắn, citations rỗng;
 - `CATALOG`: đếm/liệt kê tài liệu `READY` theo quyền người hỏi từ metadata; trả `total_documents`, tối đa 30 `documents` có liên kết toàn tài liệu và citations rỗng. Không gọi LLM. Bản ghi lịch sử chỉ lưu thông báo chung, không giữ tên hoặc số lượng để tránh lộ sau khi quyền bị thu hồi.
+  Theo yêu cầu ngày 2026-10-10, ưu tiên trả lời trực tiếp thông tin quản lý trong database: loại tài liệu (`category_id` → tên loại), phòng ban (`department_id` → tên đơn vị), người đăng (`created_by` → tên hiển thị). Hỗ trợ hỏi tên/mã tài liệu hoặc filters, liệt kê/đếm theo loại, phòng ban, người đăng và liệt kê các giá trị xuất hiện trong tài liệu được phép xem. Chỉ lấy metadata của tài liệu READY đã lọc quyền; kiểm tra lại trước trả lời. Thiếu trường hoặc không tìm thấy thì báo rõ, không dùng LLM suy đoán. Không trả hồ sơ tài khoản, email, mật khẩu hay ID người đăng. Câu hỏi nội dung có nhắc phòng ban/loại vẫn dùng RAG. Nhận diện bằng mẫu tiếng Việt có/không dấu; không phải bộ phân tích ngôn ngữ tổng quát. Sau rà soát, tham chiếu một tài liệu rõ ràng từ lượt cùng owner/session được hỗ trợ với kiểm tra lại ACL; nhiều nguồn hoặc chưa rõ tài liệu thì yêu cầu tên/mã.
   Câu trả lời hiển thị cho người dùng chỉ nói “tài liệu”, không đưa tên trạng thái xử lý `READY` vào câu chữ.
 - lỗi 400/401/429/503 theo OpenAPI.
 
@@ -26,6 +27,8 @@ Workspace Hỏi đáp tại `/ask` và `/admin/ask` có câu hỏi mẫu tĩnh, 
 User và Admin dùng cùng component nhưng nguồn mở trang tài liệu phù hợp với layout hiện tại. Backend tiếp tục áp quyền tài liệu cho từng vai trò. Nguồn trích dẫn hiển thị toàn bộ nội dung chunk đã kiểm tra quyền, giữ xuống dòng và không cắt tại giới hạn ký tự hiển thị cũ.
 
 ## 4. Luồng xử lý
+
+Sửa theo phản hồi ngày 2026-10-10: “có bao nhiêu loại tài liệu” và “ý của tôi là hệ thống này có bao nhiêu loại tài liệu” phải đếm bản ghi danh mục `categories`, không đếm documents hoặc các loại đã gắn tài liệu. Loại chưa có tài liệu vẫn tính. Câu hỏi liệt kê loại đọc cùng danh mục. Áp quyền như API categories: USER chỉ ACTIVE, ADMIN thấy toàn bộ và câu trả lời phân biệt đang/ngừng hoạt động. Nhánh này chạy trước tìm tài liệu, không phụ thuộc READY/chunk, không gọi LLM và không trả `total_documents` vì đây là số loại. “Có bao nhiêu tài liệu thuộc loại X” vẫn đếm documents đã lọc quyền. Lịch sử chỉ lưu thông báo chung.
 
 1. Validate request và user active.
 2. Validate các `document_ids` trong filter: từng tài liệu phải `READY` và trong quyền; ID ngoài quyền được xử lý như không tồn tại.
@@ -90,3 +93,13 @@ Context mỗi đoạn gồm citation key, document ID/code/title/version, page/s
 - Tắt provider RAG không làm hỏng keyword search; RAG báo phụ thuộc không khả dụng rõ ràng.
 - Model có thể đổi bằng environment mà không sửa controller/service nghiệp vụ.
 - Gemini chỉ thay chat generation; embedding và hybrid retrieval vẫn dùng Ollama trong Demo 1.
+
+## Rà soát hỏi đáp — 2026-10-10
+
+- Phân biệt số loại trong master data với số tài liệu hoặc số loại trong tập tài liệu được phép xem. Phòng ban hệ thống cũng đọc master data; USER chỉ thấy danh mục ACTIVE.
+- Loại, phòng ban, người đăng, phiên bản và định dạng lấy từ database. “Do tôi đăng”/“phòng ban của tôi” dùng ID của tài khoản đăng nhập. Tên/mã trùng tiền tố không được ghép nhầm.
+- Câu hỏi thời hạn, giấy tờ, mức phạt hoặc nội dung đi vào RAG dù có “bao nhiêu”/“liệt kê”. Câu hỗn hợp trả metadata đúng trước, rồi nội dung có bằng chứng; thiếu bằng chứng nội dung phải nói rõ.
+- Tham chiếu tài liệu ở lượt trước chỉ dùng nguồn duy nhất trong phiên của owner. `context_chat_id` chọn lượt lịch sử cụ thể, phải cùng owner/session và chưa hết hạn. Nhiều nguồn hoặc nguồn không còn quyền thì yêu cầu làm rõ/từ chối an toàn.
+- So sánh nhiều tài liệu phải xác định đủ nguồn có quyền. Metadata so sánh không gọi model; nội dung so sánh dùng các nguồn được chọn.
+- Kiểm tra lại quyền mọi tài liệu trong context, kể cả nguồn model không trích dẫn. Citation key lạ làm câu trả lời không hợp lệ; retry tối đa một lần. JSON tối thiểu `{"status":"NO_CONTEXT"}` hợp lệ, thông báo từ chối do backend tạo.
+- Lưu `answer_document_ids` nội bộ để kiểm tra lại nguồn khi đọc lịch sử. Không trả trường này trong DTO. Bộ kiểm tra và giới hạn nghiệm thu ghi ở `docs/QA_AUDIT_2026-10-10.md`.

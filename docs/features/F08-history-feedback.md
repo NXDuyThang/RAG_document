@@ -17,7 +17,7 @@ F07. Dùng collections `chats`, `feedback`, `audit_logs` và API `/chats`, `/fee
 - Lưu question, answer/status, retrieved chunk IDs, citation snapshot, model/config fingerprint, latency và timestamp.
 - Không lưu JWT, prompt system, storage path hoặc embedding.
 
-Khi đọc lịch sử, backend lọc lại citations theo quyền hiện tại. Nếu người dùng đã mất quyền, response giữ câu hỏi/câu trả lời của chính họ nhưng ẩn citation/excerpt/tài liệu không còn quyền; UI ghi “Nguồn không còn khả dụng”.
+Khi đọc lịch sử, backend lọc lại citations theo quyền hiện tại. Sau rà soát ngày 2026-10-10, nếu bất kỳ nguồn của câu trả lời mất quyền hoặc không còn READY, response giữ câu hỏi của owner nhưng thay answer bằng thông báo không còn khả dụng, đồng thời ẩn citation/excerpt/tài liệu ngoài quyền. `answer_document_ids` của lượt mới bao gồm cả nguồn không được mô hình trích dẫn; lượt cũ tái dựng nguồn từ citations và retrieved_chunk_ids bằng projection document_id, không đọc nội dung chunk. Không tái dựng đủ nguồn thì ẩn answer. UI ghi nguồn không còn khả dụng. Không gửi answer lịch sử trở lại LLM để suy đoán quyền hoặc nội dung.
 
 ## 4. Phản hồi
 

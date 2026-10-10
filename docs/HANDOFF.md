@@ -35,9 +35,13 @@ Các hướng dẫn Piper/đa engine dưới đây là tùy chọn trước đâ
 
 ## Chatbox F07
 
+- Rà soát 2026-10-10: triển khai API trước hoặc đồng thời Web vì Web gửi thêm `context_chat_id` khi hỏi tiếp từ lịch sử. Không thêm dependency, biến môi trường, index hoặc migration bắt buộc. Chat mới lưu `answer_document_ids`; chat cũ tái dựng từ metadata chunk, không đủ nguồn thì ẩn answer. Xem [báo cáo hỏi đáp](QA_AUDIT_2026-10-10.md) về kiểm tra database/model thật và giới hạn nghiệm thu.
+
 - Kết quả `CATALOG` dùng metadata tài liệu `READY` từ `SearchRepository.findAuthorizedDocuments`; câu hỏi danh mục phù hợp theo tiêu đề, mã hoặc mô tả. Danh sách hiển thị tối đa 30 tài liệu đầu, `total_documents` vẫn là tổng số phù hợp. Không cần cấu hình môi trường mới.
+- Hỏi đáp loại tài liệu/phòng ban/người đăng chạy trước retrieval: `metadataQuestions.ts` đọc tên từ master data và tài khoản chỉ cho tài liệu đã lọc quyền; kiểm tra lại ACL trước trả lời, thiếu dữ liệu báo rõ. Không cần reindex, migrate hoặc thêm biến môi trường. Ví dụ: “Tài liệu QT.01 thuộc loại nào?”, “Tài liệu QT.01 thuộc phòng ban nào?”, “Tài liệu QT.01 do ai đăng lên?”, “Liệt kê tài liệu thuộc phòng ban Hành chính”. Câu hỏi nội dung vẫn dùng RAG. Nhận diện mẫu tiếng Việt, hỗ trợ không dấu; tài liệu được chỉ rõ bằng tên/mã, filters hoặc nguồn duy nhất của lượt trước trong phiên của chính người dùng; nhiều nguồn thì yêu cầu làm rõ. Lịch sử metadata giữ thông báo chung để tránh lộ sau thu hồi quyền.
 - Câu hỏi danh mục không dùng embedding/LLM. Câu hỏi nội dung tiếp tục cần chunk có quyền, model và citation. Cần reindex embedding cũ trước khi kiểm thử RAG với corpus thật; xem mục tái lập chỉ mục bên dưới.
 - Lịch sử trả thông báo chung cho `CATALOG`, không lưu tên hoặc tổng số vì quyền có thể thay đổi sau câu hỏi. Chatbox giữ câu trả lời danh mục trong phiên trang hiện tại.
+- Câu hỏi “có bao nhiêu loại tài liệu”/“hệ thống này có bao nhiêu loại tài liệu” đọc `categories`, kể cả loại chưa được gắn tài liệu. USER chỉ ACTIVE như API danh mục; ADMIN thấy toàn bộ, câu trả lời tách đang/ngừng hoạt động. Danh sách loại cũng đọc categories. Nhánh này không tìm documents/chunks, không cần reindex/migration hoặc cấu hình mới; không trả `total_documents`. Kiểm tra bằng danh mục có nhiều loại nhưng tài liệu chỉ thuộc một loại, và trường hợp không có tài liệu.
 
 ## Public document read-only
 
@@ -184,7 +188,7 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 ### Vận hành F08
 
 - `CHAT_RETENTION_DAYS` là số ngày giữ chat và feedback, mặc định 90. Khi startup, chat cũ chưa có `expires_at` được backfill từ `created_at`; MongoDB TTL xóa bất đồng bộ. Thay đổi giá trị chỉ áp dụng trực tiếp cho chat mới; muốn đổi hạn hàng loạt cho dữ liệu cũ phải dùng migration được duyệt riêng.
-- `GET /chats` chỉ trả lịch sử của chính tài khoản đăng nhập, kể cả Admin; tham số `user_id` bị từ chối 403 và chi tiết chat của người khác trả 404. Lượt xem lịch sử cá nhân của Admin được ghi audit không chứa question/answer. Khi đọc, citation snapshot luôn được lọc lại bằng ACL/trạng thái hiện tại; câu hỏi/câu trả lời vẫn giữ nhưng UI báo nguồn không còn khả dụng.
+- `GET /chats` chỉ trả lịch sử của chính tài khoản đăng nhập, kể cả Admin; tham số `user_id` bị từ chối 403 và chi tiết chat của người khác trả 404. Lượt xem lịch sử cá nhân của Admin được ghi audit không chứa question/answer. Khi đọc, kiểm tra lại mọi nguồn bằng ACL/trạng thái hiện tại; nếu mất quyền hoặc không tái dựng đủ nguồn, giữ câu hỏi nhưng ẩn câu trả lời và nguồn ngoài quyền.
 - `POST /feedback` là upsert idempotent theo `chat_id + user_id`; unique index và retry duplicate-key chống race. Admin không được phản hồi thay User. Feedback chỉ dùng cho đo lường thủ công, không được đưa thẳng vào prompt hoặc fine-tune.
 - `GET /admin/metrics` chỉ trả count tài liệu chưa soft-delete, user, query và hai loại feedback; không trả nội dung câu hỏi, câu trả lời hoặc tài liệu. Demo 1 không có API xóa lịch sử thủ công.
 

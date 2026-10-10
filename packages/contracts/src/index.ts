@@ -379,6 +379,7 @@ export interface RagCitationDto {
 export interface RagRequest {
   question: string;
   session_id?: string;
+  context_chat_id?: string;
   filters?: { department_id?: string; category_id?: string; document_ids?: string[] };
 }
 

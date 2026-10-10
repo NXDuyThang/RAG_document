@@ -2687,6 +2687,7 @@ components:
       properties:
         question: { type: string, minLength: 1, maxLength: 3000 }
         session_id: { type: string, maxLength: 100 }
+        context_chat_id: { type: string, pattern: '^[a-fA-F0-9]{24}$', description: 'Lượt hỏi cũ được chọn để hỏi tiếp; bắt buộc session_id tương ứng. Backend kiểm tra owner, session và hạn lưu giữ; ngoài quyền hoặc không tồn tại trả 404.' }
         filters:
           type: object
           additionalProperties: false
@@ -2723,7 +2724,7 @@ components:
                   document_title: { type: string }
                   document_code: { type: string }
                   version: { type: string }
-            total_documents: { type: integer, description: Tổng số tài liệu READY phù hợp còn quyền đọc; chỉ có với CATALOG. }
+            total_documents: { type: integer, description: 'Tổng số tài liệu READY phù hợp còn quyền đọc; chỉ có với CATALOG. CATALOG bao gồm trả lời trực tiếp loại tài liệu, phòng ban, người đăng từ database; answer chỉ chứa metadata được phép xem, không gọi LLM. documents rỗng khi đếm hoặc liệt kê các giá trị metadata. Hỏi tổng số hoặc danh sách loại tài liệu đọc categories theo quyền API danh mục, kể cả loại chưa có tài liệu; không trả total_documents cho nhánh số loại.' }
             latency_ms: { type: integer }
 
     Chat:

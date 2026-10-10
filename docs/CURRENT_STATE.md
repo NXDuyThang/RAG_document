@@ -1,5 +1,36 @@
 # Current State
 
+## F07 — Tắt đọc TTS ở trang hỏi đáp — 2026-10-10
+
+- Theo yêu cầu người dùng, bỏ import và cả hai vị trí render SpeechControls trong QuestionAnswerView: câu trả lời mới và câu trả lời lịch sử, áp dụng USER/ADMIN. Không thêm dependency hoặc đổi API/data model.
+- Không thêm test mới cho thay đổi UI đơn giản; kiểm tra không còn SpeechControls trong component, lint/typecheck và bộ hiện có: 461 unit/54 suites, 189 integration/13 suites PASS. Build contracts/API/Web và diff --check PASS. Chưa kiểm tra trực quan bằng Browser; chưa deploy/commit/push.
+
+## F07 — Rà soát toàn luồng hỏi đáp — 2026-10-10
+
+- Sửa routing danh mục/metadata/nội dung, lọc theo tên/mã/phòng ban/người đăng, định dạng/phiên bản, “do tôi đăng”/“phòng ban của tôi”, câu hỗn hợp, so sánh và tham chiếu tài liệu ở lượt trước. Chấp nhận JSON NO_CONTEXT tối thiểu của Gemini; từ chối mọi citation key không hợp lệ; không gửi candidate ngoài tập quyền vào model.
+- Hỏi tiếp từ lịch sử dùng context_chat_id cùng owner/session và chưa hết hạn. Kiểm tra mọi nguồn context, lưu answer_document_ids nội bộ; lịch sử cũ tái dựng nguồn bằng metadata chunk, không đủ nguồn/mất quyền thì ẩn answer. Sửa UI chọn phiên, chặn thao tác chồng nhau và Enter IME; giữ khoảng cách ô nguồn từ lượt trước. Các sửa F08/repository/UI phục vụ trực tiếp tính đúng và quyền của hỏi đáp.
+- Lint, typecheck, unit 461 tests/54 suites, integration 189 tests/13 suites, build contracts/API/Web và diff --check PASS trên mã cuối. Thêm 43 unit/46 integration so với đầu lượt; riêng integration hỏi đáp 63 cases. Build ngoài sandbox theo quyền đã cấp; không thêm dependency.
+- Live read-only MongoDB/Atlas: 10/10 PASS. Lần Gemini trước 14/14 tổng ca PASS; sau build cuối kiểm tra lại gặp HTTP 429, 5 ca Gemini cuối chưa xác nhận lại (gồm so sánh mới bổ sung). Không ghi database hoặc gửi tài liệu thật vào LLM. Chưa tuyên bố accuracy corpus thật vì 16 câu demo UNVERIFIED; chưa browser/load/p95, chưa deploy/commit/push.
+- Bàn giao chi tiết: [QA_AUDIT_2026-10-10.md](QA_AUDIT_2026-10-10.md). Cập nhật F07/F08, SCOPE, API_CONTRACT, DATA_MODEL, CODEBASE_MAP, HANDOFF; context_chat_id optional và provenance internal không cần index/migration mới. Deploy API trước/đồng thời Web.
+
+## F07 — Sửa đếm loại tài liệu của hệ thống — 2026-10-10
+
+- Phản hồi người dùng cho thấy “có bao nhiêu loại tài liệu” và câu đính chính “ý của tôi là hệ thống này có bao nhiêu loại tài liệu” bị trả số documents. Thêm nhánh đọc categories trước truy vấn documents; tính cả loại chưa có tài liệu và chạy được khi không có tài liệu. USER chỉ ACTIVE như API categories; ADMIN thấy toàn bộ, trả rõ số đang/ngừng hoạt động. Liệt kê loại dùng cùng nguồn. Câu hỏi số tài liệu thuộc loại X giữ luồng đếm tài liệu theo ACL.
+- Sửa `metadataQuestions.ts`, `RagService.ts`, unit/integration RAG; cập nhật SCOPE, F07, OpenAPI (không trả total_documents cho số loại), DATA_MODEL (không đổi schema), CODEBASE_MAP và HANDOFF. Giữ các thay đổi chưa commit của lượt trước.
+- Thêm 7 unit cases và 2 integration cases với câu thực tế, loại chưa dùng, danh mục rỗng, không có documents, gửi lại câu hỏi, User/Admin, loại INACTIVE, authentication và invalid filter; xác nhận không gọi retrieval/embedding/LLM cho danh mục loại. Lint, typecheck, unit 418 tests/51 suites, integration 143 tests/13 suites, build và diff --check PASS. Build ngoài sandbox theo quyền đã cấp. Chưa nghiệm thu database thật/trình duyệt, chưa deploy hoặc commit/push.
+
+## F07 — Ưu tiên metadata database trong hỏi đáp — 2026-10-10
+
+- Trả trực tiếp loại tài liệu, phòng ban và người đăng bằng quan hệ category/department/created_by của tài liệu READY được phép xem, trước catalog cũ và RAG nội dung. Hỗ trợ tên/mã, filters, câu hỏi nhiều trường, liệt kê/đếm theo metadata và các giá trị hiện có trong tài liệu được xem. Metadata thiếu báo rõ; không gọi embedding/LLM hoặc đoán. Câu hỏi nội dung vẫn dùng RAG.
+- Thêm `metadataQuestions.ts`, nối masterData/users trong `app.ts`, mở rộng projection và kiểu nội bộ SearchDocument, kiểm tra lại ACL trước trả answer/document links. Không thêm dependency, biến môi trường, schema lưu trữ hoặc yêu cầu reindex. Lịch sử chỉ lưu thông báo chung.
+- Bổ sung 6 unit cases và 2 integration cases (nhiều câu hỏi/assertion), gồm hợp lệ, không dấu, nhiều trường, metadata thiếu, thu hồi quyền, luồng RAG nội dung, validation, chưa xác thực, tài liệu ngoài quyền/không tồn tại và gửi lại câu hỏi đọc dữ liệu.
+- Lint, typecheck, unit 411 tests/51 suites, integration 141 tests/13 suites, build và diff --check PASS. Build chạy ngoài sandbox theo quyền đã cấp; cảnh báo Camelot fallback có sẵn trong unit. Cập nhật SCOPE, F07, OpenAPI, DATA_MODEL (ghi chú không đổi schema), CODEBASE_MAP và HANDOFF. Chưa thử database thật hoặc trình duyệt; nhận diện dựa trên mẫu tiếng Việt, không tự tham chiếu tài liệu của lượt trước. Chưa commit/push. Giữ thay đổi khoảng cách nguồn từ lượt trước.
+
+## F07 — Khoảng cách các ô nguồn trích dẫn — 2026-10-10
+
+- Thêm margin-top 12px trực tiếp cho từng ô nguồn trong Hỏi đáp, gồm câu trả lời mới và lịch sử, để các ô không dính sát nhau và cách dòng mở nguồn. Bỏ grid/gap trên details vì nội dung thu gọn không nhận khoảng cách như mong muốn.
+- Sửa `apps/web/src/app/styles.css`; không thêm test cho chỉnh CSS đơn giản, dùng bộ kiểm thử hiện có. Lint, typecheck, unit (405 tests/51 suites), integration (139 tests/13 suites), build và diff --check PASS. Build chạy lại ngoài sandbox sau lỗi spawn EPERM. Chưa kiểm tra trực quan trong Browser; chưa commit/push.
+
 ## F03.2 — Hover nút Đóng chỉ đổi màu viền — 2026-10-08
 
 - Nút Đóng dùng chung cho panel Âm thanh/Tóm tắt chỉ đổi viền sang xanh khi hover; giữ nền #f8fafc và chữ/icon #334155. Selector hover đủ ưu tiên để ghi đè nền xanh của button toàn cục.

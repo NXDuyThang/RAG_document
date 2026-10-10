@@ -1,5 +1,8 @@
 # Codebase Map
 
+- Kiểm thử hỏi đáp mở rộng: `apps/api/tests/unit/questionRouting.test.ts` chứa ma trận ý định/tên/mã/filter tiếng Việt; `ragRepository.test.ts` kiểm tra lưu nguồn đầy đủ và đọc ngữ cảnh theo owner/session/expiry. `RagService` dùng tham chiếu một tài liệu rõ ràng, không gửi toàn bộ lịch sử vào LLM; `HistoryService` ẩn answer khi nguồn mất quyền. Báo cáo ở `docs/QA_AUDIT_2026-10-10.md`.
+- Nhánh danh mục loại trong `metadataQuestions.ts`/`RagService` phân biệt số loại với số tài liệu: câu hỏi tổng số/liệt kê loại đọc `masterData.listCategories` theo quyền giống API categories trước truy vấn documents.
+- `apps/api/src/domain/rag/metadataQuestions.ts`: nhận diện câu hỏi metadata tiếng Việt, đọc tên loại/phòng ban/người đăng từ các repository theo tập tài liệu đã lọc quyền, lọc và tạo câu trả lời trực tiếp. `RagService` chạy nhánh này trước catalog cũ và retrieval nội dung; lịch sử chỉ lưu thông báo chung.
 - `apps/web/src/components/AnimatedIcon.tsx`: mặc định dùng SVG nét đơn, kế thừa màu chữ, không tải ảnh Flaticon. Trang chủ `/` và icon thương hiệu trên trang chia sẻ công khai truyền `animated` để dùng PNG/GIF khi hover/focus, hỗ trợ reduced motion và fallback khi GIF lỗi. Asset/nguồn/giấy phép ở `apps/web/public/icons/flaticon/`; dòng ghi nguồn trong root layout đã được bỏ theo yêu cầu người dùng.
 
 Tài liệu `docs/AI_ROLE.md` ánh xạ các capability AI theo hành trình người dùng, trạng thái triển khai, ranh giới dữ liệu và fallback. Đây là chính sách xuyên feature; không phải module runtime hay API mới.
@@ -240,6 +243,8 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - `apps/api/src/domain/processing/Chunker.ts`: chunk theo section/paragraph/table-row và lưu provenance dẫn xuất.
 - `apps/api/src/domain/documents/DocumentPreviewService.ts`: kiểm tra READY/ACL, trả PDF gốc hoặc gọi LibreOffice headless tạo PDF rendition Office trong vùng tạm cô lập.
 # Module nguồn đọc Audio (2026-10-06)
+
+- F07/F08: `apps/api/src/domain/rag/answerSources.ts` tái dựng nguồn câu trả lời để kiểm tra quyền khi hỏi tiếp/đọc lịch sử; `apps/api/tests/unit/answerSources.test.ts` kiểm tra provenance mới, legacy và nguồn không tái dựng đủ.
 
 - `apps/api/src/domain/documents/TtsNormalizer.ts`: lấy nội dung hiển thị từ structured document, chuẩn hóa NFC/khoảng trắng và ưu tiên hàng bảng normalized; dùng bởi DocumentSpeechService. Không đọc chunk/metadata kỹ thuật.
 - `apps/api/src/domain/documentAudio/`: entity/repository boundary và DocumentAudioService (generation, lease, private sections, retry/delete, DTO).

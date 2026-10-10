@@ -409,6 +409,10 @@ Quy tắc:
 
 ## 9. chats
 
+Đính chính số loại: danh mục hệ thống đọc trực tiếp collection categories, không suy từ số documents/chunks hay loại có tài liệu. Status CATALOG giữ nguyên; response không có total_documents khi đếm/liệt kê loại. Không đổi schema lưu trữ.
+
+Nhánh hỏi đáp metadata dùng status `CATALOG` hiện có, không thêm collection. Tên loại/phòng ban/người đăng được đọc từ quan hệ `documents.category_id`, `documents.department_id`, `documents.created_by` tại thời điểm hỏi và sau kiểm tra quyền. Chỉ lưu answer thông báo chung, citations/chunk IDs rỗng, không giữ snapshot metadata hoặc tổng số trong lịch sử. Lượt hỏi metadata cụ thể có thể lưu `answer_document_ids` để tham chiếu tiếp, nhưng không lưu tên/metadata snapshot.
+
 Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhóm lịch sử, không bắt buộc LLM sử dụng toàn bộ hội thoại làm ngữ cảnh.
 
 ```ts
@@ -418,8 +422,9 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
   user_id: ObjectId;
   question: string;
   answer?: string;
-  status: "COMPLETED" | "NO_CONTEXT" | "FAILED";
+  status: "COMPLETED" | "CATALOG" | "NO_CONTEXT" | "FAILED";
   retrieved_chunk_ids: ObjectId[];
+  answer_document_ids?: ObjectId[]; // toàn bộ nguồn vào câu trả lời RAG, kể cả nguồn không được trích dẫn; metadata cụ thể lưu tài liệu được trả
   citations: Array<{
     document_id: ObjectId;
     document_code?: string;

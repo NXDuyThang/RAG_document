@@ -7,6 +7,7 @@ export interface RagFilters {
 export interface RagInput {
   question: string;
   session_id?: string;
+  context_chat_id?: string;
   filters?: RagFilters;
 }
 
@@ -31,6 +32,7 @@ export interface ChatRecordInput {
   status: ChatStatus;
   retrieved_chunk_ids: string[];
   citations: RagCitation[];
+  answer_document_ids?: string[];
   retrieval_config: {
     keyword_candidate_k: number;
     vector_candidate_k: number;
@@ -49,6 +51,8 @@ export interface ChatRecordInput {
 export interface ChatRepository {
   ensureIndexes(): Promise<void>;
   create(input: ChatRecordInput): Promise<{ id: string }>;
+  findLatestBySession?(userId: string, sessionId: string): Promise<ChatRecordInput | null>;
+  findById?(id: string): Promise<(ChatRecordInput & { expires_at?: Date }) | null>;
 }
 
 export interface RagResult {

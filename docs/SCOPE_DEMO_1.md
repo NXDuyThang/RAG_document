@@ -38,6 +38,9 @@
 
 ### 1.5 RAG
 
+- Rà soát ngày 2026-10-10: phân biệt danh mục hệ thống (loại/phòng ban) với metadata tài liệu và nội dung RAG; hỗ trợ tên/mã, filter loại/phòng ban/người đăng/định dạng, phiên bản, câu hỏi hỗn hợp và tham chiếu một tài liệu rõ ràng từ lượt cũ cùng owner/session. `context_chat_id` cho lượt lịch sử được chọn; không gửi toàn bộ hội thoại vào LLM. Toàn bộ nguồn vào answer được kiểm tra lại quyền, kể cả nguồn không được trích dẫn; lịch sử thay answer bằng thông báo khi nguồn mất quyền. Không có hành động quản trị từ chat.
+- Đính chính cùng ngày 2026-10-10: hỏi số lượng/danh sách loại tài liệu của hệ thống đọc danh mục categories, kể cả loại chưa có tài liệu; quyền đọc giống API categories (USER ACTIVE, ADMIN toàn bộ). Không phụ thuộc trạng thái READY của documents. Phân biệt với hỏi số tài liệu thuộc một loại.
+- Theo yêu cầu ngày 2026-10-10, hỏi đáp ưu tiên dữ liệu quản lý trong database cho loại tài liệu, phòng ban và người đăng; trả trực tiếp, có lọc quyền và kiểm tra lại, trước nhánh RAG nội dung. Hỗ trợ tên/mã tài liệu, filter, liệt kê và đếm; không suy đoán metadata thiếu. Chỉ dùng tài liệu READY trong phạm vi hiện tại.
 - Cấu hình Top K, giới hạn ngữ cảnh và timeout bằng biến môi trường.
 - Gemini chỉ nhận các chunk đã qua kiểm tra quyền; cả embedding truy vấn và chat generation đều dùng Gemini. Chunk cũ phải được reindex bằng cùng model trước khi truy hồi vector.
 - Câu trả lời có trích dẫn tên tài liệu, mã, phiên bản và trang/vị trí khi có.
