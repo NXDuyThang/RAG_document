@@ -1,4 +1,5 @@
 import AnimatedIcon from "../components/AnimatedIcon";
+import ThemeControl from "../components/ThemeControl";
 
 const features = [
   { icon: <AnimatedIcon animated name="search" size={30} />, title: "Tìm kiếm chính xác", description: "Tìm theo metadata, từ khóa hoặc ngữ nghĩa trong phạm vi tài liệu bạn được phép xem." },
@@ -15,7 +16,7 @@ export default function HomePage() {
   return <main className="landing-page">
     <header className="landing-header">
       <a className="landing-brand" href="/" aria-label="Hệ thống tài liệu nội bộ"><span><DocumentLogo /></span><strong>Hệ thống Tài liệu</strong></a>
-      <nav aria-label="Điều hướng trang giới thiệu"><a href="#tinh-nang">Tính năng</a><a href="#bao-mat">Bảo mật</a><a className="landing-login-link" href="/login">Đăng nhập</a></nav>
+      <nav aria-label="Điều hướng trang giới thiệu"><a href="#tinh-nang">Tính năng</a><a href="#bao-mat">Bảo mật</a><ThemeControl /><a className="landing-login-link" href="/login">Đăng nhập</a></nav>
     </header>
 
     <section className="landing-hero">

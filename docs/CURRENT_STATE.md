@@ -1,5 +1,51 @@
 # Current State
 
+## Sửa cập nhật họ tên/giới tính NKS — 2026-10-18
+
+- Phát hiện form gửi male/female trong khi NKS API.docx quy định gender 0|1; người dùng xác nhận 0 = Nam, 1 = Nữ. Form đổi sang mã NKS; adapter chuyển male/female từ client cũ sang 0/1 và từ chối mã khác trước outbound request. API validate enum, vẫn bỏ qua chuỗi rỗng như trước.
+- Parser giữ gender 0/1 khi NKS trả dạng số; radio nhận cả mã và chuỗi cũ. submitInfo xử lý promise lỗi sau khi đã hiển thị thông báo, tránh unhandled rejection.
+- File sửa: apps/api/src/infrastructure/nks/NksAdminAuthProvider.ts, apps/api/src/interfaces/http/validation.ts, apps/web/src/app/profile/page.tsx, apps/api/tests/unit/nksAdminAuthProvider.test.ts, apps/api/tests/integration/auth.test.ts, docs/API_CONTRACT.yaml, docs/CURRENT_STATE.md, docs/HANDOFF.md. Không đổi Data Model, module/entry point, dependency hoặc quyền.
+- Test: thêm 5 unit case cho payload họ tên + giới tính, numeric profile 0/1, invalid gender không gọi NKS. Mở rộng integration cho mã mới/chuỗi cũ, dữ liệu không hợp lệ không gọi provider và gửi lại thành công; giữ kiểm thử anonymous/LOCAL conflict hiện có.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS ngoài sandbox; git diff --check PASS. Unit parser vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa cập nhật thử hồ sơ tài khoản NKS thật; probe token giả xác nhận endpoint vẫn trả HTTP 500 Token is invalid và adapter hiện có xử lý thành 401. Không commit/push/deploy.
+
+
+## Xóa nhãn ở chân sidebar — 2026-10-18
+
+- Xóa dòng “Truy cập theo phân quyền” và icon khóa đi kèm khỏi WorkspaceLayout dùng chung cho Admin/User theo yêu cầu người dùng.
+- File sửa: apps/web/src/components/WorkspaceLayout.tsx và docs/CURRENT_STATE.md. Không đổi hành vi/quyền/API hoặc cách vận hành; không thêm test cho việc xóa nội dung tĩnh.
+- Validation: lint PASS; typecheck PASS; unit 479 tests/55 suites PASS; integration 189 tests/13 suites PASS; diff --check PASS. Build PASS ngoài sandbox (trong sandbox bị spawn EPERM). Chưa nghiệm thu trực quan trình duyệt.
+
+
+## Khôi phục màu xanh dương — 2026-10-18
+
+- Theo yêu cầu người dùng, đổi màu chủ đạo teal/xanh lá về xanh dương cũ: nút #2563eb, hover #1d4ed8; accent tối #60a5fa, sáng #2563eb. Đồng bộ menu chọn, logo, focus, nền điểm nhấn trang chủ/đăng nhập và workspace Admin/User cho cả Sáng/Tối.
+- File sửa: apps/web/src/app/workspace-theme.css, apps/web/src/app/color-theme.css, docs/UI_UX_DESIGN.md và docs/CURRENT_STATE.md. Giữ màu trạng thái thành công và biểu tượng XLS. Không đổi bố cục, API/schema, dependency hoặc vận hành; không thêm test mô phỏng CSS, dùng bộ kiểm thử hiện có.
+- Validation: lint PASS; typecheck PASS; unit 479 tests/55 suites PASS; integration 189 tests/13 suites PASS; build PASS; diff --check PASS. Cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa nghiệm thu trực quan trình duyệt; không commit/push/deploy.
+
+
+## Sáng/Tối — Nút icon và vị trí hiển thị — 2026-10-17
+
+- Theo yêu cầu mới nhất, ThemeControl đổi từ select sang button chỉ có SVG mặt trời/mặt trăng, tooltip, aria-label/aria-pressed, kích thước 44px. Bấm chuyển trực tiếp Sáng/Tối và giữ lưu/đồng bộ preference; mặc định theo OS nếu chưa chọn.
+- Chỉ hiển thị ở trang chủ và header WorkspaceLayout (Admin/User). Bỏ import/render trên login và PublicDocumentView; các trang này vẫn kế thừa theme đã lưu. Không thay backend/API/schema/quyền hoặc dependency.
+- File sửa lượt này: components/ThemeControl.tsx, app/color-theme.css, app/login/page.tsx, components/PublicDocumentView.tsx trong apps/web/src; docs/CODEBASE_MAP.md, HANDOFF.md, UI_UX_DESIGN.md và CURRENT_STATE.md. Không thêm test mô phỏng markup/CSS; dùng lại các test preference hiện có. Validation: lint PASS; typecheck PASS; unit 479 tests/55 suites PASS; integration 189 tests/13 suites PASS; build PASS ngoài sandbox; diff --check PASS. Unit parser vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn.
+- Chưa nghiệm thu trình duyệt vì Browser không có phiên kết nối từ lượt trước. Không commit/push/deploy; giữ các thay đổi có trước.
+
+## Sáng/Tối — 2026-10-17
+
+- Thêm chọn Giao diện Theo thiết bị/Sáng/Tối tại workspace Admin/User, trang chủ, đăng nhập và header chia sẻ public. Mặc định theo OS; explicit preference lưu localStorage `document.theme`, đồng bộ giữa các tab; system theo dõi thay đổi OS. Script trong head áp dụng trước paint; storage không khả dụng có fallback.
+- Module mới: `components/themePreference.ts`, `components/ThemeControl.tsx`, `app/color-theme.css` trong apps/web/src. Root layout và các entry page/header được nối control; màu inline danh mục, upload/chi tiết tài liệu, AccountIdentity, ShareManagementView đổi sang token. Chi tiết quyết định tại UI_UX_DESIGN.md; cập nhật HANDOFF/CODEBASE_MAP. Không đổi API/data model/ACL hoặc dependency.
+- Thêm `apps/api/tests/unit/themePreference.test.ts`: 18 ca gồm valid/invalid/missing, explicit override OS, system hai màu, lưu/đổi/xóa/replay, storage bị chặn, script initial paint. Đây là preference phía browser, không có API xác thực/quyền/not-found/conflict mới; các trường hợp bảo mật nghiệp vụ vẫn được bộ integration hiện có kiểm tra.
+- Validation: lint PASS; typecheck PASS; unit 479 tests/55 suites PASS; integration 189 tests/13 suites PASS; build PASS ngoài sandbox sau lỗi Next.js spawn EPERM trong sandbox; CSS parse và các cặp màu chính >=4.5:1 PASS. Unit parser còn cảnh báo Camelot spawn EPERM/fallback có sẵn.
+- Browser runtime vẫn không có browser khả dụng: chưa xác nhận hình ảnh, tương tác thật và không chớp màu trên thiết bị. Cần nghiệm thu theo checklist HANDOFF/UI_UX_DESIGN. Không commit/push/deploy, giữ thay đổi trước lượt này.
+
+## UI/UX — Giao diện chung bằng UI UX Pro Max — 2026-10-17
+
+- Đã cài skill `nextlevelbuilder/ui-ux-pro-max-skill` vào skills cá nhân và áp dụng thiết kế Minimalism/enterprise navy–teal cho shell Admin/User. Phạm vi sub-feature: navigation/header, thẻ, bảng, bộ lọc, modal và đồng bộ màu trang chủ/đăng nhập; không thay API/schema/nghiệp vụ.
+- Thêm WorkspaceLayout dùng chung; mobile có disclosure menu, aria-current, skip link, focus rõ và reduced motion. Tiêu đề thẻ hiển thị hai dòng, nút icon shell có vùng bấm 44px. Tách inline CSS sang stylesheet, vô hiệu quy tắc shell cũ riêng của Hồ sơ/Hỏi đáp khi dùng workspace mới.
+- File mã nguồn: app/layout.tsx, app/styles.css, app/workspace.css, app/workspace-theme.css, components/WorkspaceLayout.tsx, components/AdminLayout.tsx, components/UserLayout.tsx (dưới apps/web/src). Tài liệu: UI_UX_DESIGN.md, CODEBASE_MAP.md, HANDOFF.md và CURRENT_STATE.md.
+- Không thêm test mô phỏng CSS cho thay đổi giao diện; chạy bộ kiểm thử nghiệp vụ hiện có, bao gồm hợp lệ/invalid/401/403/404/409 và replay. Lint PASS; typecheck PASS; unit 461 tests/54 suites PASS; integration 189 tests/13 suites PASS; build PASS. Unit parser có cảnh báo Camelot spawn EPERM và dùng fallback đã có sẵn.
+- Browser runtime trả không có browser khả dụng, chưa nghiệm thu ảnh/thao tác thực tế desktop/mobile. Danh sách nghiệm thu còn lại tại UI_UX_DESIGN.md. Không thêm dependency, commit/push/deploy; giữ nguyên thay đổi .gitignore có trước lượt này.
+
 ## F07 — Tắt đọc TTS ở trang hỏi đáp — 2026-10-10
 
 - Theo yêu cầu người dùng, bỏ import và cả hai vị trí render SpeechControls trong QuestionAnswerView: câu trả lời mới và câu trả lời lịch sử, áp dụng USER/ADMIN. Không thêm dependency hoặc đổi API/data model.

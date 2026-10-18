@@ -46,11 +46,11 @@ export default function AccountIdentity({ fallbackName, fallbackInitial }: { fal
 
   const initial = profile.display_name.charAt(0).toLocaleUpperCase("vi") || fallbackInitial;
   return (
-    <a href="/profile" title="Xem hồ sơ" style={{ color: "white", display: "flex", alignItems: "center", gap: "8px", fontWeight: 500, textDecoration: "none" }}>
+    <a href="/profile" title="Xem hồ sơ" style={{ color: "var(--ws-text, white)", display: "flex", alignItems: "center", gap: "8px", fontWeight: 500, textDecoration: "none" }}>
       {profile.avatar_url && !avatarFailed
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} style={{ width: "32px", height: "32px", borderRadius: "50%", objectFit: "cover", background: "#475569" }} />
-        : <div aria-hidden="true" style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#475569", display: "flex", justifyContent: "center", alignItems: "center", fontSize: "14px" }}>{initial}</div>}
+        : <div aria-hidden="true" style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#475569", color: "white", display: "flex", justifyContent: "center", alignItems: "center", fontSize: "14px" }}>{initial}</div>}
       <span>{profile.display_name}</span>
     </a>
   );

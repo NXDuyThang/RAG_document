@@ -160,6 +160,17 @@ describe("F01 authentication and user management", () => {
 
     const updated = await request(app).patch("/api/v1/auth/profile").set(headers).send({ firstname: "Tên", lastname: "Mới" });
     expect(updated.status).toBe(200); expect(updated.body.data.display_name).toBe("Tên mới");
+    for (const gender of ["0", "1", "male", "female"]) {
+      const response = await request(app).patch("/api/v1/auth/profile").set(headers).send({ firstname: "Tên", lastname: "Mới", gender });
+      expect(response.status).toBe(200);
+      expect(provider.updateProfile).toHaveBeenLastCalledWith("upstream-secret", expect.objectContaining({ firstname: "Tên", lastname: "Mới", gender }));
+    }
+    const callCount = (provider.updateProfile as jest.Mock).mock.calls.length;
+    for (const gender of ["other", "2", 0, null]) {
+      expect((await request(app).patch("/api/v1/auth/profile").set(headers).send({ gender })).status).toBe(400);
+    }
+    expect((provider.updateProfile as jest.Mock).mock.calls).toHaveLength(callCount);
+    expect((await request(app).patch("/api/v1/auth/profile").set(headers).send({ firstname: "Tên", lastname: "Mới", gender: "0" })).status).toBe(200);
     const avatar = await request(app).patch("/api/v1/auth/profile/avatar").set(headers).send({ avatar: "data:image/png;base64,YQ==" });
     expect(avatar.status).toBe(200); expect(avatar.body.data.avatar_url).toContain("/avatar/new.png");
     expect((await request(app).patch("/api/v1/auth/profile/cccd").set(headers).send({ front: "data:image/png;base64,YQ==", back: "data:image/png;base64,Yg==", number: "001" })).status).toBe(200);

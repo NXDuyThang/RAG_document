@@ -1,5 +1,11 @@
 # Codebase Map
 
+- `apps/web/src/components/themePreference.ts`: parse/resolve/lưu theme và script khởi tạo trước paint; `ThemeControl.tsx`: nút icon mặt trời/mặt trăng bật/tắt Sáng/Tối, theo dõi system/storage event. Root layout nạp bootstrap và `color-theme.css`; control chỉ dùng tại WorkspaceLayout và trang chủ, không có trên login/public share.
+- `apps/api/tests/unit/themePreference.test.ts`: 18 ca kiểm tra preference, storage lỗi/thiếu, replay và script prepaint trong VM; không phụ thuộc tài khoản hoặc dữ liệu tài liệu.
+
+- `apps/web/src/components/WorkspaceLayout.tsx`: shell chung Admin/User, navigation theo vai trò, menu mobile, skip link, header và vòng đời phiên hiện có. AdminLayout/UserLayout là wrapper giữ props cũ.
+- `apps/web/src/app/workspace.css`, `workspace-theme.css`: control được chuyển khỏi inline layout và hệ thống màu/bố cục mới; nạp sau styles.css. Quyết định thiết kế ở `docs/UI_UX_DESIGN.md`.
+
 - Kiểm thử hỏi đáp mở rộng: `apps/api/tests/unit/questionRouting.test.ts` chứa ma trận ý định/tên/mã/filter tiếng Việt; `ragRepository.test.ts` kiểm tra lưu nguồn đầy đủ và đọc ngữ cảnh theo owner/session/expiry. `RagService` dùng tham chiếu một tài liệu rõ ràng, không gửi toàn bộ lịch sử vào LLM; `HistoryService` ẩn answer khi nguồn mất quyền. Báo cáo ở `docs/QA_AUDIT_2026-10-10.md`.
 - Nhánh danh mục loại trong `metadataQuestions.ts`/`RagService` phân biệt số loại với số tài liệu: câu hỏi tổng số/liệt kê loại đọc `masterData.listCategories` theo quyền giống API categories trước truy vấn documents.
 - `apps/api/src/domain/rag/metadataQuestions.ts`: nhận diện câu hỏi metadata tiếng Việt, đọc tên loại/phòng ban/người đăng từ các repository theo tập tài liệu đã lọc quyền, lọc và tạo câu trả lời trực tiếp. `RagService` chạy nhánh này trước catalog cũ và retrieval nội dung; lịch sử chỉ lưu thông báo chung.

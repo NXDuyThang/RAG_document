@@ -148,6 +148,25 @@ describe("NksAdminAuthProvider", () => {
     });
   });
 
+  it.each([["male", "0"], ["female", "1"], ["0", "0"], ["1", "1"]])("sends gender %s as the NKS code %s together with profile names", async (inputGender, expectedGender) => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ "User Info": { firstname: "Nguyễn", lastname: "An", gender: Number(expectedGender) } }) });
+    global.fetch = fetchMock as typeof fetch;
+    await expect(new NksAdminAuthProvider(config).updateProfile("token", { firstname: "Nguyễn", lastname: "An", gender: inputGender }))
+      .resolves.toMatchObject({ firstname: "Nguyễn", lastname: "An", gender: expectedGender });
+    expect(Object.fromEntries((fetchMock.mock.calls[0]![1]!.body as FormData).entries()))
+      .toEqual({ access_token: "token", firstname: "Nguyễn", lastname: "An", gender: expectedGender });
+  });
+
+  it("rejects unsupported gender before calling NKS", async () => {
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as typeof fetch;
+    await expect(new NksAdminAuthProvider(config).updateProfile("token", { gender: "2" }))
+      .rejects.toMatchObject({ statusCode: 400, code: "VALIDATION_ERROR" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("aborts a request that exceeds the configured timeout", async () => {
     jest.useFakeTimers();
     global.fetch = jest.fn((_url, init) => new Promise((_resolve, reject) => {

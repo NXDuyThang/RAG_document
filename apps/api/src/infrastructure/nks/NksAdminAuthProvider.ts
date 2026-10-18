@@ -117,7 +117,9 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
   }
 
   async updateProfile(accessToken: string, input: ExternalProfileUpdate): Promise<ExternalAccountProfile> {
-    await this.acceptUpdate(this.config.updateProfileUrl, { ...input, access_token: accessToken });
+    const gender = input.gender === "male" ? "0" : input.gender === "female" ? "1" : input.gender;
+    if (gender !== undefined && gender !== "0" && gender !== "1") throw new ValidationError("Giới tính không hợp lệ");
+    await this.acceptUpdate(this.config.updateProfileUrl, { ...input, gender, access_token: accessToken });
     return this.getProfile(accessToken);
   }
 
@@ -213,6 +215,8 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
       }
       return undefined;
     };
+    const genderValue = candidates.map((candidate) => candidate.gender)
+      .find((value) => (typeof value === "string" && value.trim()) || value === 0 || value === 1);
     const displayName = stringValue(["display_name", "displayName", "full_name", "fullName", "fullname", "name", "user_name", "userName"]);
     const firstName = stringValue(["firstname", "first_name"]);
     const lastName = stringValue(["lastname", "last_name"]);
@@ -232,7 +236,7 @@ export class NksAdminAuthProvider implements AdminAuthProvider {
       ...optional("email", ["email"]),
       ...optional("phone", ["phone", "phone_number"]),
       ...optional("intro", ["intro", "bio"]),
-      ...optional("gender", ["gender"]),
+      ...(genderValue !== undefined ? { gender: String(genderValue).trim() } : {}),
       ...optional("dob", ["dob", "date_of_birth"]),
       ...optional("pob", ["pob", "place_of_birth"]),
       ...optional("idNumber", ["id_number", "idNumber", "cccd_number"]),

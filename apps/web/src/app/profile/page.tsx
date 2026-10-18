@@ -58,7 +58,9 @@ export default function ProfilePage() {
 
   async function submitInfo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await mutate("/auth/profile", Object.fromEntries(new FormData(event.currentTarget).entries()), "Đã cập nhật thông tin hồ sơ.");
+    try {
+      await mutate("/auth/profile", Object.fromEntries(new FormData(event.currentTarget).entries()), "Đã cập nhật thông tin hồ sơ.");
+    } catch { /* mutate displays the error */ }
   }
 
   async function submitPassword(event: FormEvent<HTMLFormElement>) {
@@ -192,7 +194,7 @@ export default function ProfilePage() {
       <div className="account-profile-forms">
         <form key={`info-${profile.display_name}-${profile.phone ?? ""}`} onSubmit={submitInfo}><div className="account-profile-form-heading"><h3>Thông tin cá nhân</h3><button type="submit" disabled={busy}>Lưu thông tin</button></div><div className="account-profile-form-grid">
           <label>Họ<input name="firstname" defaultValue={profile.firstname ?? ""} maxLength={100} /></label><label>Tên<input name="lastname" defaultValue={profile.lastname ?? ""} maxLength={100} /></label>
-          <label>Điện thoại<input name="phone" defaultValue={profile.phone ?? ""} maxLength={30} /></label><fieldset className="account-profile-gender"><legend>Giới tính</legend><label><input name="gender" type="radio" value="male" defaultChecked={isGender(profile.gender, "male")} /> Nam</label><label><input name="gender" type="radio" value="female" defaultChecked={isGender(profile.gender, "female")} /> Nữ</label></fieldset>
+          <label>Điện thoại<input name="phone" defaultValue={profile.phone ?? ""} maxLength={30} /></label><fieldset className="account-profile-gender"><legend>Giới tính</legend><label><input name="gender" type="radio" value="0" defaultChecked={isGender(profile.gender, "male")} /> Nam</label><label><input name="gender" type="radio" value="1" defaultChecked={isGender(profile.gender, "female")} /> Nữ</label></fieldset>
           <label>Ngày sinh<input name="dob" type="date" defaultValue={dateInputValue(profile.dob)} maxLength={30} /></label><label>Nơi sinh<input name="pob" defaultValue={profile.pob ?? ""} maxLength={300} /></label>
           <label className="account-profile-wide">Giới thiệu<textarea name="intro" defaultValue={profile.intro ?? ""} rows={3} maxLength={2000} /></label>
         </div></form>
@@ -293,7 +295,7 @@ function safeHttpUrl(value: unknown): string | null {
 function dateInputValue(value?: string | null): string { return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : ""; }
 function isGender(value: string | null | undefined, expected: "male" | "female"): boolean {
   const normalized = value?.trim().toLocaleLowerCase("vi");
-  return expected === "male" ? normalized === "male" || normalized === "nam" : normalized === "female" || normalized === "nữ" || normalized === "nu";
+  return expected === "male" ? normalized === "0" || normalized === "male" || normalized === "nam" : normalized === "1" || normalized === "female" || normalized === "nữ" || normalized === "nu";
 }
 function stringEntries(values: Record<string, FormDataEntryValue | null>): Record<string, string> { return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === "string")); }
 function errorMessage(reason: unknown): string { return reason instanceof Error && reason.message ? reason.message : "Không thể cập nhật hồ sơ NKS."; }

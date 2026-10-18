@@ -445,7 +445,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
         ) : error ? (
           <section className="document-view-unavailable" role="alert"><h2>Không thể mở tài liệu</h2><p>{error}</p><a className="btn-secondary" href="/documents">Về danh sách tài liệu</a></section>
         ) : (
-          <div style={{ color: "#94a3b8" }}>Đang tải dữ liệu tài liệu...</div>
+          <div style={{ color: "var(--ws-muted, #94a3b8)" }}>Đang tải dữ liệu tài liệu...</div>
         )}
       </div>
     </UserLayout>

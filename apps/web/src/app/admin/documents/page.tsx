@@ -33,16 +33,16 @@ function MultiSelect({ name, options, disabled }: { name: string, options: {id: 
   }
 
   return (
-    <div style={{ border: "1px solid #334155", padding: "8px", borderRadius: "6px", background: disabled ? "#0f172a" : "#0f172a", marginTop: "6px" }}>
+    <div style={{ border: "1px solid var(--ws-line, #334155)", padding: "8px", borderRadius: "6px", background: "var(--ws-canvas, #0f172a)", marginTop: "6px" }}>
       <input type="hidden" name={name} value={selectedIds.join(",")} />
       
       <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginBottom: selectedIds.length > 0 ? "8px" : "0" }}>
         {selectedIds.map(id => {
           const opt = options.find(o => o.id === id);
           return (
-            <span key={id} style={{ background: "#1e293b", color: "#60a5fa", padding: "4px 8px", borderRadius: "12px", fontSize: "12px", display: "flex", alignItems: "center", border: "1px solid #3b82f6" }}>
+            <span key={id} style={{ background: "var(--ws-surface, #1e293b)", color: "var(--theme-link, #60a5fa)", padding: "4px 8px", borderRadius: "12px", fontSize: "12px", display: "flex", alignItems: "center", border: "1px solid #3b82f6" }}>
               {opt ? opt.label : id}
-              <button type="button" onClick={() => !disabled && toggle(id)} style={{ background: "none", border: "none", marginLeft: "4px", cursor: "pointer", color: "#93c5fd", padding: 0, fontWeight: "bold" }}>&times;</button>
+              <button type="button" onClick={() => !disabled && toggle(id)} style={{ background: "none", border: "none", marginLeft: "4px", cursor: "pointer", color: "var(--theme-link, #93c5fd)", padding: 0, fontWeight: "bold" }}>&times;</button>
             </span>
           );
         })}
@@ -56,18 +56,18 @@ function MultiSelect({ name, options, disabled }: { name: string, options: {id: 
             value={search} 
             onChange={e => setSearch(e.target.value)} 
             onFocus={() => setIsOpen(true)}
-            style={{ width: "100%", padding: "8px", boxSizing: "border-box", border: "1px solid #334155", borderRadius: "4px", background: "#1e293b", color: "white" }} 
+            style={{ width: "100%", padding: "8px", boxSizing: "border-box", border: "1px solid var(--ws-line, #334155)", borderRadius: "4px", background: "var(--ws-surface, #1e293b)", color: "var(--ws-text, white)" }}
           />
           {isOpen && (
-            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#1e293b", border: "1px solid #334155", maxHeight: "200px", overflowY: "auto", zIndex: 10, boxShadow: "0 10px 15px -3px rgba(0,0,0,0.5)" }}>
-              <div style={{ padding: "4px", textAlign: "right", borderBottom: "1px solid #334155" }}>
-                <button type="button" onClick={() => setIsOpen(false)} style={{ fontSize: "12px", padding: "4px 8px", cursor: "pointer", background: "#334155", color: "white", border: "none", borderRadius: "4px" }}>Đóng</button>
+            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "var(--ws-surface, #1e293b)", border: "1px solid var(--ws-line, #334155)", maxHeight: "200px", overflowY: "auto", zIndex: 10, boxShadow: "0 10px 15px -3px rgba(0,0,0,0.5)" }}>
+              <div style={{ padding: "4px", textAlign: "right", borderBottom: "1px solid var(--ws-line, #334155)" }}>
+                <button type="button" onClick={() => setIsOpen(false)} style={{ fontSize: "12px", padding: "4px 8px", cursor: "pointer", background: "var(--ws-raised, #334155)", color: "var(--ws-text, white)", border: "none", borderRadius: "4px" }}>Đóng</button>
               </div>
               {filteredOptions.length === 0 ? (
-                <div style={{ padding: "8px", color: "#94a3b8", fontSize: "14px" }}>Không tìm thấy</div>
+                <div style={{ padding: "8px", color: "var(--ws-muted, #94a3b8)", fontSize: "14px" }}>Không tìm thấy</div>
               ) : (
                 filteredOptions.map(o => (
-                  <label key={o.id} style={{ display: "flex", flexDirection: "row", alignItems: "center", padding: "8px", cursor: "pointer", borderBottom: "1px solid #334155", fontSize: "14px", margin: 0, color: "white" }}>
+                  <label key={o.id} style={{ display: "flex", flexDirection: "row", alignItems: "center", padding: "8px", cursor: "pointer", borderBottom: "1px solid var(--ws-line, #334155)", fontSize: "14px", margin: 0, color: "var(--ws-text, white)" }}>
                     <input type="checkbox" checked={selectedIds.includes(o.id)} onChange={() => toggle(o.id)} style={{ marginRight: "8px", width: "auto", margin: 0, padding: 0 }} />
                     <span style={{ marginLeft: "8px" }}>{o.label}</span>
                   </label>
@@ -369,11 +369,11 @@ export default function AdminDocumentsPage() {
             
             {uploadProgress !== null ? (
               <div style={{ marginTop: "24px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.85rem", color: "#cbd5e1" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.85rem", color: "var(--ws-text, #cbd5e1)" }}>
                   <span>Đang tải lên...</span>
                   <span>{uploadProgress}%</span>
                 </div>
-                <div style={{ width: "100%", height: "8px", background: "#334155", borderRadius: "4px", overflow: "hidden" }}>
+                <div style={{ width: "100%", height: "8px", background: "var(--ws-raised, #334155)", borderRadius: "4px", overflow: "hidden" }}>
                   <div style={{ height: "100%", width: `${uploadProgress}%`, background: "#3b82f6", transition: "width 0.2s" }} />
                 </div>
               </div>

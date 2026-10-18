@@ -109,9 +109,9 @@ export default function MasterDataPage({ kind, title }: Props) {
           <tbody>
             {records.map((record) => (
               <tr key={record.id}>
-                <td style={{ fontWeight: 500, color: "white" }}>{record.code}</td>
-                <td style={{ color: "#cbd5e1" }}>{record.name}</td>
-                {kind === "categories" && <td style={{ color: "#94a3b8", fontSize: "0.9rem" }}>{record.description || "-"}</td>}
+                <td style={{ fontWeight: 500, color: "var(--ws-text, white)" }}>{record.code}</td>
+                <td style={{ color: "var(--ws-text, #cbd5e1)" }}>{record.name}</td>
+                {kind === "categories" && <td style={{ color: "var(--ws-muted, #94a3b8)", fontSize: "0.9rem" }}>{record.description || "-"}</td>}
                 <td>
                   <span className={`badge ${record.status.toLowerCase()}`}>{record.status === "ACTIVE" ? "HOẠT ĐỘNG" : "NGỪNG DÙNG"}</span>
                 </td>
@@ -130,7 +130,7 @@ export default function MasterDataPage({ kind, title }: Props) {
             ))}
             {records.length === 0 && (
               <tr>
-                <td colSpan={isAdmin ? (kind === "categories" ? 5 : 4) : (kind === "categories" ? 4 : 3)} style={{ textAlign: "center", padding: "32px", color: "#94a3b8" }}>
+                <td colSpan={isAdmin ? (kind === "categories" ? 5 : 4) : (kind === "categories" ? 4 : 3)} style={{ textAlign: "center", padding: "32px", color: "var(--ws-muted, #94a3b8)" }}>
                   Chưa có dữ liệu nào.
                 </td>
               </tr>

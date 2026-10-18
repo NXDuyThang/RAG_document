@@ -1,5 +1,24 @@
 # Handoff
 
+## Cập nhật hồ sơ NKS — 2026-10-18
+
+- gender gửi NKS dùng 0 = Nam, 1 = Nữ theo xác nhận người dùng; client cũ male/female được adapter chuyển đổi. Hồ sơ trả gender dạng số được chuyển thành chuỗi cho client. Không cần biến môi trường hoặc migration mới; triển khai API cùng frontend và tải lại trang hồ sơ để dùng radio mới.
+- Cần nghiệm thu bằng phiên NKS hợp lệ: đổi họ/tên và Nam/Nữ, lưu rồi tải lại để đối chiếu. Chưa ghi thử lên tài khoản NKS thật. Lỗi phiên NKS vẫn yêu cầu đăng nhập lại; lỗi upstream thật không được coi là cập nhật thành công.
+
+
+## Chế độ Sáng/Tối — 2026-10-17
+
+- Nút icon Sáng/Tối chỉ có tại trang chủ và header workspace Admin/User sau đăng nhập; không có trên trang đăng nhập hoặc chia sẻ public. Bấm icon mặt trăng để chuyển Tối, mặt trời để chuyển Sáng; tooltip giải thích thao tác và aria-pressed phản ánh chế độ tối. Trước lần chọn đầu tiên mặc định theo thiết bị, sau khi bấm lưu Sáng/Tối vào localStorage key `document.theme`. Thay đổi preference giữa các tab được đồng bộ bằng storage event. Các trang không có nút vẫn kế thừa màu đã chọn.
+- Script tĩnh trong root head áp dụng màu trước paint. Không chứa thông tin tài khoản/token. Storage bị chặn không làm hỏng trang; lựa chọn vẫn dùng được trong trang hiện tại. Không thêm cookie, API, dependency hoặc cấu hình môi trường.
+- Thứ tự stylesheet: styles.css → workspace.css → workspace-theme.css → color-theme.css. Inline màu tại danh mục, upload/chi tiết tài liệu, tài khoản và chia sẻ được đổi sang token để dùng được ở light mode. Nội dung tài liệu/PDF giữ cách trình bày nguồn.
+- Browser chưa có phiên khả dụng, cần nghiệm thu đổi theme, refresh, điều hướng, đồng bộ hai tab, OS preference, menu mobile và modal ở cả hai chế độ.
+
+## UI/UX chung — 2026-10-17
+
+- Áp dụng UI UX Pro Max cho shell Admin/User, thẻ/bảng/bộ lọc, màu trang chủ và đăng nhập. Chi tiết: `docs/UI_UX_DESIGN.md`.
+- WorkspaceLayout thay hai inline layout trùng nhau; CSS nạp tại root theo styles.css → workspace.css → workspace-theme.css. Không thêm dependency runtime hoặc đổi cấu hình triển khai; skill chỉ cần khi tiếp tục thiết kế, có thể dùng từ lượt Codex tiếp theo.
+- Browser runtime không có browser khả dụng; cần nghiệm thu hiển thị desktop/mobile trước khi chốt UX. Không thay API/schema/quyền backend.
+
 ## Animated icons — 2026-10-06
 
 - Trang chủ `/` và icon thương hiệu trên trang chia sẻ công khai dùng GIF/PNG Flaticon được đóng gói ở `apps/web/public/icons/flaticon/`; không cần thư viện hoặc dịch vụ ngoài. Giữ thư mục public khi build/deploy; các icon này bật `animated` để tải GIF khi hover/focus, reduced motion dùng PNG. Các icon còn lại ngoài trang chủ và thành phần dùng chung mặc định dùng SVG nét đơn, kế thừa màu chữ, không tải ảnh Flaticon.

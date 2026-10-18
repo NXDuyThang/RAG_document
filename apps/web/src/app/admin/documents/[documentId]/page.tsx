@@ -464,11 +464,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           {doc ? (
             <section className="card">
-              <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thông tin chung</h2>
+              <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thông tin chung</h2>
               
               <div>
-                <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "white" }}>{doc.title}</strong>
-                <span style={{ color: "#94a3b8" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
+                <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "var(--ws-text, white)" }}>{doc.title}</strong>
+                <span style={{ color: "var(--ws-muted, #94a3b8)" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
               </div>
 
               <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
@@ -489,7 +489,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
               </div>
 
               {STRUCTURED_EDITING_ENABLED && viewMode === "TEXT" && structuredDoc && (
-                <div style={{ marginTop: "12px", padding: "12px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: "#0f172a", border: "1px solid #334155", borderRadius: "8px" }}>
+                <div style={{ marginTop: "12px", padding: "12px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", borderRadius: "8px" }}>
                   {!isEditing ? (
                     <button type="button" className="btn-action" disabled={busy} onClick={startEditing}>Chỉnh sửa văn bản</button>
                   ) : (
@@ -498,7 +498,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                       <button type="button" className="btn-secondary" disabled={busy} onClick={cancelEditing}>Hủy</button>
                     </>
                   )}
-                  <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Phiên bản nội dung: {structuredDoc.revision ?? 0}</span>
+                  <span style={{ color: "var(--ws-muted, #94a3b8)", fontSize: "0.85rem" }}>Phiên bản nội dung: {structuredDoc.revision ?? 0}</span>
                 </div>
               )}
 
@@ -512,7 +512,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                     <div><dt>Phạm vi truy cập</dt><dd>{accessLevelLabels[doc.access_level] ?? doc.access_level}</dd></div>
                     <div><dt>Cập nhật</dt><dd>{formatDate(doc.updated_at)}</dd></div>
                   </dl>
-                  {doc.description && <div style={{ marginTop: "16px", padding: "16px", border: "1px solid #334155", borderRadius: "10px", color: "#cbd5e1", background: "#0f172a" }}><strong style={{ display: "block", marginBottom: "6px", color: "#f8fafc" }}>Mô tả</strong>{doc.description}</div>}
+                  {doc.description && <div style={{ marginTop: "16px", padding: "16px", border: "1px solid var(--ws-line, #334155)", borderRadius: "10px", color: "var(--ws-text, #cbd5e1)", background: "var(--ws-canvas, #0f172a)" }}><strong style={{ display: "block", marginBottom: "6px", color: "var(--ws-text, #f8fafc)" }}>Mô tả</strong>{doc.description}</div>}
                 </div>
               ) : viewMode === "AUDIO" ? (
                  <DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} />
@@ -527,11 +527,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                      </DocumentContentSearch>
                  )
               ) : (
-                 <p style={{ marginTop: "1rem", color: "#94a3b8" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
+                 <p style={{ marginTop: "1rem", color: "var(--ws-muted, #94a3b8)" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
               )}
             </section>
           ) : (
-            <div style={{ color: "#94a3b8" }}>Đang tải dữ liệu tài liệu...</div>
+            <div style={{ color: "var(--ws-muted, #94a3b8)" }}>Đang tải dữ liệu tài liệu...</div>
           )}
         </div>
 
@@ -544,7 +544,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
           )}
 
           {viewMode === "TEXT" && showRelationForm && <form id="add-document-relation-form" className="card" onSubmit={createRelation} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", borderBottom: "1px solid #334155", paddingBottom: "16px", marginBottom: "16px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", marginBottom: "16px" }}>
               <h2 style={{ fontSize: "1.2rem", margin: 0 }}>Thêm liên kết</h2>
               <button type="button" className="btn-secondary" style={{ width: "auto", margin: 0 }} onClick={() => { setError(""); setShowRelationForm(false); }}>Đóng</button>
             </div>
@@ -556,8 +556,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
             {linkMode === "INTERNAL" ? (
               <div>
-                <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>Tài liệu đích (Tìm kiếm theo tên hoặc mã)</label>
-                <input style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="target_document_name" required list="target-docs-suggestions" placeholder="Gõ để tìm kiếm tài liệu..." autoComplete="off" />
+                <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>Tài liệu đích (Tìm kiếm theo tên hoặc mã)</label>
+                <input style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="target_document_name" required list="target-docs-suggestions" placeholder="Gõ để tìm kiếm tài liệu..." autoComplete="off" />
                 <datalist id="target-docs-suggestions">
                   {(allDocs || []).filter(d => d.id !== documentId).map(d => (
                     <option key={d.id} value={`${d.title} ${d.document_code ? `(${d.document_code})` : ""}`} />
@@ -566,14 +566,14 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
               </div>
             ) : (
               <div>
-                <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>URL tài liệu công khai</label>
-                <input type="url" style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="target_url" required placeholder="https://example.com/document.pdf" autoComplete="off" />
+                <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>URL tài liệu công khai</label>
+                <input type="url" style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="target_url" required placeholder="https://example.com/document.pdf" autoComplete="off" />
               </div>
             )}
             
             <div>
-              <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>Loại liên kết</label>
-              <input style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="relation_type_name" required list="relation-suggestions" placeholder="Chọn loại liên kết..." autoComplete="off" />
+              <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>Loại liên kết</label>
+              <input style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="relation_type_name" required list="relation-suggestions" placeholder="Chọn loại liên kết..." autoComplete="off" />
               <datalist id="relation-suggestions">
                 <option value="Tham chiếu (REFERENCES)" />
                 <option value="Thay thế (REPLACES)" />
@@ -583,8 +583,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
             </div>
             
             <div>
-              <label style={{ display: "block", marginBottom: "8px", color: "#cbd5e1", fontSize: "0.9rem" }}>Từ khóa (Hệ thống đề xuất tự động)</label>
-              <input style={{ width: "100%", padding: "10px", background: "#0f172a", border: "1px solid #334155", color: "white", borderRadius: "6px" }} name="note" list="keyword-suggestions" maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
+              <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>Từ khóa (Hệ thống đề xuất tự động)</label>
+              <input style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="note" list="keyword-suggestions" maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
               <datalist id="keyword-suggestions">
                 {extractedKeywords.map((kw, idx) => (
                   <option key={idx} value={kw} />
@@ -596,8 +596,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
           </form>}
           
           <div className="card">
-            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid #334155", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết hiện có</h2>
-            {relations.length === 0 && <p style={{ color: "#94a3b8" }}>Chưa có liên kết nào.</p>}
+            <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết hiện có</h2>
+            {relations.length === 0 && <p style={{ color: "var(--ws-muted, #94a3b8)" }}>Chưa có liên kết nào.</p>}
             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               {relations.map(({ relation, targetDocument }) => {
                 const isTarget = relation.target_document_id === documentId;
@@ -608,14 +608,14 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 const href = externalUrl ?? (otherDoc ? `/admin/documents/${otherDoc.id}` : null);
                 
                 return (
-                  <div key={relation.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #334155", paddingBottom: "16px" }}>
+                  <div key={relation.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px" }}>
                     <div style={{ maxWidth: "80%" }}>
                       {href ? (
-                        <a href={href} target={externalUrl ? "_blank" : undefined} rel={externalUrl ? "noopener noreferrer" : undefined} style={{ display: "block", color: "#60a5fa", marginBottom: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: "bold" }} title={displayTitle}>{displayTitle}</a>
+                        <a href={href} target={externalUrl ? "_blank" : undefined} rel={externalUrl ? "noopener noreferrer" : undefined} style={{ display: "block", color: "var(--theme-link, #60a5fa)", marginBottom: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: "bold" }} title={displayTitle}>{displayTitle}</a>
                       ) : (
-                        <strong style={{ display: "block", color: "white", marginBottom: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayTitle}</strong>
+                        <strong style={{ display: "block", color: "var(--ws-text, white)", marginBottom: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayTitle}</strong>
                       )}
-                      <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>{relation.relation_type} {dir}</span>
+                      <span style={{ color: "var(--ws-muted, #94a3b8)", fontSize: "0.85rem" }}>{relation.relation_type} {dir}</span>
                     </div>
                     <button className="danger-btn" onClick={() => void removeRelation(relation.id)} style={{ padding: "4px 8px" }}>Xóa</button>
                   </div>
