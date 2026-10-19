@@ -40,8 +40,8 @@ label { display: grid; gap: 7px; margin: 15px 0; font-size: .9rem; font-weight: 
   justify-content: center;
   gap: 10px;
   padding: 10px;
-  color: #e2e8f0;
-  background: #0f172a;
+  color: var(--ws-text);
+  background: var(--ws-surface);
 }
 
 .pdfjs-page-stage {
@@ -159,7 +159,7 @@ label { display: grid; gap: 7px; margin: 15px 0; font-size: .9rem; font-weight: 
 .document-filters button.secondary:hover:not(:disabled) { background: #334155; }
 .document-filter-count { min-width: 22px; padding: 2px 7px; border-radius: 999px; color: #dbeafe; background: #1d4ed8; font-size: .75rem; line-height: 1.35; }
 .document-filter-status { display: block; margin-top: 10px; color: #94a3b8; font-size: .8rem; }
-.document-list-page { display: flex; flex-direction: column; min-height: 100%; }
+.document-list-page { display: flex; flex-direction: column; }
 .document-view-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -8px 0 16px; color: #94a3b8; font-size: .82rem; }
 .document-view-toggle { display: inline-flex; overflow: hidden; border: 1px solid #475569; border-radius: 8px; background: #0f172a; }
 .document-view-toggle button { display: inline-flex; align-items: center; gap: 6px; width: auto; min-height: 38px; margin: 0; padding: 8px 11px; border: 0; border-radius: 0; color: #94a3b8; background: transparent; }
@@ -205,7 +205,8 @@ label { display: grid; gap: 7px; margin: 15px 0; font-size: .9rem; font-weight: 
 .document-file-type.doc,.document-file-type.docx { background: #1d4ed8; }
 .document-file-type.xls,.document-file-type.xlsx { background: #15803d; }
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
-.document-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 44px; margin-top: auto; padding-top: 24px; color: #cbd5e1; }
+.document-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 44px; margin-top: auto; padding-top: 24px; color: var(--ws-text); }
+.document-pagination > span,.original-viewer-toolbar > span { color: var(--ws-text); font-variant-numeric: tabular-nums; }
 .document-pagination button { width: auto; min-width: 112px; height: 44px; margin: 0; color: #f8fafc; border: 1px solid #475569; background: #1e293b; }
 .document-pagination button:hover:not(:disabled) { background: #334155; }
 .document-empty { padding: 18px; color: #64748b; text-align: center; }

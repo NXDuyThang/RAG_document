@@ -1,5 +1,39 @@
 # Current State
 
+## Bỏ vùng trống cuối Kho tài liệu — 2026-10-19
+
+- Trang Kho tài liệu không render footer riêng. Bỏ min-height:100% của .document-list-page để vùng danh sách không tự kéo dài thêm dưới nội dung/phân trang; giữ nguyên cụm Trước/Sau theo trang Tài khoản.
+- Đồng bộ nền body theo --ws-canvas ở cả Sáng/Tối, tránh lộ nền sáng gốc khi cuộn qua phần cuối workspace. Quy tắc nền body dùng chung vì vùng nền ngoài workspace thuộc body; không thay đổi nền của từng card/trang có khai báo riêng.
+- File sửa trong lượt này: apps/web/src/app/styles.css, apps/web/src/app/color-theme.css, docs/CURRENT_STATE.md. Không đổi logic/API/schema/dependency/vận hành, không thêm test mô phỏng CSS. Giữ các thay đổi chưa commit trước đó.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa xác nhận trực quan vì phiên làm việc chưa có trình duyệt khả dụng; không khẳng định đã đối chiếu đúng vùng trắng trên màn hình người dùng. Không commit/push/deploy.
+
+## Phân trang tài liệu dùng giao diện trang tài khoản — 2026-10-19
+
+- Theo yêu cầu làm giống trang Tài khoản, đổi phân trang kho tài liệu Admin/User sang cùng markup nav.user-pagination: thông tin Trang X/Y và tổng kết quả đứng trước nhóm hai nút Trước/Sau. Dùng chung CSS hiện có của trang tài khoản, bỏ class secondary và document-pagination tại hai trang tài liệu.
+- Giữ điều kiện disabled khi đang tải/đầu/cuối danh sách, callback chuyển trang và meta kết quả tìm kiếm của User. Không đổi phân trang PDF, API/schema/dependency/vận hành; không thêm module hay test mô phỏng markup/CSS.
+- File sửa trong lượt này: apps/web/src/app/admin/documents/page.tsx, apps/web/src/app/documents/page.tsx, docs/CURRENT_STATE.md. Giữ các thay đổi chưa commit từ lượt trước.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa kiểm tra trực quan vì phiên làm việc chưa có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Sửa trực tiếp chữ số trang ở giữa hai nút — 2026-10-19
+
+- Người dùng báo phần số trang vẫn trắng trên nền sáng sau lượt sửa trước. Bổ sung color trực tiếp trên span của các cụm phân trang; bỏ màu sáng cố định tại nguồn .document-pagination trong styles.css. Thanh PDF cũng dùng cặp màu chữ/nền theo theme ngay trong CSS gốc. Không chỉ dựa vào màu kế thừa từ khung ngoài.
+- File sửa trong lượt này: apps/web/src/app/styles.css, apps/web/src/app/color-theme.css, docs/CURRENT_STATE.md. Không đổi logic/API/schema/dependency/vận hành; không thêm test mô phỏng CSS. Các thay đổi trước đó được giữ nguyên.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa xác nhận trực quan; browser runtime vẫn không có trình duyệt khả dụng. Đã hỏi URL đang gặp lỗi để phân biệt localhost với bản deploy; bản sửa hiện chỉ nằm trong workspace. Không commit/push/deploy.
+
+## Sửa hiển thị phân trang — 2026-10-19
+
+- Đồng bộ màu chữ, nền, viền và trạng thái hover/disabled của nút chuyển trang theo theme Sáng/Tối; số trang hiện tại/tổng trang dùng màu chữ chính và chữ số có độ rộng cố định. Áp dụng cho danh sách tài liệu, tài khoản, lịch sử hỏi đáp và thanh điều khiển PDF nội bộ/công khai.
+- Thanh điều khiển PDF theo màu bề mặt theme và cho phép xuống dòng khi thiếu chiều ngang. Không thay đổi nội dung PDF hay logic chuyển trang.
+- File sửa trong lượt này: apps/web/src/app/color-theme.css, docs/CURRENT_STATE.md. Giữ thay đổi dropdown của lượt trước; không đổi API/schema/dependency/vận hành, không thêm test mô phỏng CSS cho thay đổi trình bày.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn; chưa nghiệm thu trực quan vì phiên làm việc không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Sửa tương phản dropdown — 2026-10-19
+
+- Rà soát select và input có datalist trong workspace Admin/User, form tài liệu/liên kết, bộ lọc, chia sẻ, phản hồi và điều khiển âm thanh, kể cả trang chia sẻ công khai. Bổ sung quy tắc chung để màu chữ/nền/viền và color-scheme theo theme Sáng/Tối; option kế thừa màu của select, ô disabled dùng màu muted rõ chữ.
+- Khắc phục input có datalist không khai báo type giữ nền trắng từ CSS gốc nhưng nhận màu chữ sáng của trình duyệt ở theme Tối; select ở bộ lọc tài khoản cũng nhận đủ cặp màu nền/chữ. Ghi đè color-scheme tối cố định của ô thời hạn chia sẻ theo theme. Thanh công cụ StructuredDocumentEditor giữ color-scheme sáng đồng bộ với nền giấy trắng và chữ tối.
+- File sửa: apps/web/src/app/color-theme.css, apps/web/src/components/StructuredDocumentEditor.tsx, docs/CURRENT_STATE.md. Không đổi API/schema, module/entry point, dependency hay vận hành; không thêm test mô phỏng CSS cho thay đổi trình bày.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa nghiệm thu trực quan vì browser runtime không có trình duyệt khả dụng. Không commit/push/deploy.
+
 ## Sửa cập nhật họ tên/giới tính NKS — 2026-10-18
 
 - Phát hiện form gửi male/female trong khi NKS API.docx quy định gender 0|1; người dùng xác nhận 0 = Nam, 1 = Nữ. Form đổi sang mã NKS; adapter chuyển male/female từ client cũ sang 0/1 và từ chối mã khác trước outbound request. API validate enum, vẫn bỏ qua chuỗi rỗng như trước.

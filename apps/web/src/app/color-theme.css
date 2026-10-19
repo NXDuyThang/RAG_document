@@ -21,7 +21,7 @@ html[data-theme="light"] {
 }
 html[data-theme="dark"] { color-scheme: dark; }
 html[data-theme="light"] :is(.workspace,.landing-page,.login-wrapper) { color-scheme: light; }
-html[data-theme="light"] body { background: var(--ws-canvas); }
+html[data-theme] body { background: var(--ws-canvas); }
 html[data-theme="light"] .workspace .brand { color: var(--ws-text); }
 html[data-theme="light"] :is(.workspace-brand-mark,.landing-page .landing-brand > span) { color: #2563eb; background: #dbeafe; border-color: #93c5fd; }
 html[data-theme="light"] .workspace-context strong { color: var(--ws-text); }
@@ -138,4 +138,52 @@ html[data-theme="light"] .login-wrapper .help-panel strong { color: var(--ws-tex
   .workspace-header-actions { flex: 1 1 auto; justify-content: space-between; }
   .landing-header { flex-wrap: wrap; gap: 12px; padding-block: 16px; }
   .landing-header nav { flex-wrap: wrap; }
+}
+
+/* Pagination labels and controls stay readable in both themes. */
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-pagination,.user-pagination,.qa-pagination,.history-pagination,.original-viewer-toolbar) {
+  color: var(--ws-text);
+}
+html[data-theme] :is(.workspace,.public-document-page) .original-viewer-toolbar {
+  flex-wrap: wrap;
+  background: var(--ws-surface);
+  border-bottom: 1px solid var(--ws-line);
+}
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-pagination,.user-pagination,.qa-pagination,.history-pagination,.original-viewer-toolbar) > span {
+  color: var(--ws-text);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-pagination,.user-pagination,.qa-pagination,.history-pagination,.original-viewer-toolbar) button {
+  color: var(--ws-text);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-line);
+}
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-pagination,.user-pagination,.qa-pagination,.history-pagination,.original-viewer-toolbar) button:hover:not(:disabled) {
+  color: var(--ws-text);
+  background: var(--ws-raised);
+  border-color: var(--ws-accent);
+}
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-pagination,.user-pagination,.qa-pagination,.history-pagination,.original-viewer-toolbar) button:disabled {
+  color: var(--ws-muted);
+  background: var(--ws-canvas);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* Keep native menus and their selected values on the same theme, including
+   datalist inputs that otherwise retain the base white input background. */
+html[data-theme] :is(.workspace,.public-document-page) :is(select,input[list]) {
+  color-scheme: inherit;
+  color: var(--ws-text);
+  background-color: var(--ws-surface);
+  border-color: var(--ws-line);
+}
+html[data-theme] :is(.workspace,.public-document-page) select :is(option,optgroup) {
+  color: inherit;
+  background-color: inherit;
+}
+html[data-theme] :is(.workspace,.public-document-page) :is(select,input[list]):disabled {
+  color: var(--ws-muted);
+  opacity: 1;
+  cursor: not-allowed;
 }

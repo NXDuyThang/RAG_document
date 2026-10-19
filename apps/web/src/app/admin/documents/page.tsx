@@ -309,7 +309,7 @@ export default function AdminDocumentsPage() {
             </tr>)}</tbody>
           </table>
         </div>}
-        <div className="document-pagination"><button className="secondary" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {meta.page} / {Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><button className="secondary" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
+        <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><div><button type="button" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trước</button><button type="button" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Sau</button></div></nav>
         </>}
       </div>
 

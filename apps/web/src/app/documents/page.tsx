@@ -131,7 +131,7 @@ export default function DocumentsPage() {
             </article>
           ))}
         </section>}
-        <div className="document-pagination"><button className="secondary" disabled={busy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trang trước</button><span>Trang {isSearching ? searchMeta.page : meta.page} / {Math.max(isSearching ? searchMeta.total_pages : meta.total_pages, 1)} · {isSearching ? `${searchMeta.total_matches} vị trí` : `${meta.total} tài liệu`}</span><button className="secondary" disabled={busy || page >= (isSearching ? searchMeta.total_pages : meta.total_pages)} onClick={() => setPage((current) => current + 1)}>Trang sau</button></div>
+        <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>Trang {isSearching ? searchMeta.page : meta.page}/{Math.max(isSearching ? searchMeta.total_pages : meta.total_pages, 1)} · {isSearching ? `${searchMeta.total_matches} vị trí` : `${meta.total} tài liệu`}</span><div><button type="button" disabled={busy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trước</button><button type="button" disabled={busy || page >= (isSearching ? searchMeta.total_pages : meta.total_pages)} onClick={() => setPage((current) => current + 1)}>Sau</button></div></nav>
         </>}
       </div>
     </UserLayout>

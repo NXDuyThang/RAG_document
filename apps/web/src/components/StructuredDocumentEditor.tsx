@@ -20,6 +20,7 @@ const controlStyle: React.CSSProperties = {
   borderRadius: "4px",
   background: "#fff",
   color: "#1e293b",
+  colorScheme: "light",
   minHeight: "32px",
   padding: "5px 8px",
   cursor: "pointer",
