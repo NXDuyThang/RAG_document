@@ -105,9 +105,9 @@ html[data-theme="light"] .login-wrapper .login-home-link { background: #dbeafe; 
 html[data-theme="light"] .login-wrapper .error-message { background: #fff1f2; color: #9f1239; border-color: #e4a6b2; }
 html[data-theme="light"] .login-wrapper .caps-lock-warning { color: #854d0e; }
 /* Secondary panels and profile dialogs use the same light surfaces. */
-html[data-theme="light"] .workspace :is(.document-search-results,.document-ai-summary-content,.document-activity-empty,.document-activity-error,.account-profile-action-dialog,.profile-image-editor-dialog,.password-length-control) { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
-html[data-theme="light"] .workspace :is(.document-search-summary,.document-search-result-meta,.document-search-empty,.document-activity-row small,.document-activity-row time,.document-ai-summary-state,.profile-image-editor-heading p) { color: var(--ws-muted); }
-html[data-theme="light"] .workspace :is(.document-search-summary strong,.document-search-document-title,.document-search-result-meta strong,.document-search-result-excerpt,.document-activity-row > a,.document-ai-summary-content h4,.document-ai-summary p,.account-profile-forms h3,.account-profile-forms label,.account-profile-action-dialog h3,.account-profile-action-dialog label) { color: var(--ws-text); }
+html[data-theme="light"] .workspace :is(.document-search-results,.document-activity-empty,.document-activity-error,.account-profile-action-dialog,.profile-image-editor-dialog,.password-length-control) { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
+html[data-theme="light"] .workspace :is(.document-search-summary,.document-search-result-meta,.document-search-empty,.document-activity-row small,.document-activity-row time,.profile-image-editor-heading p) { color: var(--ws-muted); }
+html[data-theme="light"] .workspace :is(.document-search-summary strong,.document-search-document-title,.document-search-result-meta strong,.document-search-result-excerpt,.document-activity-row > a,.account-profile-forms h3,.account-profile-forms label,.account-profile-action-dialog h3,.account-profile-action-dialog label) { color: var(--ws-text); }
 html[data-theme="light"] .workspace :is(.document-search-result-list > article.active,.document-search-result-list > article:hover,.document-activity-row:hover) { background: var(--ws-raised); }
 html[data-theme="light"] .workspace .document-search-result-expand { color: #1d4ed8; }
 html[data-theme="light"] .workspace .document-search-result-expand:hover { color: #fff; }
@@ -115,7 +115,6 @@ html[data-theme="light"] .workspace :is(.document-content-search > form,.documen
 html[data-theme="light"] .workspace :is(.document-content-search label,.document-content-search-navigation) { color: var(--ws-muted); }
 html[data-theme="light"] :is(.workspace,.public-document-page) :is(.document-audio-toolbar button,.audio-transcript-line,.document-audio-transcript-title h3) { color: var(--ws-text); }
 html[data-theme="light"] :is(.workspace,.public-document-page) .document-audio-toolbar button { background: var(--ws-raised); border-color: var(--ws-line); }
-html[data-theme="light"] .workspace .document-ai-summary-heading { color: #1d4ed8; }
 html[data-theme="light"] .workspace :is(.account-profile-action-dialog input,.account-profile-action-close,.profile-image-tools button,.profile-image-editor-heading .icon-btn) { color: var(--ws-text); background: var(--ws-raised); border-color: var(--ws-line); }
 html[data-theme="light"] .workspace .stored-audio-controls button:not(.btn-submit) { color: var(--ws-text); background: var(--ws-raised); border-color: var(--ws-line); }
 html[data-theme="light"] .workspace .stored-audio-controls button.danger-btn { color: #b91c1c; }
@@ -128,11 +127,10 @@ html[data-theme="light"] .login-wrapper .help-panel strong { color: var(--ws-tex
 .public-document-page :is(.public-document-card,.public-document-toolbar,.public-document-info dl > div,.public-document-description,.public-document-card footer,.public-related-card,.public-links-empty,.public-document-error) { background: var(--ws-surface); color: var(--ws-text); border-color: var(--ws-line); }
 .public-document-page :is(.landing-brand strong,.public-document-header-title,.public-document-info dd,.public-document-description h2,.public-links-heading h2,.public-related-card h3,.public-links-empty h3,.public-audio-heading h2) { color: var(--ws-text); }
 .public-document-page :is(.public-document-info dt,.public-document-card footer,.public-document-unavailable,.public-document-loading,.public-links-heading p,.public-related-card p,.public-links-empty p,.public-audio-note) { color: var(--ws-muted); }
-.public-document-page :is(.public-document-tabs button,.public-content-tools button,.public-content-panel-close,.public-document-readonly) { color: var(--ws-muted); background: var(--ws-surface); border-color: var(--ws-line); }
+.public-document-page :is(.public-document-tabs button,.public-content-tools button,.public-document-readonly) { color: var(--ws-muted); background: var(--ws-surface); border-color: var(--ws-line); }
+.public-document-page :is(.public-document-readonly,.public-document-file-type) { color: var(--ws-text); }
 .public-document-page :is(.public-document-tabs button.active,.public-document-tabs button:hover:not(:disabled)) { color: var(--ws-accent); background: var(--ws-raised); }
-.public-document-page :is(.document-ai-summary-content,.public-document-summary .document-ai-summary) { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
-.public-document-page :is(.public-document-summary .document-ai-summary p,.public-document-summary .document-ai-summary-content h4) { color: var(--ws-text); }
-.public-document-page :is(.public-related-card > a,.public-document-summary .document-ai-summary-heading) { color: var(--theme-link); }
+.public-document-page .public-related-card > a { color: var(--theme-link); }
 .public-document-page :is(a,button,input,select,summary):focus-visible { outline: 3px solid var(--ws-accent); outline-offset: 3px; }
 @media (max-width: 760px) {
   .workspace-header-actions { flex: 1 1 auto; justify-content: space-between; }

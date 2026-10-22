@@ -1,4 +1,5 @@
 import type { ChatRecordInput, RagCitation } from "../rag/types";
+import type { AdminMetricsDto } from "@document-rag/contracts";
 
 export interface StoredChatRecord extends ChatRecordInput {
   id: string;
@@ -39,15 +40,11 @@ export interface FeedbackRepository {
   upsert(input: FeedbackInput, userId: string, expiresAt: Date): Promise<FeedbackRecord>;
 }
 
-export interface AdminMetrics {
-  documents_by_status: Record<"PENDING" | "PROCESSING" | "READY" | "FAILED", number>;
-  total_users: number;
-  total_queries: number;
-  feedback: { helpful: number; not_helpful: number };
-}
+export type AdminMetrics = AdminMetricsDto;
+export type MetricsPeriodDays = AdminMetricsDto["document_readership"]["period_days"];
 
 export interface MetricsRepository {
-  getMetrics(): Promise<AdminMetrics>;
+  getMetrics(periodDays?: MetricsPeriodDays): Promise<AdminMetrics>;
 }
 
 export interface ChatDto {

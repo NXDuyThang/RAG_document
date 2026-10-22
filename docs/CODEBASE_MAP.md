@@ -1,5 +1,6 @@
 # Codebase Map
 
+- Dashboard Admin: `apps/web/src/app/admin/metrics/page.tsx` và mục đầu menu `WorkspaceLayout.tsx`; giữ URL cũ `/admin/metrics`. `MongoMetricsRepository` trong `apps/api/src/infrastructure/mongodb/historyRepository.ts` tổng hợp thống kê cơ bản và số người đọc/Top 10 tài liệu READY trong khoảng 7/30/365 ngày (query days, mặc định 30) từ `recently_opened_documents`; kiểm tra quyền Admin qua HistoryService/historyRoutes. `apps/api/tests/unit/metricsRepository.test.ts` kiểm tra khoảng thời gian, lọc trước xếp hạng, giới hạn và DTO không lộ dữ liệu người đọc.
 - `apps/web/src/components/themePreference.ts`: parse/resolve/lưu theme và script khởi tạo trước paint; `ThemeControl.tsx`: nút icon mặt trời/mặt trăng bật/tắt Sáng/Tối, theo dõi system/storage event. Root layout nạp bootstrap và `color-theme.css`; control chỉ dùng tại WorkspaceLayout và trang chủ, không có trên login/public share.
 - `apps/api/tests/unit/themePreference.test.ts`: 18 ca kiểm tra preference, storage lỗi/thiếu, replay và script prepaint trong VM; không phụ thuộc tài khoản hoặc dữ liệu tài liệu.
 

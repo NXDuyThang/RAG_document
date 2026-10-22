@@ -80,6 +80,18 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
     return new Date(Date.now() + Number(expiry) * 86_400_000).toISOString();
   }, [customExpiry, expiry]);
 
+  const allAvailablePermissionsSelected = allowOriginalView && allowDownload && (!canManageAudio || !audioReady || allowAudio && allowAudioDownload);
+
+  function selectAllPermissions() {
+    if (busy || !canCreatePublic || audience !== "PUBLIC" || status.active && !status.can_manage) return;
+    setAllowOriginalView(true);
+    setAllowDownload(true);
+    if (canManageAudio && audioReady) {
+      setAllowAudio(true);
+      setAllowAudioDownload(true);
+    }
+  }
+
   async function savePublicShare() {
     if (expiry === "CUSTOM" && !customExpiry) { setError("Hãy chọn ngày hết hạn."); return; }
     setBusy(true); setError(""); setMessage("");
@@ -124,6 +136,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         </fieldset>
         {audience === "INTERNAL" ? <p className="share-dialog-note">Liên kết yêu cầu đăng nhập và vẫn tuân thủ quyền hiện tại của tài liệu.</p> : status.active && !status.can_manage ? <p className="share-dialog-note">Liên kết công khai đã được tài khoản khác phát hành. Bạn có thể sao chép nhưng không thể thay đổi cài đặt hoặc thu hồi.</p> : <>
           <div className="share-permissions"><h4>Quyền của người xem <span>Chỉ xem</span></h4>
+          <button type="button" className="btn-secondary share-select-all" disabled={busy || allAvailablePermissionsSelected} onClick={selectAllPermissions}>Chọn tất cả</button>
           <label className="share-checkbox"><input type="checkbox" checked disabled readOnly /> Xem nội dung</label>
           <label className="share-checkbox"><input type="checkbox" checked={allowOriginalView} onChange={(event) => setAllowOriginalView(event.target.checked)} /> Xem bản gốc</label>
           <label className="share-checkbox"><input type="checkbox" checked={allowDownload} onChange={(event) => setAllowDownload(event.target.checked)} /> Cho phép tải bản gốc</label>

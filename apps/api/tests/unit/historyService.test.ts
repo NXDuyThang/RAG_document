@@ -1,5 +1,5 @@
 import { HistoryService } from "../../src/domain/history/HistoryService";
-import type { AdminMetrics, ChatHistoryRepository, ChatListQuery, FeedbackInput, FeedbackRecord, FeedbackRepository, MetricsRepository, StoredChatRecord } from "../../src/domain/history/types";
+import type { AdminMetrics, ChatHistoryRepository, ChatListQuery, FeedbackInput, FeedbackRecord, FeedbackRepository, MetricsRepository, MetricsPeriodDays, StoredChatRecord } from "../../src/domain/history/types";
 import type { UserRecord } from "../../src/domain/auth/types";
 import type { AuthorizedDocumentFilters, SearchCandidate, SearchDocument, SearchRepository } from "../../src/domain/search/types";
 import { InMemoryAudits } from "../helpers/inMemoryAuth";
@@ -21,7 +21,7 @@ class Feedback implements FeedbackRepository {
   async ensureIndexes() {}
   async upsert(input: FeedbackInput, userId: string) { const existing = this.records.find((record) => record.chat_id === input.chat_id && record.user_id === userId); const record: FeedbackRecord = { ...input, id: existing?.id ?? "650000000000000000000001", user_id: userId, created_at: existing?.created_at ?? now, updated_at: now }; if (existing) Object.assign(existing, record); else this.records.push(record); return record; }
 }
-class Metrics implements MetricsRepository { async getMetrics(): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 0, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 2, feedback: { helpful: 1, not_helpful: 0 } }; } }
+class Metrics implements MetricsRepository { async getMetrics(periodDays: MetricsPeriodDays = 30): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 0, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 2, feedback: { helpful: 1, not_helpful: 0 }, document_readership: { period_days: periodDays, unique_readers: 0, documents_viewed: 0, popular_documents: [] } }; } }
 class Search implements SearchRepository {
   readable = true;
   async ensureIndexes() {}
@@ -82,4 +82,6 @@ test("returns metrics only to Admin", async () => {
   const { service } = fixture();
   await expect(service.adminMetrics(user)).rejects.toMatchObject({ statusCode: 403 });
   await expect(service.adminMetrics(admin)).resolves.toMatchObject({ total_users: 3, total_queries: 2, feedback: { helpful: 1 } });
+  await expect(service.adminMetrics(admin, 7)).resolves.toMatchObject({ document_readership: { period_days: 7 } });
+  await expect(service.adminMetrics(user, 365)).rejects.toMatchObject({ statusCode: 403 });
 });

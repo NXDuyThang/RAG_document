@@ -2,7 +2,7 @@ import bcrypt from "bcrypt";
 import request from "supertest";
 import { createApp } from "../../src/app";
 import type { UserRecord } from "../../src/domain/auth/types";
-import type { AdminMetrics, ChatHistoryRepository, ChatListQuery, FeedbackInput, FeedbackRecord, FeedbackRepository, MetricsRepository, StoredChatRecord } from "../../src/domain/history/types";
+import type { AdminMetrics, ChatHistoryRepository, ChatListQuery, FeedbackInput, FeedbackRecord, FeedbackRepository, MetricsRepository, MetricsPeriodDays, StoredChatRecord } from "../../src/domain/history/types";
 import type { AuthorizedDocumentFilters, SearchCandidate, SearchDocument, SearchRepository } from "../../src/domain/search/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
@@ -28,7 +28,7 @@ class Feedbacks implements FeedbackRepository {
   async ensureIndexes() {}
   async upsert(input: FeedbackInput, userId: string) { let record = this.records.find((item) => item.chat_id === input.chat_id && item.user_id === userId); const now = new Date(); if (!record) { record = { ...input, id: "650000000000000000000001", user_id: userId, created_at: now, updated_at: now }; this.records.push(record); } else Object.assign(record, input, { updated_at: now }); return record; }
 }
-class Metrics implements MetricsRepository { async getMetrics(): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 4, feedback: { helpful: 1, not_helpful: 2 } }; } }
+class Metrics implements MetricsRepository { async getMetrics(periodDays: MetricsPeriodDays = 30): Promise<AdminMetrics> { return { documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 4, feedback: { helpful: 1, not_helpful: 2 }, document_readership: { period_days: periodDays, unique_readers: 2, documents_viewed: 1, popular_documents: [{ document_id: docA, title: "Document A", document_code: null, file_type: "PDF", viewer_count: 2, last_opened_at: "2026-10-22T00:00:00.000Z" }] } }; } }
 class Search implements SearchRepository {
   async ensureIndexes() {}
   async findAuthorizedDocuments(user: UserRecord, filters: AuthorizedDocumentFilters): Promise<SearchDocument[]> { const allowed = user.role === "ADMIN" ? [docA, docB] : user.id === userAId ? [docA] : [docB]; return allowed.filter((id) => !filters.document_ids || filters.document_ids.includes(id)).map((id) => ({ id, title: id === docA ? "Tài liệu A" : "Tài liệu B" })); }
@@ -95,9 +95,37 @@ test("feedback create/update is idempotent under duplicate submissions and enfor
   expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${userAToken}`).send({ ...body, chat_id: "64f000000000000000000099" })).status).toBe(404);
 });
 
-test("metrics are Admin-only and contain counts without content", async () => {
+test("dashboard metrics are Admin-only and return document ranking metadata without content", async () => {
   const { app, userAToken, adminToken } = await fixture();
+  expect((await request(app).get("/api/v1/admin/metrics")).status).toBe(401);
   expect((await request(app).get("/api/v1/admin/metrics").set("authorization", `Bearer ${userAToken}`)).status).toBe(403);
   const response = await request(app).get("/api/v1/admin/metrics").set("authorization", `Bearer ${adminToken}`);
-  expect(response.status).toBe(200); expect(response.body.data).toEqual({ documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 4, feedback: { helpful: 1, not_helpful: 2 } }); expect(JSON.stringify(response.body)).not.toContain("Câu hỏi");
+  expect(response.headers["cache-control"]).toBe("no-store");
+  expect(response.status).toBe(200); expect(response.body.data).toEqual({ documents_by_status: { PENDING: 1, PROCESSING: 1, READY: 2, FAILED: 1 }, total_users: 3, total_queries: 4, feedback: { helpful: 1, not_helpful: 2 }, document_readership: { period_days: 30, unique_readers: 2, documents_viewed: 1, popular_documents: [{ document_id: docA, title: "Document A", document_code: null, file_type: "PDF", viewer_count: 2, last_opened_at: "2026-10-22T00:00:00.000Z" }] } }); expect(JSON.stringify(response.body)).not.toContain("Câu hỏi");
+});
+
+test("dashboard rejects unsupported filters and repeated reads do not record opens", async () => {
+  const { app, adminToken } = await fixture();
+  expect((await request(app).get("/api/v1/admin/metrics?days=invalid").set("authorization", `Bearer ${adminToken}`)).status).toBe(400);
+  const first = await request(app).get("/api/v1/admin/metrics").set("authorization", `Bearer ${adminToken}`);
+  const second = await request(app).get("/api/v1/admin/metrics").set("authorization", `Bearer ${adminToken}`);
+  expect(second.status).toBe(200);
+  expect(second.body).toEqual(first.body);
+  expect((await request(app).get("/api/v1/admin/metrics/not-a-resource").set("authorization", `Bearer ${adminToken}`)).status).toBe(404);
+});
+
+test.each([7, 30, 365])("dashboard accepts the %i-day period and returns the selected range", async (days) => {
+  const { app, adminToken, userAToken } = await fixture();
+  const path = `/api/v1/admin/metrics?days=${days}`;
+  expect((await request(app).get(path)).status).toBe(401);
+  expect((await request(app).get(path).set("authorization", `Bearer ${userAToken}`)).status).toBe(403);
+  const result = await request(app).get(path).set("authorization", `Bearer ${adminToken}`);
+  expect(result.status).toBe(200);
+  expect(result.body.data.document_readership.period_days).toBe(days);
+  expect(result.headers["cache-control"]).toBe("no-store");
+});
+
+test.each(["days=0", "days=1", "days=366", "days=-7", "days=7.5", "days=", "days=1e3", "days=7&days=30", "days=7&extra=true"])("dashboard rejects invalid period query %s", async (query) => {
+  const { app, adminToken } = await fixture();
+  expect((await request(app).get(`/api/v1/admin/metrics?${query}`).set("authorization", `Bearer ${adminToken}`)).status).toBe(400);
 });

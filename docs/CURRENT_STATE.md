@@ -1,5 +1,111 @@
 # Current State
 
+## Rút gọn nhãn chọn thời gian Dashboard — 2026-10-22
+
+- Bỏ chữ gần nhất trong ba option của dropdown thời gian, còn 7 ngày, 30 ngày và 1 năm. Không đổi giá trị query, cách tính khoảng hoặc dòng mô tả Top 10.
+- File sửa trong lượt này: apps/web/src/app/admin/metrics/page.tsx, docs/CURRENT_STATE.md. Giữ các thay đổi có sẵn; không đổi API/schema/dependency/vận hành và không thêm test mô phỏng nhãn.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (489 tests/56 suites); npm run test:integration PASS (202 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì phiên không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Đổi icon tải lại thành chữ Làm mới — 2026-10-22
+
+- Dashboard dùng nút chữ Làm mới cạnh bộ chọn thời gian; đang tải hiển thị Đang tải… và disabled. Bỏ import icon không dùng, tăng chiều rộng nút cho nhãn chữ, giữ chiều cao tối thiểu 44px và hành vi tải lại theo khoảng hiện tại.
+- File sửa trong lượt này: apps/web/src/app/admin/metrics/page.tsx, apps/web/src/app/styles.css, docs/features/F08-history-feedback.md, docs/CURRENT_STATE.md. Không đổi API/schema/dependency/vận hành; giữ các thay đổi có sẵn, không thêm test mô phỏng markup/CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (489 tests/56 suites); npm run test:integration PASS (202 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì phiên không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Khoảng thời gian Dashboard và vị trí nút làm mới — 2026-10-22
+
+- Chuyển nút icon làm mới sang cạnh bộ chọn thời gian ở góc phải bảng tài liệu được xem nhiều nhất. Có 7 ngày, 30 ngày, 1 năm (365 ngày), mặc định 30; chọn tự tải lại, nút làm mới giữ khoảng hiện tại. Bộ chọn và nút vẫn dùng được sau lỗi tải ban đầu, hỗ trợ theme/bàn phím/vùng bấm 44px.
+- GET `/admin/metrics` nhận query days=7|30|365, mặc định 30. API kiểm tra allowlist/field lạ/tham số lặp trước truy vấn và truyền khoảng qua HistoryService tới MongoMetricsRepository. Chỉ lọc số người đọc, số tài liệu được đọc và Top 10; tổng hệ thống/biểu đồ giữ nghĩa cũ. Không đổi schema lưu trữ hoặc dependency/vận hành.
+- Hủy request cũ khi đổi khoảng; giữ bố cục thẻ thống kê và không hiển thị dữ liệu của khoảng cũ dưới nhãn mới. Dữ liệu vẫn đếm tài khoản nội bộ khác nhau trên tài liệu hiện READY/chưa xóa; không đo tổng lượt mở hoặc lượt xem ẩn danh.
+- File sửa: trang admin/metrics, styles.css, contracts, history/types.ts, HistoryService.ts, Mongo historyRepository.ts, historyRoutes.ts, validation.ts, unit metricsRepository/historyService, integration historyFeedback, OpenAPI, Data Model, F08, SCOPE_DEMO_1, CODEBASE_MAP và CURRENT_STATE. Giữ thay đổi có sẵn, không commit/push/deploy.
+- Test thêm cho cửa sổ 7/365 ngày, forwarding khoảng qua service, ba khoảng hợp lệ cùng 401/403, query không hợp lệ/lặp/field lạ; giữ test mặc định 30 ngày, no-store, xếp hạng và lọc trạng thái/xóa.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (489 tests/56 suites); npm run test:integration PASS (202 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS; parse OpenAPI YAML và kiểm tra tham chiếu query/error bằng js-yaml PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan hoặc chạy aggregation trên Atlas thực trong lượt này; unit repository dùng mock, integration dùng in-memory.
+
+## Icon làm mới Dashboard — 2026-10-22
+
+- Thay chữ Làm mới bằng icon reload dùng chung AnimatedIcon, giữ nguyên hành vi tải lại số liệu. Nút 44×44px có aria-label, title và aria-busy; disabled khi đang tải, thông báo tải vẫn nằm trong vùng role=status.
+- File sửa trong lượt này: apps/web/src/app/admin/metrics/page.tsx, apps/web/src/app/styles.css, docs/CURRENT_STATE.md. Không đổi API/schema/dependency/vận hành; giữ các thay đổi có sẵn, không thêm test mô phỏng markup/CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (487 tests/56 suites); npm run test:integration PASS (190 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì phiên không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Dashboard quản trị và tài liệu được xem nhiều nhất — 2026-10-22
+
+- Đổi trang Số liệu thành Dashboard, đưa lên đầu menu Admin và giữ URL `/admin/metrics`. Giao diện có sáu thẻ tổng quan, biểu đồ trạng thái/đánh giá bằng tiếng Việt, bảng Top 10 có link chi tiết, trạng thái tải/rỗng/lỗi, làm mới và cuộn bảng trên điện thoại; dùng theme hiện hành.
+- Mở rộng GET `/admin/metrics` với `document_readership`: 30 ngày lùi từ server, người đọc khác nhau, số tài liệu được đọc và Top 10 theo số tài khoản xem. Tổng hợp lịch sử mở hiện có; join tài liệu hiện READY/chưa xóa trước thống kê. Không đo tổng lượt mở lặp lại hoặc lượt xem ẩn danh. Endpoint chỉ Admin và no-store; không trả danh tính người đọc, nội dung, ACL hoặc storage key.
+- Không đổi schema lưu trữ/dependency/cách vận hành. Cập nhật contracts, OpenAPI, Data Model, phạm vi F08 và Codebase Map theo yêu cầu trực tiếp; không thêm hệ thống phân tích chuyên sâu. Giữ các thay đổi có sẵn trong working tree.
+- File chính: apps/web/src/app/admin/metrics/page.tsx, apps/web/src/components/WorkspaceLayout.tsx, apps/web/src/app/styles.css, apps/api/src/domain/history/types.ts, apps/api/src/infrastructure/mongodb/historyRepository.ts, apps/api/src/interfaces/http/historyRoutes.ts, packages/contracts/src/index.ts và tài liệu liên quan.
+- Test: thêm metricsRepository.test.ts kiểm tra tổng/empty, DTO tối thiểu, khoảng thời gian và lọc READY/chưa xóa trước xếp hạng/giới hạn; cập nhật fixture HistoryService và integration historyFeedback để kiểm tra DTO, 401/403, query không hợp lệ, no-store, 404 và đọc lại không thay đổi số liệu.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (487 tests/56 suites); npm run test:integration PASS (190 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. OpenAPI YAML parse PASS bằng js-yaml sẵn có. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì browser runtime trong phiên không có trình duyệt khả dụng; chưa chạy aggregation trên MongoDB Atlas thực trong lượt này (repository test dùng mock, integration dùng in-memory). Không commit/push/deploy.
+
+## Chọn tất cả quyền trong popup chia sẻ — 2026-10-22
+
+- Thêm nút Chọn tất cả tại nhóm Quyền của người xem trong popup Người có liên kết. Bật xem/tải bản gốc và bật nghe/tải âm thanh khi có quyền quản lý Audio cùng phiên bản hiện tại READY; giữ các quyền Audio đã được cấp nếu người thao tác không được quản lý Audio.
+- Chỉ thay đổi lựa chọn, không tự lưu/tạo link hoặc thay đổi hạn dùng. Nút bị vô hiệu khi đang lưu hoặc mọi quyền khả dụng đã được chọn; không xuất hiện khi chỉ được sao chép link do người khác phát hành. Dùng màu theo theme và vùng bấm tối thiểu 44px.
+- File sửa trong lượt này: apps/web/src/components/DocumentShareDialog.tsx, apps/web/src/app/styles.css, docs/features/F03-public-document-share.md, docs/CURRENT_STATE.md. Không đổi API/schema/dependency/vận hành; giữ thay đổi có sẵn. Không thêm test mô phỏng UI cho thao tác chọn checkbox; chạy lại các test phân quyền chia sẻ và Audio hiện có.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì browser runtime trong phiên không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Căn tiêu đề và định dạng trong card tài liệu chia sẻ — 2026-10-22
+
+- Chuyển h1 và định dạng từ header hệ thống xuống hàng đầu card: Chế độ chỉ đọc bên trái, tiêu đề ở giữa, đuôi tệp bên phải. Bỏ nền định dạng, đồng bộ cỡ chữ .78rem/line-height 1.4 và màu chữ theo theme với nhãn chỉ đọc (sáng trong chế độ tối).
+- Header hệ thống chỉ giữ thương hiệu và nút Sáng/Tối. Dưới 600px, tiêu đề xuống hàng riêng; nhãn chỉ đọc và đuôi tệp giữ cùng hàng để không tràn trên điện thoại. Giữ nguyên quyền xem/tải và các tab.
+- File sửa trong lượt này: apps/web/src/components/PublicDocumentView.tsx, apps/web/src/app/styles.css, apps/web/src/app/color-theme.css, docs/features/F03-public-document-share.md, docs/CURRENT_STATE.md. Không đổi API/schema/dependency/vận hành; không thêm test mô phỏng markup/CSS và giữ các thay đổi có sẵn.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì browser runtime trong phiên không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Nút Sáng/Tối trên trang tài liệu chia sẻ — 2026-10-22
+
+- Thêm ThemeControl vào góc phải header của PublicDocumentView, áp dụng cho cả URL `/s/{shortCode}` và `/public/documents/{shareToken}`; hiển thị khi đang tải hoặc liên kết lỗi, không cần đăng nhập.
+- Dùng lại lưu lựa chọn, đồng bộ theme và hỗ trợ bàn phím của component chung. Trên điện thoại nút cùng hàng thương hiệu, tiêu đề xuống hàng riêng; desktop giữ tiêu đề ở giữa. Bản gốc/PDF và trang giấy structured giữ màu nguồn.
+- File sửa trong lượt này: apps/web/src/components/PublicDocumentView.tsx, apps/web/src/app/styles.css, docs/features/F03-public-document-share.md, docs/CURRENT_STATE.md. Không đổi API/schema/dependency/vận hành; giữ các thay đổi có sẵn. Dùng bộ test themePreference hiện có, không thêm test mô phỏng markup/CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS (ngoài sandbox để tránh spawn EPERM đã gặp); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan vì browser runtime trong phiên không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Mở rộng trang chủ theo màn hình — 2026-10-22
+
+- Bỏ giới hạn 1.180px ở header, hero, khu vực tính năng, bảo mật và footer của trang chủ `/`. Nội dung giãn theo màn hình, dùng chung lề responsive 20–48px trên desktop và 14px trên điện thoại.
+- Giữ giới hạn độ dài dòng của phần chữ và bố cục chuyển cột trên màn hình nhỏ. Không đổi API/schema/dependency/vận hành; giữ các thay đổi có sẵn trong working tree.
+- File sửa: apps/web/src/app/styles.css, docs/CURRENT_STATE.md. Không thêm test mô phỏng CSS cho thay đổi bố cục này.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS (chạy lại ngoài sandbox sau lỗi spawn EPERM); git diff --check PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa kiểm tra trực quan: browser runtime không có trình duyệt khả dụng. Không commit/push/deploy.
+
+
+## Khôi phục khung tóm tắt nội bộ — 2026-10-20
+
+- Làm rõ phạm vi theo người dùng: chỉ bỏ khung lồng nhau của tóm tắt tại trang chia sẻ bên ngoài. Khôi phục viền, nền và padding của khung tóm tắt cùng khung nội dung trong workspace Admin/User bằng selector .workspace; màu dùng biến theme Sáng/Tối.
+- Trang chia sẻ công khai giữ bố cục tối giản, nút × ngang tiêu đề và nội dung tận dụng chiều rộng khung. Không thay đổi nút tải trong tab Bản gốc.
+- File sửa trong lượt này: apps/web/src/app/styles.css, docs/CURRENT_STATE.md. Giữ các thay đổi trước; không đổi API/schema/dependency/vận hành, không thêm module hoặc test mô phỏng CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa kiểm tra trực quan vì phiên làm việc không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Chuyển nút tải bản gốc vào tab Bản gốc công khai — 2026-10-20
+
+- Trang chia sẻ bên ngoài bỏ nút tải ở hàng Chế độ chỉ đọc; đặt nút phía trên vùng xem trước, căn phải trong tab Bản gốc, chỉ hiển thị khi allow_download=true.
+- Tab Bản gốc mở khi được xem hoặc tải. Trường hợp chỉ cho tải nhưng không cho xem trước, chỉ hiển thị nút tải và thông báo; không mount PublicOriginalDocumentViewer hoặc gọi endpoint /original. Giữ cơ chế kế thừa quyền cho link cũ và kiểm tra quyền tại backend.
+- File sửa trong lượt này: apps/web/src/components/PublicDocumentView.tsx, apps/web/src/app/styles.css, docs/features/F03-public-document-share.md, docs/CURRENT_STATE.md. Giữ các thay đổi trước; không đổi API/schema/dependency/vận hành, không thêm module hoặc test mô phỏng markup/CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa kiểm tra trực quan vì phiên làm việc không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Bỏ khoảng trống bên phải tóm tắt — 2026-10-20
+
+- Bỏ giới hạn max-width:80ch của DocumentAiSummary và nội dung/trạng thái tóm tắt công khai để văn bản dùng hết chiều rộng khả dụng của khung. Giữ xuống dòng chuỗi dài, màu theo theme và nút × cùng hàng tiêu đề; không thay đổi nội dung tóm tắt.
+- File sửa trong lượt này: apps/web/src/app/styles.css, docs/CURRENT_STATE.md. Giữ các thay đổi trước; không đổi API/schema/dependency/vận hành, không thêm module hoặc test mô phỏng CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa kiểm tra trực quan vì phiên làm việc không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Căn nút đóng ngang tiêu đề tóm tắt — 2026-10-20
+
+- Đưa nút × của panel Tóm tắt vào cùng hàng flex với “Tóm tắt bởi AI”, căn phải và giữa theo chiều dọc. Bỏ dòng nút đóng riêng phía trên tóm tắt; giữ vùng bấm 44×44px và nhãn “Đóng tóm tắt”.
+- Header tóm tắt công khai chiếm chiều rộng panel; nội dung vẫn giới hạn 80ch để dễ đọc. DocumentAiSummary nhận headingAction tùy chọn; các trang Admin/User không truyền action vẫn dùng giao diện hiện có. Panel Âm thanh giữ vị trí nút đóng hiện tại.
+- File sửa trong lượt này: apps/web/src/components/DocumentAiSummary.tsx, apps/web/src/components/PublicDocumentView.tsx, apps/web/src/app/styles.css, docs/CURRENT_STATE.md. Giữ các thay đổi trước; không đổi API/schema/dependency/vận hành hoặc thêm module; không thêm test mô phỏng markup/CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa kiểm tra trực quan vì phiên làm việc không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Sửa tương phản tóm tắt và nút đóng — 2026-10-20
+
+- Khắc phục phần tóm tắt công khai dùng chữ sáng theo theme Tối nhưng khung public-content-panel vẫn có nền sáng cố định. Khung dùng đồng bộ --ws-surface, --ws-text và --ws-line; giữ bố cục tóm tắt tối giản.
+- Nút đóng panel Âm thanh/Tóm tắt chỉ hiển thị icon ×, bỏ chữ “Đóng”, viền và nền mặc định. Giữ vùng bấm 44×44px, focus, hover, aria-label và tooltip.
+- File sửa thêm trong lượt này: apps/web/src/components/PublicDocumentView.tsx, apps/web/src/app/styles.css, apps/web/src/app/color-theme.css, docs/CURRENT_STATE.md. Giữ các thay đổi tối giản ở lượt trước; không đổi API/schema/dependency/vận hành, không thêm test mô phỏng CSS.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Kiểm tra tương phản từ token màu: chữ chính/nền panel Tối 14.59:1, Sáng 14.92:1; chữ phụ Tối 7.65:1, Sáng 6.34:1. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa kiểm tra trực quan do phiên làm việc không có trình duyệt khả dụng. Không commit/push/deploy.
+
+## Tối giản giao diện tóm tắt tài liệu — 2026-10-20
+
+- Bỏ hai lớp viền/nền của phần tóm tắt và tiêu đề lặp “Văn bản tóm tắt”; giữ tiêu đề “Tóm tắt bởi AI” cùng nội dung. Dùng khoảng cách, cỡ chữ 16px, giãn dòng và giới hạn chiều rộng thay cho khung lồng nhau; chuỗi dài được xuống dòng.
+- Áp dụng chung cho Admin, User và trang chia sẻ công khai. Màu chữ/trạng thái dùng biến theme Sáng/Tối; bỏ các override nền và màu cũ của phần tóm tắt.
+- File sửa: apps/web/src/components/DocumentAiSummary.tsx, apps/web/src/app/styles.css, apps/web/src/app/color-theme.css, docs/CURRENT_STATE.md. Không đổi API/schema/dependency/vận hành hoặc thêm module; không thêm test mô phỏng CSS cho thay đổi trình bày.
+- Validation: npm run lint PASS; npm run typecheck PASS; npm run test PASS (484 tests/55 suites); npm run test:integration PASS (189 tests/13 suites); npm run build PASS; git diff --check PASS. Unit vẫn có cảnh báo Camelot spawn EPERM/fallback có sẵn. Chưa nghiệm thu trực quan vì browser runtime không có trình duyệt khả dụng. Không commit/push/deploy.
+
 ## Bỏ vùng trống cuối Kho tài liệu — 2026-10-19
 
 - Trang Kho tài liệu không render footer riêng. Bỏ min-height:100% của .document-list-page để vùng danh sách không tự kéo dài thêm dưới nội dung/phân trang; giữ nguyên cụm Trước/Sau theo trang Tài khoản.

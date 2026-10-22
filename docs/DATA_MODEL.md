@@ -167,6 +167,8 @@ Chỉ mục:
 
 Mỗi cặp `user_id`/`document_id` chỉ có một bản ghi; mở lại chỉ cập nhật `opened_at`. Collection không phải snapshot quyền: khi đọc lịch sử, backend luôn join với `documents`, áp ACL/trạng thái hiện tại và loại tài liệu đã soft-delete trước khi trả metadata. Cleanup tài liệu xóa cả các bản ghi mở liên quan.
 
+Dashboard Admin tổng hợp trực tiếp collection này theo `opened_at` trong 7, 30 hoặc 365 ngày gần nhất tùy query `days` (mặc định 30; 1 năm = 365 ngày, không đổi schema): chỉ tính tài liệu hiện READY/chưa xóa, khử trùng `user_id` cho từng tài liệu và cho tổng người đọc. Top 10 theo số người xem giảm dần, lần mở gần nhất giảm dần, document ID tăng dần. DTO không trả danh tính người đọc. Mở lại không tăng số người xem; không có dữ liệu lượt mở lặp lại hoặc lượt xem ẩn danh. Không lưu thêm collection analytics.
+
 Chỉ mục:
 
 - Unique `{ user_id: 1, document_id: 1 }`.

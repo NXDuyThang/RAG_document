@@ -437,4 +437,17 @@ export interface AdminMetricsDto {
   total_users: number;
   total_queries: number;
   feedback: { helpful: number; not_helpful: number };
+  document_readership: {
+    period_days: 7 | 30 | 365;
+    unique_readers: number;
+    documents_viewed: number;
+    popular_documents: {
+      document_id: string;
+      title: string;
+      document_code: string | null;
+      file_type: string;
+      viewer_count: number;
+      last_opened_at: string;
+    }[];
+  };
 }

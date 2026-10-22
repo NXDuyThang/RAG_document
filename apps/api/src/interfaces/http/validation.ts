@@ -113,6 +113,7 @@ const structuredDocument = z.strictObject({
 
 export const schemas = {
   emptyQuery: z.strictObject({}),
+  adminMetrics: z.strictObject({ days: z.enum(["7", "30", "365"]).default("30").transform((value) => Number(value) as 7 | 30 | 365) }),
   login: z.strictObject({ username: loginIdentifier, password: loginPassword }),
   nksProfileUpdate: z.strictObject({ firstname: optionalProfileText(100), lastname: optionalProfileText(100), intro: optionalProfileText(2000), phone: optionalProfileText(30), gender: z.string().trim().pipe(z.enum(["", "0", "1", "male", "female"])).optional().transform((value) => value === "" ? undefined : value), website: optionalProfileText(500), dob: optionalProfileText(30), pob: optionalProfileText(300), id_number: optionalProfileText(50), id_date: optionalProfileText(30), id_place: optionalProfileText(300), province: optionalProfileText(100), administrative: optionalProfileText(100) }).refine((value) => Object.values(value).some((item) => item !== undefined), "At least one field is required"),
   nksPasswordUpdate: z.strictObject({ old_password: currentProfilePassword, password: newProfilePassword, password_confirmation: newProfilePassword }).refine((value) => value.password === value.password_confirmation, { path: ["password_confirmation"], message: "Passwords do not match" }),

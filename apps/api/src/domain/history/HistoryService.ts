@@ -3,7 +3,7 @@ import { NotFoundError } from "../../common/errors/AppError";
 import type { AuditRepository, UserRecord } from "../auth/types";
 import type { SearchRepository } from "../search/types";
 import { answerDocumentIds } from "../rag/answerSources";
-import type { AdminMetrics, ChatDto, ChatHistoryRepository, ChatListQuery, FeedbackDto, FeedbackInput, FeedbackRepository, MetricsRepository, StoredChatRecord } from "./types";
+import type { AdminMetrics, ChatDto, ChatHistoryRepository, ChatListQuery, FeedbackDto, FeedbackInput, FeedbackRepository, MetricsRepository, MetricsPeriodDays, StoredChatRecord } from "./types";
 
 export class HistoryService {
   constructor(
@@ -45,9 +45,9 @@ export class HistoryService {
     return toFeedbackDto(result);
   }
 
-  async adminMetrics(actor: UserRecord): Promise<AdminMetrics> {
+  async adminMetrics(actor: UserRecord, periodDays: MetricsPeriodDays = 30): Promise<AdminMetrics> {
     if (actor.role !== "ADMIN") throw new ForbiddenError();
-    return this.metrics.getMetrics();
+    return this.metrics.getMetrics(periodDays);
   }
 
   private async filterCitations(chats: StoredChatRecord[], actor: UserRecord): Promise<ChatDto[]> {

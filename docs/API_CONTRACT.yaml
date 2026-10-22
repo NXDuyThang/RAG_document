@@ -1758,6 +1758,12 @@ paths:
       operationId: getAdminMetrics
       summary: Số liệu quản trị cơ bản
       x-required-roles: [ADMIN]
+      parameters:
+        - in: query
+          name: days
+          required: false
+          description: Rolling readership window; 365 means the last 365 days (1 year). Ordinary system totals remain all-time/current stored totals.
+          schema: { type: integer, enum: [7, 30, 365], default: 30 }
       responses:
         '200':
           description: Số liệu tổng hợp
@@ -1769,6 +1775,8 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/AdminMetrics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -2789,13 +2797,35 @@ components:
 
     AdminMetrics:
       type: object
-      required: [documents_by_status, total_users, total_queries, feedback]
+      required: [documents_by_status, total_users, total_queries, feedback, document_readership]
       properties:
         documents_by_status:
           type: object
           additionalProperties: { type: integer }
         total_users: { type: integer }
         total_queries: { type: integer }
+        document_readership:
+          type: object
+          description: Admin-only readership of live READY documents in the selected rolling period (7, 30 or 365 days), from authenticated opens; distinct readers, not repeated views or anonymous public views.
+          required: [period_days, unique_readers, documents_viewed, popular_documents]
+          properties:
+            period_days: { type: integer, enum: [7, 30, 365] }
+            unique_readers: { type: integer, minimum: 0 }
+            documents_viewed: { type: integer, minimum: 0 }
+            popular_documents:
+              type: array
+              maxItems: 10
+              description: Ordered by viewer_count descending, last_opened_at descending, then document_id ascending. Deleted, missing and non-READY documents are excluded before ranking.
+              items:
+                type: object
+                required: [document_id, title, document_code, file_type, viewer_count, last_opened_at]
+                properties:
+                  document_id: { type: string, pattern: '^[a-f0-9]{24}$' }
+                  title: { type: string }
+                  document_code: { type: string, nullable: true }
+                  file_type: { type: string }
+                  viewer_count: { type: integer, minimum: 1 }
+                  last_opened_at: { type: string, format: date-time }
         feedback:
           type: object
           required: [helpful, not_helpful]

@@ -37,7 +37,13 @@ Khi đọc lịch sử, backend lọc lại citations theo quyền hiện tại.
 - tổng truy vấn;
 - số feedback helpful/not helpful.
 
-Count tài liệu bỏ bản ghi soft-delete. Endpoint chỉ Admin, có giới hạn khoảng thời gian nếu OpenAPI được mở rộng sau; Demo 1 không xây dashboard phân tích chuyên sâu.
+Theo yêu cầu ngày 2026-10-22, trang Số liệu đổi tên Dashboard và đứng đầu menu quản trị; giữ URL `/admin/metrics` để tương thích. Dashboard có tổng tài liệu, tài liệu READY, tài khoản, lượt hỏi, phản hồi và hai biểu đồ trạng thái/đánh giá.
+
+API bổ sung `document_readership`: khoảng thời gian chọn bằng query `days=7|30|365`, mặc định 30 ngày, tính lùi từ thời điểm server; 1 năm là 365 ngày gần nhất. Trả số tài khoản đọc khác nhau, số tài liệu được đọc và Top 10 tài liệu theo số tài khoản xem khác nhau. Query khác allowlist, lặp tham số hoặc thêm field lạ bị từ chối 400. Dữ liệu lấy từ `recently_opened_documents`, chỉ join tài liệu hiện READY và chưa soft-delete trước khi thống kê/xếp hạng; tài liệu thiếu hoặc đã xóa không tham gia. Tính một người một lần mỗi tài liệu, kể cả mở lại; tổng người đọc toàn hệ thống khử trùng lặp giữa các tài liệu. Đồng hạng sắp lần mở gần nhất giảm dần, sau đó document ID tăng dần. Tổng tài liệu/tài khoản/hỏi đáp/phản hồi và hai biểu đồ không lọc theo khoảng thời gian này.
+
+Dropdown 7 ngày/30 ngày/1 năm và nút chữ Làm mới nằm cạnh nhau ở góc phải tiêu đề bảng tài liệu được xem nhiều nhất. Khi đang tải, nút hiển thị Đang tải… và bị vô hiệu. Chọn khoảng tự tải lại; nút làm mới giữ khoảng hiện tại. Hủy request cũ khi đổi khoảng và không hiển thị số liệu khác khoảng dưới nhãn mới. Bộ chọn/nút vẫn xuất hiện khi chưa có dữ liệu hoặc lỗi để thử lại; vùng bấm 44px, nhãn truy cập bàn phím và bố cục thích ứng điện thoại.
+
+Mỗi hàng chỉ gồm document ID, title, document_code nullable, file_type, viewer_count và last_opened_at ISO. Không trả danh tính người đọc, ACL, nội dung, storage key hoặc lịch sử từng người. Endpoint vẫn chỉ Admin; không có thống kê trong workspace User/public. Chưa đo tổng lượt mở lặp lại hoặc lượt xem ẩn danh qua link chia sẻ, UI ghi rõ đây là người xem nội bộ khác nhau. Không thêm collection/snapshot hoặc hệ thống phân tích chuyên sâu. Khi chưa có dữ liệu, trả mảng rỗng và các tổng bằng 0; UI có trạng thái tải/lỗi/thử lại, làm mới và bảng cuộn ngang trên màn hình nhỏ.
 
 ## 6. Quyền riêng tư và lưu giữ
 
@@ -59,5 +65,5 @@ Count tài liệu bỏ bản ghi soft-delete. Endpoint chỉ Admin, có giới h
 
 - UI có danh sách lịch sử, chi tiết citation còn quyền và hai lựa chọn đánh giá.
 - Không có API xóa lịch sử trong Demo 1 nếu OpenAPI chưa định nghĩa; nhu cầu này phải thành feature/ADR mới.
-- Metrics không làm lộ nội dung câu hỏi/tài liệu.
+- Metrics không làm lộ nội dung câu hỏi/tài liệu hoặc danh tính người đọc; chỉ trả metadata tài liệu cho Admin cùng số người xem tổng hợp.
 - Quality gate và test quyền đều đạt.

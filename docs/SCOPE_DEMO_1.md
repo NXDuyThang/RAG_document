@@ -52,6 +52,7 @@
 - Lưu lịch sử câu hỏi, câu trả lời, chunk được dùng, trích dẫn và thời gian xử lý.
 - Vote hữu ích/chưa chính xác; lý do bắt buộc khi đánh giá chưa chính xác.
 - Admin xem số tài liệu theo trạng thái, lượt hỏi và phản hồi cơ bản.
+- Theo yêu cầu ngày 2026-10-22, nâng trang Số liệu thành Dashboard đứng đầu menu quản trị, bổ sung Top 10 tài liệu READY chưa xóa được nhiều tài khoản nội bộ xem nhất từ lịch sử mở hiện có, chọn 7 ngày/30 ngày/1 năm (365 ngày), mặc định 30 ngày; thống kê người đọc khác nhau, không đo tổng lượt mở lặp lại hoặc lượt xem ẩn danh. Đây là thống kê cơ bản, không mở rộng sang phân tích chuyên sâu.
 
 ## 2. Ngoài phạm vi
 

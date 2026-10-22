@@ -23,13 +23,13 @@ const userNavigation: { href: string; label: string; icon: AnimatedIconName }[] 
   { href: "/shares", label: "Liên kết đã chia sẻ", icon: "share" },
 ];
 const adminNavigation: typeof userNavigation = [
+  { href: "/admin/metrics", label: "Dashboard", icon: "chart" },
   { href: "/admin/documents", label: "Kho tài liệu", icon: "document" },
   { href: "/admin/ask", label: "Hỏi đáp", icon: "chat" },
   { href: "/admin/shares", label: "Quản lý chia sẻ", icon: "share" },
   { href: "/admin/users", label: "Tài khoản", icon: "user" },
   { href: "/admin/departments", label: "Phòng ban", icon: "building" },
   { href: "/admin/categories", label: "Danh mục", icon: "folder" },
-  { href: "/admin/metrics", label: "Số liệu", icon: "chart" },
 ];
 
 export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
