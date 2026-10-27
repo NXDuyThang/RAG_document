@@ -9,6 +9,10 @@ describe("document list filter query", () => {
     expect(new Set(groupedTypes).size).toBe(groupedTypes.length);
   });
 
+  it("exposes PDF, DOCX and XLSX as the visible filter options", () => {
+    expect(FILE_TYPE_FILTER_GROUPS.map((group) => group.label)).toEqual(["PDF", "DOCX", "XLSX"]);
+  });
+
   it("omits empty filters and always sends pagination", () => {
     expect(buildDocumentListQuery(emptyDocumentListFilters, 2, 10)).toBe("page=2&limit=10&sort_by=created_at&sort_order=desc");
     expect(countActiveDocumentFilters(emptyDocumentListFilters)).toBe(0);

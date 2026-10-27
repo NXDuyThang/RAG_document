@@ -120,7 +120,7 @@ Biến môi trường phải được mô tả trong `.env.example`; không đư
 1. Dùng Node.js 20.16 trở lên (`pdfjs-dist` dùng để render media PDF yêu cầu mốc này).
 2. Chạy `npm ci`.
 3. Sao chép `.env.example` thành `.env` và thay toàn bộ placeholder nhạy cảm bằng giá trị cục bộ.
-4. Chạy `npm run dev` để khởi động Web và API đồng thời.
+4. Chạy `npm run dev` để `scripts/dev.mjs` khởi động Web và API đồng thời. Không chạy root workspace scripts tuần tự cho dev server; nếu gặp `EADDRINUSE`, đóng tiến trình cũ đang giữ `API_PORT` hoặc `WEB_PORT` rồi chạy lại.
 5. Kiểm tra `GET /api/v1/health`; endpoint này là liveness và không yêu cầu JWT.
 
 API validate cấu hình MongoDB/Gemini khi khởi động; endpoint health không kiểm tra độ sẵn sàng của Gemini. Build production chạy `contracts`, sau đó `api`, rồi `web`; API artifact nằm tại `apps/api/dist/server.js`.

@@ -19,10 +19,10 @@ export const FILE_TYPES = ["PDF", "DOCX", "DOC", "XLS", "XLSX"] as const;
 export const DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export type FileType = typeof FILE_TYPES[number];
 export const FILE_TYPE_FILTER_GROUPS = [
-  { id: "PDF", fileTypes: ["PDF"] },
-  { id: "WORD", fileTypes: ["DOC", "DOCX"] },
-  { id: "SPREADSHEET", fileTypes: ["XLS", "XLSX"] },
-] as const satisfies readonly { id: string; fileTypes: readonly FileType[] }[];
+  { id: "PDF", label: "PDF", fileTypes: ["PDF"] },
+  { id: "WORD", label: "DOCX", fileTypes: ["DOC", "DOCX"] },
+  { id: "SPREADSHEET", label: "XLSX", fileTypes: ["XLS", "XLSX"] },
+] as const satisfies readonly { id: string; label: string; fileTypes: readonly FileType[] }[];
 export type FileTypeFilterGroupId = typeof FILE_TYPE_FILTER_GROUPS[number]["id"];
 
 export interface StructuredElementStyleDto {

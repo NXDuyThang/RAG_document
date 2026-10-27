@@ -6,9 +6,11 @@ import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } fr
 import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
+import { buildRagQuestionRequest } from "./questionAnswerRequest";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 const sampleQuestions = ["Hệ thống có bao nhiêu loại tài liệu?", "Liệt kê các phòng ban trong hệ thống", "Tôi có thể xem bao nhiêu tài liệu?", "Liệt kê danh sách tài liệu tôi có thể xem"];
+const documentSampleQuestions = ["Tài liệu này nói về nội dung gì?", "Các điểm chính của tài liệu này là gì?", "Tài liệu này có yêu cầu hoặc thời hạn nào?"];
 const reasons: Array<{ value: FeedbackReason; label: string }> = [
   { value: "WRONG_SOURCE", label: "Nguồn không đúng" },
   { value: "MISSING_INFORMATION", label: "Thiếu thông tin" },
@@ -30,7 +32,7 @@ const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], str
   FAILED: "Không thành công",
 };
 
-export default function QuestionAnswerView({ admin = false }: { admin?: boolean }) {
+export default function QuestionAnswerView({ admin = false, documentScope }: { admin?: boolean; documentScope?: { id: string; title: string } }) {
   const [openingHistory, setOpeningHistory] = useState(false);
   const [chats, setChats] = useState<ChatDto[]>([]);
   const [selected, setSelected] = useState<ChatDto>();
@@ -62,7 +64,7 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
     finally { setHistoryLoading(false); }
   }, [page, token]);
 
-  useEffect(() => { void loadHistory(); }, [loadHistory]);
+  useEffect(() => { if (!documentScope) void loadHistory(); }, [documentScope, loadHistory]);
   useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns]);
 
   async function openChat(id: string) {
@@ -89,7 +91,10 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
       const response = await fetch(`${apiBase}/rag/query`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify({ question: normalizedQuestion, ...(contextChat ? { session_id: contextChat.session_id, context_chat_id: contextChat.id } : sessionId ? { session_id: sessionId } : {}) }),
+        body: JSON.stringify(buildRagQuestionRequest(normalizedQuestion, {
+          ...(contextChat ? { sessionId: contextChat.session_id, contextChatId: contextChat.id } : sessionId ? { sessionId } : {}),
+          ...(documentScope ? { documentId: documentScope.id } : {}),
+        })),
       });
       if (!response.ok) {
         const error = response.status === 401 ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
@@ -103,7 +108,9 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
       const body = await response.json() as RagResponse;
       setSessionId(body.data.session_id);
       setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, response: body.data } : turn));
-      if (page !== 1) setPage(1); else await loadHistory();
+      if (!documentScope) {
+        if (page !== 1) setPage(1); else await loadHistory();
+      }
     } catch {
       setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error: "Không thể trả lời lúc này. Vui lòng thử lại sau." } : turn));
     } finally { setAsking(false); }
@@ -138,9 +145,9 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
   const Layout = admin ? AdminLayout : UserLayout;
   const activePath = admin ? "/admin/ask" : "/ask";
   const documentBasePath = admin ? "/admin/documents" : "/documents";
-  return <Layout title="Hỏi đáp" activePath={activePath}>
-    <div className="qa-workspace">
-      <section className="qa-history" aria-label="Lịch sử hỏi đáp">
+  const suggestions = documentScope ? documentSampleQuestions : sampleQuestions;
+  const content = <div className={documentScope ? "qa-document-workspace" : "qa-workspace"}>
+      {!documentScope && <section className="qa-history" aria-label="Lịch sử hỏi đáp">
         <div className="qa-history-heading"><div><h3>Lịch sử</h3><p>Các câu hỏi gần đây của bạn</p></div><button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Hỏi mới</button></div>
         {historyError && <p className="qa-state qa-state-error" role="alert">{historyError}</p>}
         {historyLoading && <p className="qa-state">Đang tải lịch sử…</p>}
@@ -149,12 +156,12 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
           <strong>{chat.question}</strong><span>{new Date(chat.created_at).toLocaleString("vi-VN")}</span><small>{statusLabel[chat.status]}</small>
         </button>)}</div>
         {chats.length > 0 && <div className="qa-pagination"><button type="button" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}>‹</button><span>{page}/{totalPages}</span><button type="button" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}>›</button></div>}
-      </section>
+      </section>}
 
-      <section className="qa-conversation-panel" aria-label="Hỏi đáp tài liệu">
-        <header className="qa-conversation-heading"><div><h3>Hỏi đáp tài liệu</h3><p>Câu trả lời chỉ sử dụng tài liệu bạn được phép đọc.</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Cuộc trò chuyện mới</button>}</header>
+      <section className={`qa-conversation-panel${documentScope ? " qa-document-question-panel" : ""}`} aria-label={documentScope ? `Hỏi đáp về ${documentScope.title}` : "Hỏi đáp tài liệu"}>
+        <header className="qa-conversation-heading"><div><h3>{documentScope ? "Hỏi đáp về tài liệu này" : "Hỏi đáp tài liệu"}</h3><p>{documentScope ? `Câu trả lời chỉ sử dụng nội dung của “${documentScope.title}”.` : "Câu trả lời chỉ sử dụng tài liệu bạn được phép đọc."}</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Cuộc trò chuyện mới</button>}</header>
         <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
-          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>Đặt câu hỏi về nội dung trong kho tài liệu của bạn.</p><div className="rag-suggestions">{sampleQuestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking || openingHistory}>{sample}</button>)}</div></div>}
+          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>{documentScope ? "Đặt câu hỏi về nội dung tài liệu đang mở." : "Đặt câu hỏi về nội dung trong kho tài liệu của bạn."}</p><div className="rag-suggestions">{suggestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking || openingHistory}>{sample}</button>)}</div></div>}
           {selected && <HistoricalAnswer chat={selected} documentBasePath={documentBasePath} />}
           {selected && !admin && <div className="history-feedback"><h4>Câu trả lời này có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
             {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
@@ -163,10 +170,11 @@ export default function QuestionAnswerView({ admin = false }: { admin?: boolean 
           {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} />)}
           <div ref={conversationEndRef} />
         </div>
-        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor="qa-question">Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id="qa-question" value={question} maxLength={3000} rows={2} placeholder="Nhập câu hỏi về tài liệu…" onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking || openingHistory} /><button type="submit" className="rag-send-button" disabled={asking || openingHistory || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><AnimatedIcon name="arrow" size={20} direction="up" /></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
+        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor={documentScope ? "document-qa-question" : "qa-question"}>Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id={documentScope ? "document-qa-question" : "qa-question"} value={question} maxLength={3000} rows={2} placeholder={documentScope ? "Hỏi về tài liệu này…" : "Nhập câu hỏi về tài liệu…"} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking || openingHistory} /><button type="submit" className="rag-send-button" disabled={asking || openingHistory || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><AnimatedIcon name="arrow" size={20} direction="up" /></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
       </section>
-    </div>
-  </Layout>;
+    </div>;
+  if (documentScope) return content;
+  return <Layout title="Hỏi đáp" activePath={activePath}>{content}</Layout>;
 }
 
 function CitationList({ citations, documentBasePath }: { citations: RagCitationDto[]; documentBasePath: string }) {

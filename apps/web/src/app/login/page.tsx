@@ -6,7 +6,8 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import type { LoginResponse } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY } from "../../components/AccountIdentity";
 import { postLoginDestination } from "../../components/authNavigation";
-import { AUTH_SERVICE_MESSAGE, loginErrorMessage } from "../loginError";
+import { AUTH_SERVICE_MESSAGE, AUTH_TIMEOUT_MESSAGE, loginErrorMessage } from "../loginError";
+import { LoginRequestTimeoutError, requestLogin } from "../loginRequest";
 
 const SAVED_USERNAME_KEY = "document.login.usernames";
 const LEGACY_SAVED_USERNAME_KEY = "document.login.username";
@@ -40,7 +41,13 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const accountsDropdown = useRef<HTMLDetailsElement>(null);
+  const errorAlert = useRef<HTMLDivElement>(null);
   const selectedProfile = savedProfiles[username.trim().toLowerCase()];
+
+  useEffect(() => {
+    if (!error) return;
+    requestAnimationFrame(() => errorAlert.current?.focus());
+  }, [error]);
 
   function selectAccount(account: string) {
     setUsername(account); setUsingSavedAccount(Boolean(account)); setPassword("");
@@ -76,9 +83,11 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
   }, []);
 
   async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError("");
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError("");
     try {
-      const response = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: username.trim(), password }) });
+      const response = await requestLogin(username.trim(), password);
       if (!response.ok) { setError(loginErrorMessage(response.status)); return; }
       const body = await response.json() as LoginResponse;
       if (rememberUsername && username.trim()) {
@@ -94,7 +103,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
       sessionStorage.setItem("access_token", body.data.access_token);
       sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
       window.location.href = postLoginDestination(searchParams?.returnTo, body.data.user.role);
-    } catch { setError(AUTH_SERVICE_MESSAGE); } finally { setBusy(false); }
+    } catch (caught) { setError(caught instanceof LoginRequestTimeoutError ? AUTH_TIMEOUT_MESSAGE : AUTH_SERVICE_MESSAGE); } finally { setBusy(false); }
   }
 
   return <>
@@ -166,7 +175,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
     <main className="login-wrapper"><div className="login-layout">
       <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><div><h2 id="login-title">Đăng nhập hệ thống</h2><p>Sử dụng tài khoản của bạn để tiếp tục</p></div><a className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</a></div>
         <form onSubmit={login}>
-          {error && <div className="error-message" role="alert"><AnimatedIcon name="warning" size={20} /><span>{error}</span></div>}
+          {error && <div className="error-message" role="alert" aria-live="assertive" tabIndex={-1} ref={errorAlert}><AnimatedIcon name="warning" size={20} /><span>{error}</span></div>}
           {rememberedAccounts.length > 0 && <div className="account-selection">
             {usingSavedAccount && <div className="account-greeting">
               <SavedAccountAvatar name={accountName(username, selectedProfile)} url={selectedProfile?.avatarUrl} />
@@ -200,7 +209,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
           <div className="input-group"><label htmlFor="login-password"><span>Mật khẩu</span><span>{password.length > 0 ? `${password.length}/128` : ""}</span></label><div className="password-input-wrap"><input id="login-password" name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} onKeyUp={(event) => setCapsLockOn(event.getModifierState("CapsLock"))} type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder="Nhập mật khẩu" /><button type="button" className="password-visibility-btn" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? <AnimatedIcon name="eye" size={24} crossed /> : <AnimatedIcon name="eye" size={24} />}</button></div>{capsLockOn && <small className="caps-lock-warning" role="status">Caps Lock đang bật</small>}</div>
           <div className="login-options"><label className="remember-label"><input type="checkbox" checked={rememberUsername} onChange={(event) => setRememberUsername(event.target.checked)} /> Ghi nhớ tài khoản</label><button type="button" className="help-button" onClick={() => setHelpOpen((open) => !open)}>{helpOpen ? "Đóng hỗ trợ" : "Quên mật khẩu?"}</button></div>
           {helpOpen && <div className="help-panel" role="note"><strong>Cần đặt lại mật khẩu?</strong>Vui lòng liên hệ quản trị viên hoặc bộ phận phụ trách tài khoản nội bộ. Vì lý do bảo mật, hệ thống không gửi mật khẩu qua email.</div>}
-          <button className="login-btn" disabled={busy}>{busy && <span className="login-spinner" aria-hidden="true" />}{busy ? "Đang xác thực…" : "Đăng nhập hệ thống"}</button>
+          <button type="submit" className="login-btn" disabled={busy} aria-busy={busy}>{busy && <span className="login-spinner" aria-hidden="true" />}{busy ? "Đang xác thực…" : "Đăng nhập hệ thống"}</button>
         </form>
       </section>
     </div></main>

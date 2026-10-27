@@ -26,6 +26,8 @@ Không stream trong Demo 1 vì OpenAPI chưa định nghĩa SSE/WebSocket.
 Workspace Hỏi đáp tại `/ask` và `/admin/ask` có câu hỏi mẫu tĩnh, hội thoại nhiều lượt trong cùng `session_id`, ô nhập cố định ở cuối và danh sách nguồn trích dẫn thu gọn mặc định. Câu hỏi ngoài phạm vi tài liệu trả `NO_CONTEXT`; câu hỏi nội dung vẫn phải có citation hợp lệ khi `COMPLETED`.
 User và Admin dùng cùng component nhưng nguồn mở trang tài liệu phù hợp với layout hiện tại. Backend tiếp tục áp quyền tài liệu cho từng vai trò. Nguồn trích dẫn hiển thị toàn bộ nội dung chunk đã kiểm tra quyền, giữ xuống dòng và không cắt tại giới hạn ký tự hiển thị cũ.
 
+Trang chi tiết tài liệu User/Admin có thêm tab `Hỏi đáp` khi tài liệu ở trạng thái `READY`. Chế độ nhúng không tải danh sách lịch sử, dùng câu hỏi mẫu theo tài liệu và luôn gửi `filters.document_ids` chứa đúng ID tài liệu đang mở ở cả câu hỏi đầu tiên lẫn câu hỏi tiếp theo. Backend vẫn kiểm tra JWT, `READY` và ACL trước retrieval, trước context và trước khi trả citation; tab không cấp thêm quyền và không tự mở rộng sang tài liệu khác.
+
 ## 4. Luồng xử lý
 
 Sửa theo phản hồi ngày 2026-10-10: “có bao nhiêu loại tài liệu” và “ý của tôi là hệ thống này có bao nhiêu loại tài liệu” phải đếm bản ghi danh mục `categories`, không đếm documents hoặc các loại đã gắn tài liệu. Loại chưa có tài liệu vẫn tính. Câu hỏi liệt kê loại đọc cùng danh mục. Áp quyền như API categories: USER chỉ ACTIVE, ADMIN thấy toàn bộ và câu trả lời phân biệt đang/ngừng hoạt động. Nhánh này chạy trước tìm tài liệu, không phụ thuộc READY/chunk, không gọi LLM và không trả `total_documents` vì đây là số loại. “Có bao nhiêu tài liệu thuộc loại X” vẫn đếm documents đã lọc quyền. Lịch sử chỉ lưu thông báo chung.

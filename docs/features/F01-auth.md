@@ -55,6 +55,7 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 ## 6. Validation và bảo mật
 
 - Login identifier nhận username hoặc email, dài 3–254 ký tự và không chứa khoảng trắng. Username dùng khi tạo/quản lý tài khoản vẫn theo quy tắc 3–64 ký tự.
+- Web giới hạn thời gian chờ request đăng nhập; khi proxy/API không phản hồi, form phải mở khóa nút và hiển thị cảnh báo timeout có thể nhận biết bằng trình đọc màn hình. Chuỗi không có `@` vẫn có thể là username hợp lệ và không bị frontend loại riêng chỉ vì không phải email.
 - Password đăng nhập nhận 1–128 ký tự để tương thích credential NKS; password tạo/cập nhật tài khoản nội bộ và seed/demo vẫn phải dài 8–128 ký tự.
 - Tên hiển thị và email được trim; email nếu có phải đúng định dạng.
 - `department_id` phải tồn tại và đang active với User; Admin có thể không thuộc phòng ban theo schema đã chốt.

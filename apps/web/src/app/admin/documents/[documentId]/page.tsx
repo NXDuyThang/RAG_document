@@ -17,6 +17,7 @@ import { useDocumentBookmarks } from "../../../../components/documentBookmarks";
 import { buildLoginUrl } from "../../../../components/authNavigation";
 import DocumentShareDialog from "../../../../components/DocumentShareDialog";
 import DocumentAudioPlayer from "../../../../components/DocumentAudioPlayer";
+import QuestionAnswerView from "../../../../components/QuestionAnswerView";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
@@ -84,7 +85,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"INFO" | "ORIGINAL" | "TEXT" | "SUMMARY" | "AUDIO">("TEXT");
+  const [viewMode, setViewMode] = useState<"INFO" | "ORIGINAL" | "TEXT" | "SUMMARY" | "AUDIO" | "QA">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<StructuredDocument | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -483,6 +484,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                     {doc.ai_summary_status !== "DISABLED" && (
                       <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>
                     )}
+                    <button className={viewMode === "QA" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("QA")}>Hỏi đáp</button>
                   </>
                 )}
                 <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải bản gốc</button>
@@ -518,6 +520,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                  <DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} />
               ) : viewMode === "SUMMARY" ? (
                  <DocumentAiSummary document={doc} />
+              ) : viewMode === "QA" ? (
+                 <div className="document-question-tab document-question-tab--admin"><QuestionAnswerView admin documentScope={{ id: doc.id, title: doc.title }} /></div>
               ) : doc.status === "READY" ? (
                  viewMode === "ORIGINAL" ? (
                      <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
@@ -536,7 +540,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
         </div>
 
         {/* Cột phải: Thêm & Xem liên kết */}
-        <div style={{ display: isEditing || viewMode === "AUDIO" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
+        <div style={{ display: isEditing || viewMode === "AUDIO" || viewMode === "QA" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
           {viewMode === "TEXT" && !showRelationForm && (
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button type="button" className="btn-action" aria-expanded="false" aria-controls="add-document-relation-form" onClick={() => { setError(""); setShowRelationForm(true); }}>Thêm liên kết</button>

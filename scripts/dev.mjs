@@ -6,7 +6,12 @@ if (process.env.WEB_PORT === undefined) {
   throw new Error("Missing required environment variable: WEB_PORT");
 }
 
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+const npmExecPath = process.env.npm_execpath;
+
+if (npmExecPath === undefined) {
+  throw new Error("Run this script through npm: npm run dev");
+}
+
 const services = [
   ["API", ["run", "dev", "--workspace", "@document-rag/api"]],
   [
@@ -24,7 +29,9 @@ const services = [
 ];
 const children = services.map(([name, args]) => ({
   name,
-  process: spawn(npmCommand, args, { stdio: "inherit" }),
+  process: spawn(process.execPath, [npmExecPath, ...args], {
+    stdio: "inherit",
+  }),
 }));
 
 let stopping = false;

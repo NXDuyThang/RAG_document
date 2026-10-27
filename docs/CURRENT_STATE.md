@@ -1,5 +1,32 @@
 # Current State
 
+## BUG00004 — Bổ sung XLSX vào bộ lọc Kho tài liệu — 2026-10-27
+
+- Dropdown `Loại tệp` dùng chung cho Admin/User nay hiển thị rõ `Tất cả`, `PDF`, `DOCX`, `XLSX`. Nhãn được khai báo tại catalog contract dùng chung; UI không còn ghép nhãn khó nhận biết `XLS/XLSX`.
+- Chọn `XLSX` vẫn gửi cả `XLS` và `XLSX`, chọn `DOCX` vẫn gửi cả `DOC` và `DOCX` để lọc được dữ liệu cũ mà không đổi API hay data model. Bổ sung test hồi quy cho ba nhãn hiển thị; test query bảng tính hiện có tiếp tục xác nhận đủ hai giá trị.
+- Validation: `npm run lint` PASS; `npm run typecheck` PASS; `npm run test` PASS (496 tests/58 suites); `npm run test:integration` PASS (202 tests/13 suites); `npm run build` PASS. Không thêm dependency và chưa commit/push/deploy.
+
+## F01 — Không để form đăng nhập treo vô hạn — 2026-10-27
+
+- Request đăng nhập phía browser tự hủy sau 50 giây, mở khóa lại nút và hiển thị cảnh báo timeout. Cảnh báo dùng `role=alert`, live region và nhận focus sau submit lỗi; nút submit khai báo `aria-busy` trong lúc chờ.
+- Identifier vẫn theo contract username hoặc email; `invalidemail` là username hợp lệ về mặt định dạng nên được gửi xác thực, nhưng request treo đã có điểm kết thúc hữu hạn. Thêm unit test cho response bình thường, request treo/abort và giới hạn timeout.
+- Validation: `npm run lint` PASS; `npm run typecheck` PASS; `npm run test` PASS (495 tests/58 suites); `npm run test:integration` PASS (202 tests/13 suites); `npm run build` PASS. Không đổi API/data model/dependency và chưa commit/push/deploy.
+
+## Hỏi đáp trong trang nội dung tài liệu — 2026-10-26
+
+- Thêm tab `Hỏi đáp` vào trang chi tiết tài liệu của User và Admin khi tài liệu `READY`. Giao diện dùng lại `QuestionAnswerView` ở chế độ nhúng, bỏ sidebar lịch sử, có câu hỏi gợi ý theo tài liệu, trạng thái đang trả lời/lỗi, citation và hội thoại nhiều lượt.
+- Mọi lượt hỏi trong tab luôn gửi `filters.document_ids` với đúng ID tài liệu đang mở, kể cả lượt hỏi tiếp theo trong cùng session. Backend F07 tiếp tục kiểm tra JWT, trạng thái và ACL tại mọi ranh giới; không đổi API/data model/dependency và không mở rộng phạm vi sang tài liệu khác.
+- Bổ sung helper dựng request cùng unit test cho workspace không filter, câu hỏi nhúng đầu tiên và follow-up vẫn giữ document scope. CSS bổ sung panel responsive, theme Sáng/Tối và vùng bấm nút gửi 44px theo hướng dẫn UI/UX; màn hình hẹp không tạo cuộn ngang.
+- File chính: hai trang `documents/[documentId]`, `QuestionAnswerView.tsx`, `questionAnswerRequest.ts`, styles/theme, unit test và tài liệu F03/F07/CODEBASE_MAP. Giữ nguyên các thay đổi khởi động local và `.gitignore` có sẵn; không commit/push/deploy.
+- Validation: `npm run lint` PASS; `npm run typecheck` PASS; `npm run test` PASS (492 tests/57 suites); `npm run test:integration` PASS (202 tests/13 suites); `npm run build` PASS; `git diff --check` PASS. Unit còn cảnh báo Camelot fallback có sẵn. Chưa chạy acceptance trực quan trong phiên đăng nhập thật; build đã render thành công cả hai route chi tiết động.
+
+## Khôi phục lệnh khởi động local đồng thời — 2026-10-26
+
+- Nối lại script root `npm run dev` với `scripts/dev.mjs` để API và Web được khởi động song song; trước đó lệnh dùng `npm run dev --workspaces --if-present`, nên tiến trình watch API chạy vô hạn đã chặn npm chuyển sang Web. Trình điều phối gọi npm CLI qua Node executable thay vì spawn trực tiếp `npm.cmd`, tránh lỗi `spawn EINVAL` trên Node 24/Windows.
+- Không thêm dependency, không đổi API/schema/environment. Khi cổng `API_PORT` hoặc `WEB_PORT` đang bị tiến trình khác giữ, service tương ứng vẫn dừng và báo `EADDRINUSE`; cần đóng tiến trình cũ trước khi chạy lại.
+- File sửa trong lượt này: `package.json`, `scripts/dev.mjs`, `docs/CURRENT_STATE.md`, `docs/HANDOFF.md`. Giữ thay đổi `.gitignore` có sẵn; không commit/push/deploy.
+- Validation: smoke `npm run dev` với cổng thử API 4100/Web 3100 PASS (health API `ok`, Web HTTP 200, Ctrl+C dừng sạch); `npm run lint` PASS; `npm run typecheck` PASS; `npm run test` PASS (489 tests/56 suites); `npm run test:integration` PASS (202 tests/13 suites); `npm run build` PASS; `git diff --check` PASS. Unit còn cảnh báo Camelot fallback có sẵn.
+
 ## Rút gọn nhãn chọn thời gian Dashboard — 2026-10-22
 
 - Bỏ chữ gần nhất trong ba option của dropdown thời gian, còn 7 ngày, 30 ngày và 1 năm. Không đổi giá trị query, cách tính khoảng hoặc dòng mô tả Top 10.

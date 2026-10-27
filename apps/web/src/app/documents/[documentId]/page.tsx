@@ -16,6 +16,7 @@ import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 import { buildLoginUrl } from "../../../components/authNavigation";
 import DocumentShareDialog from "../../../components/DocumentShareDialog";
 import DocumentAudioPlayer from "../../../components/DocumentAudioPlayer";
+import QuestionAnswerView from "../../../components/QuestionAnswerView";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
@@ -37,7 +38,7 @@ interface Document {
 }
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
 
-type ViewMode = "INFO" | "TEXT" | "ORIGINAL" | "SUMMARY" | "AUDIO";
+type ViewMode = "INFO" | "TEXT" | "ORIGINAL" | "SUMMARY" | "AUDIO" | "QA";
 
 const relationLabels: Record<string, string> = {
   REFERENCES: "Tham chiếu",
@@ -402,6 +403,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
               <button type="button" role="tab" aria-selected={viewMode === "AUDIO"} className={viewMode === "AUDIO" ? "active" : ""} disabled={doc.status !== "READY"} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>
               <button type="button" role="tab" aria-selected={viewMode === "ORIGINAL"} className={viewMode === "ORIGINAL" ? "active" : ""} disabled={doc.file_type !== "PDF" || doc.status !== "READY"} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Bản gốc</button>
               {doc.ai_summary_status !== "DISABLED" && <button type="button" role="tab" aria-selected={viewMode === "SUMMARY"} className={viewMode === "SUMMARY" ? "active" : ""} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>}
+              <button type="button" role="tab" aria-selected={viewMode === "QA"} className={viewMode === "QA" ? "active" : ""} disabled={doc.status !== "READY"} onClick={() => setViewMode("QA")}>Hỏi đáp</button>
             </div>
 
             {viewMode === "INFO" ? <div className="document-info-panel" role="tabpanel">
@@ -422,6 +424,8 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
               <div role="tabpanel"><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} /></div>
             ) : viewMode === "SUMMARY" ? (
               <div role="tabpanel"><DocumentAiSummary document={doc} /></div>
+            ) : viewMode === "QA" ? (
+              <div role="tabpanel" className="document-question-tab"><QuestionAnswerView documentScope={{ id: doc.id, title: doc.title }} /></div>
             ) : doc.status === "READY" ? (
               <div role="tabpanel" className="linked-document-presentation">
                 <div className="document-view-content">

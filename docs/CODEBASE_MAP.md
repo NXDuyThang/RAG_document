@@ -166,6 +166,7 @@ apps/
     src/app/page.tsx                # Landing page public trước đăng nhập
     src/app/login/page.tsx          # Form đăng nhập F01
     src/app/loginError.ts           # Ánh xạ status login an toàn: chỉ 401 là sai credential
+    src/app/loginRequest.ts         # Request login phía browser có AbortController/timeout hữu hạn
     src/app/api/auth/login/route.ts # Proxy login cùng origin từ Vercel/Next.js tới Express API
     src/app/api/auth/login/loginProxy.ts # Validate body và chuẩn hóa URL backend HTTPS cho proxy
     src/app/profile/page.tsx        # Xem/cập nhật hồ sơ, avatar, mật khẩu và CCCD qua phiên NKS backend
@@ -175,16 +176,17 @@ apps/
     src/app/admin/departments/page.tsx # Quản trị phòng ban
     src/app/admin/categories/page.tsx  # Quản trị danh mục
     src/app/admin/documents/page.tsx   # UI Admin upload/trạng thái/tìm kiếm-lọc tài liệu F03
-    src/app/admin/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 Admin)
+    src/app/admin/documents/[documentId]/page.tsx # Chi tiết/quan hệ và Hỏi đáp theo tài liệu (F05/F07 Admin)
     src/app/admin/search/page.tsx      # Redirect route Search cũ về kho tài liệu Admin
     src/app/documents/page.tsx         # UI User tìm kiếm/lọc/list/download tài liệu trong quyền
-    src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ tài liệu (F05 User)
+    src/app/documents/[documentId]/page.tsx # Chi tiết/quan hệ và Hỏi đáp theo tài liệu (F05/F07 User)
     src/app/search/page.tsx            # Redirect route Search cũ về kho tài liệu User
     src/app/ask/page.tsx               # Workspace Hỏi đáp và lịch sử cá nhân của User
     src/app/admin/ask/page.tsx         # Workspace Hỏi đáp và lịch sử cá nhân của Admin
     src/app/history/page.tsx           # Redirect route lịch sử cũ sang /ask
     src/app/admin/history/page.tsx     # Redirect route lịch sử Admin cũ sang /admin/ask
-    src/components/QuestionAnswerView.tsx # Hỏi đáp, lịch sử, citation và feedback dùng chung User/Admin
+    src/components/QuestionAnswerView.tsx # Hỏi đáp độc lập/nhúng theo tài liệu, lịch sử, citation và feedback dùng chung User/Admin
+    src/components/questionAnswerRequest.ts # Dựng request RAG và giữ document filter xuyên các lượt hỏi nhúng
     src/components/SpeechControls.tsx # Điều khiển TTS ngắn cho câu trả lời F07
     src/components/DocumentAudioPlayer.tsx # Player kiểu talk và transcript có cấu trúc trong tab Âm thanh riêng
     src/components/speechVoice.ts # Chia văn bản dài thành speech chunk và helper TTS cũ cho chat
