@@ -1,5 +1,7 @@
 # F06 — Tìm kiếm từ khóa, ngữ nghĩa và kết hợp
 
+Theo ADR-035 (2026-11-08), query/document embedding đều qua Ollama với `OLLAMA_EMBEDDING_MODEL` và `EMBEDDING_DIMENSIONS`. Không dùng Gemini runtime. Vector khác model bị loại; cần reindex tài liệu Gemini từ canonical content và kiểm tra Atlas index trước acceptance. Keyword vẫn dùng được độc lập; không tự thay đổi điểm ngưỡng đã cấu hình.
+
 ## 1. Mục tiêu
 
 Trả tài liệu/đoạn phù hợp với truy vấn theo ba chế độ, với quyền và trạng thái được lọc trước khi tạo tập ứng viên.

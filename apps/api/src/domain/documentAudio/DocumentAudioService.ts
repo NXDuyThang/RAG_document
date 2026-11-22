@@ -24,13 +24,15 @@ export class DocumentAudioService {
   }
   private readyVersions(record: DocumentAudioRecord | null): DocumentAudioVersion[] {
     if (!record) return [];
-    const { document_id, id, status, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error } = record;
-    const current: DocumentAudioVersion = { document_id, id, status, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error };
+    const { document_id, id, status, is_partial, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error } = record;
+    const current: DocumentAudioVersion = { document_id, id, status, is_partial, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error };
     return [...(record.status === "READY" ? [current] : []), ...(record.retained_versions ?? [])].filter((version) => version.status === "READY" && version.id !== record.deleting_version_id);
   }
-  private dto(record: DocumentAudioVersion & { lease_expires_at?: Date }, revision: number, includeCreator: boolean, sourceIsStale = false): DocumentAudioDto {
+  private dto(record: DocumentAudioVersion & { lease_expires_at?: Date; total_sections?: number }, revision: number, includeCreator: boolean, sourceIsStale = false): DocumentAudioDto {
     const expired = (record.status === "PENDING" || record.status === "PROCESSING") && (record.lease_expires_at?.getTime() ?? 0) <= Date.now();
-    return { id: record.id, status: expired ? "FAILED" : record.status, content_revision: record.content_revision, is_stale: sourceIsStale || record.content_revision !== revision, voice_id: record.voice_id, voice_name: record.voice_name, duration_seconds: record.duration_seconds, created_at: record.created_at.toISOString(), updated_at: record.updated_at.toISOString(), ...(includeCreator ? { created_by: record.created_by } : {}), error: expired ? "Quá trình tạo âm thanh bị gián đoạn. Hãy thử lại." : record.error, sections: record.status === "READY" ? record.sections.map((section) => ({ index: section.index, element_id: section.element_id, text: section.text, start_seconds: section.start_seconds, duration_seconds: section.duration_seconds, content_type: section.content_type })) : [] };
+    const generation_progress = includeCreator && !expired && ["PENDING", "PROCESSING"].includes(record.status) && Number.isSafeInteger(record.total_sections) && record.total_sections! > 0
+      ? { completed_sections: Math.min(record.sections.length, record.total_sections!), total_sections: record.total_sections! } : undefined;
+    return { ...(generation_progress ? { generation_progress } : {}), id: record.id, status: expired ? "FAILED" : record.status, content_revision: record.content_revision, is_stale: sourceIsStale || record.content_revision !== revision, ...(record.is_partial ? { is_partial: true } : {}), voice_id: record.voice_id, voice_name: record.voice_name, duration_seconds: record.duration_seconds, created_at: record.created_at.toISOString(), updated_at: record.updated_at.toISOString(), ...(includeCreator ? { created_by: record.created_by } : {}), error: expired ? "Quá trình tạo âm thanh bị gián đoạn. Hãy thử lại." : record.error, sections: record.status === "READY" ? record.sections.map((section) => ({ index: section.index, element_id: section.element_id, text: section.text, start_seconds: section.start_seconds, duration_seconds: section.duration_seconds, content_type: section.content_type })) : [] };
   }
   async status(documentId: string, actor: UserRecord) {
     const document = await this.documents.get(documentId, actor);
@@ -58,11 +60,12 @@ export class DocumentAudioService {
     const sourceHash = this.sourceHash(document.title, structured);
     const previous = await this.repo.find(documentId);
     if (previous && this.busy(previous)) throw new ConflictError("Âm thanh đang được xử lý");
-    if (!options.regenerate && previous?.status === "READY" && previous.source_hash === sourceHash && previous.voice_id === voice.id && previous.model === this.provider.model) return this.dto(previous, revision, true);
+    if (!options.regenerate && previous?.status === "READY" && !previous.is_partial && previous.source_hash === sourceHash && previous.voice_id === voice.id && previous.model === this.provider.model) return this.dto(previous, revision, true);
     const retained = this.readyVersions(previous);
     if (this.options.maxVersions !== undefined && retained.length >= this.options.maxVersions) throw new ConflictError("Đã đạt giới hạn phiên bản âm thanh. Hãy xóa một bản không cần dùng trước khi tạo thêm.");
     const now = new Date();
     const record: DocumentAudioRecord = { document_id: documentId, id: crypto.randomUUID(), status: "PENDING", content_revision: revision, source_hash: sourceHash, voice_id: voice.id, voice_name: voice.name, model: this.provider.model, sections: [], retained_versions: retained, cleanup_keys: [...new Set([...(previous?.cleanup_keys ?? []), ...(previous && previous.status !== "READY" ? previous.sections.map((section) => section.storage_key) : [])])], duration_seconds: 0, created_by: actor.id, created_at: now, updated_at: now, lease_expires_at: new Date(now.getTime() + this.options.leaseMs), error: null };
+    record.total_sections = sections.length;
     if (!await this.repo.claim(record, previous?.id ?? null, now)) throw new ConflictError("Yêu cầu tạo âm thanh khác đã được nhận");
     const response = this.dto(record, revision, true);
     const task = this.process(record, sections, actor);
@@ -105,7 +108,7 @@ export class DocumentAudioService {
         const key = await this.storage.save({ content, mimeType: result.contentType, originalName: `audio-${record.id}-${record.sections.length}.${result.contentType === "audio/mpeg" ? "mp3" : "wav"}` });
         record.sections.push({ index: record.sections.length, ...input, start_seconds: record.duration_seconds, duration_seconds: duration, content_type: result.contentType, storage_key: key });
         record.duration_seconds += duration;
-        try { await this.persist(record); } catch (error) { await this.storage.delete(key).catch(() => undefined); throw error; }
+        try { await this.persist(record); } catch (error) { record.sections.pop(); record.duration_seconds -= duration; await this.storage.delete(key).catch(() => undefined); throw error; }
       }
       const current = await this.documents.get(record.document_id, actor);
       const structured = await this.processing.getStructuredDocument(record.document_id);
@@ -113,8 +116,21 @@ export class DocumentAudioService {
       record.status = "READY";
       await this.persist(record);
     } catch (error) {
-      record.status = "FAILED";
       record.error = error instanceof ElevenLabsSpeechError ? error.message : "Không thể tạo phiên bản âm thanh. Hãy kiểm tra nội dung hoặc thử lại.";
+      // Publish only the persisted prefix, after checking the source and ACL again.
+      // CAS/lease checks in persist still fence expired or replaced workers.
+      if (record.sections.length) {
+        try {
+          const current = await this.documents.get(record.document_id, actor);
+          const canonical = await this.processing.getStructuredDocument(record.document_id);
+          if (current.status === "READY" && (current.content_revision ?? 0) === record.content_revision && canonical && this.sourceHash(current.title, canonical) === record.source_hash) {
+            record.status = "READY"; record.is_partial = true;
+            await this.persist(record);
+            return;
+          }
+        } catch { /* Keep source/access/lease failures non-playable. */ }
+      }
+      record.status = "FAILED"; record.is_partial = false;
       await this.persist(record).catch(() => undefined);
     }
   }
@@ -133,6 +149,7 @@ export class DocumentAudioService {
     if (!previous || !selected) throw new NotFoundError("Không tìm thấy phiên bản âm thanh");
     const now = new Date();
     const record: DocumentAudioRecord = { ...previous, id: crypto.randomUUID(), status: "PROCESSING", sections: [], retained_versions: [...versions.filter((version) => version.id !== audioId), selected], deleting_version_id: audioId, cleanup_keys: [...new Set([...previous.cleanup_keys, ...selected.sections.map((section) => section.storage_key), ...(previous.status !== "READY" ? previous.sections.map((section) => section.storage_key) : [])])], updated_at: now, lease_expires_at: new Date(now.getTime() + this.options.leaseMs) };
+    delete record.total_sections;
     if (!await this.repo.claim(record, previous.id, now)) throw new ConflictError("Âm thanh đang được cập nhật");
     try {
       await this.cleanup(record);
@@ -160,6 +177,7 @@ export class DocumentAudioService {
     if (previous && this.busy(previous)) throw new ConflictError("Không thể xóa khi âm thanh đang được xử lý");
     const now = new Date();
     const record: DocumentAudioRecord = { document_id: documentId, content_revision: document.content_revision ?? 0, source_hash: "", voice_id: "", voice_name: "", model: "", duration_seconds: 0, created_by: actor.id, created_at: now, ...previous, id: crypto.randomUUID(), status: "PROCESSING", sections: [], retained_versions: [], cleanup_keys: [...new Set([...(previous?.cleanup_keys ?? []), ...(previous?.sections.map((section) => section.storage_key) ?? []), ...this.readyVersions(previous).flatMap((version) => version.sections.map((section) => section.storage_key))])], error: null, lease_expires_at: new Date(now.getTime() + this.options.leaseMs), updated_at: now };
+    delete record.total_sections;
     if (!await this.repo.claim(record, previous?.id ?? null, now)) throw new ConflictError("Âm thanh đang được cập nhật");
     try {
       await this.cleanup(record);

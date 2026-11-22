@@ -1,5 +1,43 @@
 # Codebase Map
 
+- `apps/api/src/infrastructure/createOcrProvider.ts`: chọn adapter OCR ảnh Gemini/Ollama theo cấu hình, dùng chung limiter và được PDF/DOCX dùng qua `OcrProvider`. `createOllamaProviders.ts` khởi tạo embedding và completion đến Ollama.
+
+- `.codex/hooks.json` và `.codex/hooks/antigravity-review.mjs` nối review Antigravity CLI vào cuối lượt Codex. Hook so sánh mã nguồn với đầu lượt và lưu báo cáo cục bộ. Kiểm thử hành vi bằng `node --test .codex/hooks/antigravity-review.test.mjs`.
+
+- `apps/web/src/components/SuggestionInput.tsx`: ô gợi ý có nhập và lọc văn bản, hỗ trợ mở lại đầy đủ lựa chọn và điều hướng bàn phím. Dùng cho tài liệu đích và từ khóa trong form thêm liên kết Admin.
+
+## Local development launcher — 2026-11-18
+
+- `scripts/dev.mjs`: nạp cấu hình local, kiểm tra các cổng trước khi spawn Web/API, xử lý lỗi/thoát và dừng cây tiến trình con trên Windows. Các helper export chỉ phục vụ kiểm thử, không tự khởi động khi import.
+- `apps/api/tests/unit/devLauncher.test.ts`: kiểm tra cổng hợp lệ/bị chiếm/trùng, giải phóng probe, fail trước khi spawn npm và dừng watcher cùng server con Windows. Không truy cập Mongo hoặc dữ liệu doanh nghiệp.
+
+## F03 — Phản hồi upload (2026-11-12)
+
+- `apps/web/src/components/documentUpload.ts`: XHR multipart có authorization và byte progress; xử lý HTTP/network/abort/timeout, không tự retry POST hoặc hiển thị body HTML từ proxy.
+- Trang Admin documents dùng ID trực tiếp từ select phòng ban/danh mục/phạm vi và state lỗi upload riêng; refresh danh sách không xóa lỗi trong popup. Unit `apps/api/tests/unit/documentUpload.test.ts` kiểm tra transport và các trường hợp lỗi.
+
+## F07 — Trạng thái/timing/khôi phục phiên (2026-11-11)
+
+- `apps/api/src/domain/rag/RagTrace.ts`: duration theo request/route và callback stage, không nội dung; RagService/ReadOnlyDocumentAgent đo retrieval/context/model/planner/tools.
+- `apps/api/src/interfaces/http/ragRoutes.ts`: JSON hoặc SSE theo Accept trên cùng POST có auth/schema/limit; stage/result/failure/heartbeat. `LlmProvider.ts`: allowlist native Ollama timing; `errorHandler.ts`: Retry-After cho concurrency 429; app.ts expose header qua CORS.
+- `apps/web/src/components/ragTransport.ts`: parser fetch SSE/JSON, stage label, terminal/error/Retry-After. `sessionRecovery.ts`: expiry redirect một lần, notice login, question draft owner/path/TTL. QuestionAnswerView/WorkspaceLayout/login/AccountIdentity dùng chung helper.
+- Tests mới `apps/api/tests/unit/{ragTrace,ragTransport,sessionRecovery}.test.ts`; mở rộng Ollama provider và integration documentAgent cho stage trước model, result sau ACL, revocation và busy/retry/auth/schema/anchor.
+
+- `apps/api/src/domain/rag/socialReplies.ts`: allowlist câu xã giao hoàn chỉnh tiếng Việt/không dấu/tiếng Anh và mẫu trả lời tĩnh; không nhận diện chỉ bằng tiền tố. `RagService` xử lý sau auth/anchor, trước retrieval/Agent với status CONVERSATION; `MongoChatRepository.findLatestBySession` bỏ qua lượt xã giao khi tự tìm anchor tài liệu. `QuestionAnswerView` hiển thị nhãn Trò chuyện; contracts/OpenAPI/Data Model có enum tương ứng.
+- `apps/api/tests/unit/socialReplies.test.ts`: chào/cảm ơn/tạm biệt/help/hỏi thăm/xác nhận/xin lỗi và chống nuốt câu hỏi tài liệu trộn lời chào, chỉ dẫn hoặc chữ Unicode khác. Các suite RagService, HistoryService, MongoChatRepository, integration Agent/RAG kiểm tra không gọi model/retrieval, auth/validation/session/rate limit, lịch sử và tham chiếu sau lời cảm ơn.
+
+- `apps/api/src/domain/rag/ReadOnlyDocumentAgent.ts`: allowlist 4 tool chỉ đọc, strict validation, orchestration/budgets/deadline, kiểm tra lại account/ACL/READY/filter/quan hệ, evidence/citation thật và final JSON. `RagService.ts` giữ metadata/catalog nhanh, reference owner/session và circuit breaker, route nội dung/phức hợp sang Agent; lưu đầy đủ provenance.
+- `apps/api/src/infrastructure/ollama/LlmProvider.ts`: native `callTools` qua `/api/chat`, validate message/tool envelope, không execute tool trong adapter; signal deadline cho cả completion và native tool request. `app.ts` khởi tạo Agent với cùng Ollama/search/relations/users và env limits.
+- `SearchRepository.readDocumentChunks` / `MongoSearchRepository`: đọc chunk theo document_id, offset/limit và thứ tự ổn định; domain kiểm tra quyền trước/sau đọc. `MongoChatRepository` mã hóa nguồn metadata/quan hệ có chunk_id null và IDs quan hệ/đích; `HistoryService` lọc cả hai tài liệu nguồn quan hệ. `packages/contracts` và QuestionAnswerView nhận/hiển thị source_kind cấp tài liệu.
+- Tests Agent: `apps/api/tests/helpers/documentAgentFixture.ts`, `tests/unit/readOnlyDocumentAgent.test.ts`, `tests/integration/documentAgent.test.ts`; tăng các suite env, Ollama LLM, chat repository và history để kiểm tra giới hạn, native protocol, provenance và ACL sau thu hồi.
+
+- `apps/api/src/infrastructure/ollama/createOllamaProviders.ts`: điểm khởi tạo chung embedding, chat/Summary và OCR Ollama từ environment; `app.ts` dùng các adapter này cho toàn bộ AI tài liệu theo ADR-035. Không khởi tạo Gemini hoặc fallback cloud.
+- `apps/api/tests/unit/ollamaRuntime.test.ts`: kiểm tra cả bốn capability chỉ gọi Ollama host được cấu hình, model/context/JSON/vision đúng và không fallback khi model lỗi; `env.test.ts` kiểm tra provider/model/URL/giới hạn mới. `ocrAndDocumentMedia.test.ts` kiểm tra MIME trước khi gửi ảnh.
+
+- `apps/api/src/infrastructure/vieneu/VieNeuSpeechProvider.ts`: adapter Audio Version on-demand ONNX CPU, một tiến trình/Node, stdin/timeout/WAV cleanup. `scripts/vieneu/{runner.py,requirements.txt,README.md}`: runtime CLI, tải/check model không tạo audio và hướng dẫn local. Cấu hình `VIENEU_*` ở env.ts, catalogue tại app.ts; không thêm endpoint/schema.
+
+- `apps/web/src/components/browserSpeechPlayback.ts`: tiện ích Web Speech theo đoạn ngắn, hủy callback phiên cũ; dùng bởi `SpeechControls.tsx`. Theo yêu cầu mới nhất 2026-11-06, không còn gắn vào tab Âm thanh qua `DocumentAudioPlayer.tsx`. `apps/api/tests/unit/browserSpeechPlayback.test.ts` kiểm tra tiện ích này; tab Âm thanh chỉ dùng Audio Version đã lưu.
+
 - Dashboard Admin: `apps/web/src/app/admin/metrics/page.tsx` và mục đầu menu `WorkspaceLayout.tsx`; giữ URL cũ `/admin/metrics`. `MongoMetricsRepository` trong `apps/api/src/infrastructure/mongodb/historyRepository.ts` tổng hợp thống kê cơ bản và số người đọc/Top 10 tài liệu READY trong khoảng 7/30/365 ngày (query days, mặc định 30) từ `recently_opened_documents`; kiểm tra quyền Admin qua HistoryService/historyRoutes. `apps/api/tests/unit/metricsRepository.test.ts` kiểm tra khoảng thời gian, lọc trước xếp hạng, giới hạn và DTO không lộ dữ liệu người đọc.
 - `apps/web/src/components/themePreference.ts`: parse/resolve/lưu theme và script khởi tạo trước paint; `ThemeControl.tsx`: nút icon mặt trời/mặt trăng bật/tắt Sáng/Tối, theo dõi system/storage event. Root layout nạp bootstrap và `color-theme.css`; control chỉ dùng tại WorkspaceLayout và trang chủ, không có trên login/public share.
 - `apps/api/tests/unit/themePreference.test.ts`: 18 ca kiểm tra preference, storage lỗi/thiếu, replay và script prepaint trong VM; không phụ thuộc tài khoản hoặc dữ liệu tài liệu.
@@ -267,3 +305,7 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - apps/api/src/infrastructure/speech/AudioSpeechProvider.ts: catalogue nhiều engine, namespace voice, route generation đúng provider; unit audioSpeechProvider.test.ts.
 
 - Audio history dùng DocumentAudioService.readyVersions/removeVersion, snapshots retained_versions trong domain/documentAudio/types và Mongo repository; không thêm collection/module. DocumentAudioPlayer chọn lịch sử, StoredDocumentAudioPlayer dùng typography đồng bộ tab. Contract GET Audio bổ sung versions, router thêm DELETE /audio/:audioId.
+- `apps/web/src/components/AnswerContent.tsx` và `answerPresentation.ts`: trình bày phản hồi Hỏi đáp mới/lịch sử theo đoạn, heading, list, quote, code và bảng Markdown. Bảng có header/căn cột/vùng cuộn bàn phím; React escape nội dung, không render raw HTML hoặc tự tạo link. Test parser: `apps/api/tests/unit/answerPresentation.test.ts`.
+- F04 background lifecycle: `apps/api/src/infrastructure/queue/ProcessingWorker.ts` sweep backlog Mongo/lease định kỳ, được `server.ts` khởi động/dừng; `InMemoryProcessingQueue.ts` chỉ điều phối số job cấu hình. `ProcessingService.ts` heartbeat/progress/dedup/batch checkpoints; `MongoProcessingRepository` giữ marker/cached chunk và kiểm tra owner/attempt/expiry.
+- F04 presentation: `DocumentProcessingStatus.tsx` ở danh sách/chi tiết Admin; `documentReadingLayout.ts` tạo sections và provenance không sửa nguồn; `StructuredDocumentSheetView.tsx` opt-in reflow cho tab Nội dung Admin/User, giữ tìm kiếm và sheet selection. `StructuredDocumentPresentation.tsx` bảng có th/căn header/vùng cuộn bàn phím. Tests: processingService/Queue/Worker/Repository, documentReadingLayout, documentDto, env và integration documentManagement.
+- OCR CPU/GPU: `apps/api/src/domain/processing/OcrPipeline.ts` giới hạn prefetch/backpressure/drain/error; `TextExtractor.ts` xếp OCR PDF chồng CPU/GPU và giữ slot trang nguồn; `DocumentMedia.createPdfOcrRenderer` dùng PDF.js lazy dùng chung + native async JPEG encoding. `OllamaOcrProvider.ts` semaphore inference và options OCR-only. Tests: `ocrPipeline.test.ts` mới, mở rộng pdfOcrFallback/ocrAndDocumentMedia/ollamaRuntime/env; setupEnv đặt runtime OCR trung lập độc lập `.env` local.

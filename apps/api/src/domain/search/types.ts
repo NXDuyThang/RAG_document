@@ -105,4 +105,5 @@ export interface SearchRepository {
   vectorCandidates(vector: readonly number[], documentIds: string[], limit: number, embeddingModel: string): Promise<SearchCandidate[]>;
   countIdentifierOccurrences(query: string, documentIds: string[]): Promise<number>;
   findChunkDocumentIds?(chunkIds: string[]): Promise<{ chunk_id: string; document_id: string }[]>;
+  readDocumentChunks?(documentId: string, offset: number, limit: number): Promise<SearchCandidate[]>;
 }

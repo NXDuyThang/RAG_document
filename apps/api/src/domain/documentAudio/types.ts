@@ -5,6 +5,7 @@ export interface DocumentAudioVersion {
   document_id: string;
   id: string;
   status: DocumentAudioDto["status"];
+  is_partial?: boolean;
   content_revision: number;
   source_hash: string;
   voice_id: string;
@@ -18,6 +19,7 @@ export interface DocumentAudioVersion {
   error: string | null;
 }
 export interface DocumentAudioRecord extends DocumentAudioVersion {
+  total_sections?: number;
   cleanup_keys: string[];
   lease_expires_at: Date;
   retained_versions?: DocumentAudioVersion[];

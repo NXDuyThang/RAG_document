@@ -1,4 +1,4 @@
-:root { --theme-link: #60a5fa; }
+:root { --theme-link: #60a5fa; --ws-on-action: #ffffff; --ws-danger: #fca5a5; --ws-danger-bg: #450a0a; --ws-success: #bbf7d0; --ws-success-bg: #143d32; }
 .workspace-header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 .theme-control { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 10px; margin: 0; border: 1px solid var(--ws-line); border-radius: 50%; color: var(--ws-text); background: var(--ws-surface); cursor: pointer; }
 .theme-control:hover:not(:disabled) { color: var(--ws-accent); background: var(--ws-raised); }
@@ -18,15 +18,34 @@ html[data-theme="light"] {
   --ws-accent: #2563eb;
   --ws-action: #2563eb;
   --theme-link: #1d4ed8;
+  --ws-danger: #9f1239;
+  --ws-danger-bg: #fff1f2;
+  --ws-success: #166534;
+  --ws-success-bg: #dcfce7;
 }
 html[data-theme="dark"] { color-scheme: dark; }
+/* Neutral controls use blue icons in light mode; keep their text independent.
+   Primary buttons and semantic status icons continue to inherit their own color. */
+html[data-theme="light"] .theme-control { color: var(--theme-link); }
+html[data-theme="light"] .login-wrapper .password-visibility-btn:hover:not(:disabled) { color: var(--theme-link); background: var(--ws-raised); }
+html[data-theme="light"] .workspace :is(.workspace-navigation nav,.workspace-menu,.workspace-logout,.icon-btn:not(.document-bookmark-button),.btn-secondary,.document-detail-toolbar > a,.document-ai-summary-heading > span,.account-profile-action-close,.public-content-panel-close) .standard-icon,
+html[data-theme="light"] .workspace .document-view-toggle button:not([aria-pressed="true"]) .standard-icon,
+html[data-theme="light"] :is(.workspace,.public-document-page) .document-audio-control:not(.document-audio-main-control):not(.is-active) .standard-icon,
+html[data-theme="light"] .public-document-page :is(.public-content-tools,.public-content-panel-close,.document-ai-summary-heading > span,.public-links-empty) .standard-icon,
+html[data-theme="light"] .share-dialog :is(.share-dialog-close,.share-preview-link,.share-inline-action) .standard-icon,
+html[data-theme="light"] .login-wrapper :is(.password-visibility-btn,.login-home-link,.remembered-account-select,.remembered-account-remove) .standard-icon { color: var(--theme-link); }
+html[data-theme="light"] .workspace .document-bookmark-button { color: var(--theme-link); background: var(--ws-surface); border-color: var(--ws-line); }
+html[data-theme="light"] .workspace .document-bookmark-button:is(.active,:hover:not(:disabled)) { color: #92400e; background: #fef3c7; border-color: #b45309; }
+html[data-theme="light"] .workspace .document-bookmark-button .standard-icon { color: inherit; }
+html[data-theme="light"] .workspace .document-bookmark-button[aria-pressed="true"] .animated-icon { outline-color: #b45309; }
 html[data-theme="light"] :is(.workspace,.landing-page,.login-wrapper) { color-scheme: light; }
 html[data-theme] body { background: var(--ws-canvas); }
 html[data-theme="light"] .workspace .brand { color: var(--ws-text); }
 html[data-theme="light"] :is(.workspace-brand-mark,.landing-page .landing-brand > span) { color: #2563eb; background: #dbeafe; border-color: #93c5fd; }
 html[data-theme="light"] .workspace-context strong { color: var(--ws-text); }
 html[data-theme="light"] .workspace :is(.workspace-logout:hover,nav a:hover) { color: var(--ws-text); }
-html[data-theme="light"] .workspace nav a.active { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+html[data-theme="light"] .workspace .workspace-navigation nav a.active { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+html[data-theme="light"] .workspace .workspace-navigation nav a:hover { color: var(--ws-text); background: var(--ws-raised); }
 html[data-theme="light"] .workspace :is(.card-title,.modal h3,h2) { color: var(--ws-text); }
 html[data-theme="light"] .workspace :is(.modal label,.document-filters label) { color: var(--ws-text); }
 html[data-theme="light"] .workspace .modal :is(input,select,textarea) { color: var(--ws-text); background: var(--ws-canvas); }
@@ -62,12 +81,18 @@ html[data-theme="light"] .workspace .document-status--ready { background: #dcfce
 /* Profile, user management, metrics and document search. */
 html[data-theme="light"] .workspace :is(.account-profile-card,.account-profile-card dl > div,.account-profile-intro,.user-detail-card,.user-activity-item,.metrics-summary article,.metrics-chart,.document-search-result-list > article,.document-activity-list) { background: var(--ws-surface); border-color: var(--ws-line); color: var(--ws-text); }
 html[data-theme="light"] .workspace :is(.account-profile-hero h3,.account-profile-card dd,.metrics-summary strong,.metrics-chart h3,.metrics-chart-row strong,.user-detail-hero h2) { color: var(--ws-text); }
-html[data-theme="light"] .workspace :is(.account-profile-hero p,.account-profile-card dt,.user-cell small,.user-detail-card dt,.user-detail-hero p,.user-detail-managed-note,.user-activity-item small,.user-activity-item time,.user-activity-empty,.metrics-summary span,.metrics-chart-label) { color: var(--ws-muted); }
+html[data-theme="light"] .workspace :is(.account-profile-hero p,.account-profile-card dt,.user-cell small,.user-detail-card dt,.user-detail-hero p,.user-detail-managed-note,.user-activity-item small,.user-activity-item time,.user-activity-empty,.metrics-summary article > div > span,.metrics-chart-label) { color: var(--ws-muted); }
 html[data-theme="light"] .workspace .account-profile-intro { background: var(--ws-raised); }
 html[data-theme="light"] .workspace :is(.account-profile-form,.account-profile-forms form) { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
 html[data-theme="light"] .workspace :is(.account-profile-forms input,.account-profile-forms select,.account-profile-forms textarea,.user-list-toolbar input,.user-list-toolbar select) { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
 html[data-theme="light"] .workspace .metrics-chart-track { background: var(--ws-raised); }
 html[data-theme="light"] .workspace .dashboard-shell { --dashboard-accent: #1d4ed8; --dashboard-accent-strong: #1d4ed8; }
+html[data-theme="light"] .workspace .dashboard-metric-icon { color: #1d4ed8; background: #dbeafe; }
+html[data-theme="light"] .workspace .dashboard-metric-icon.is-blue { color: #1d4ed8; background: #dbeafe; }
+html[data-theme="light"] .workspace .dashboard-metric-icon.is-violet { color: #6d28d9; background: #ede9fe; }
+html[data-theme="light"] .workspace .dashboard-metric-icon.is-amber { color: #92400e; background: #fef3c7; }
+html[data-theme="light"] .workspace .dashboard-metric-icon.is-rose { color: #be123c; background: #ffe4e6; }
+html[data-theme="light"] .workspace .dashboard-metric-icon.is-green { color: #166534; background: #dcfce7; }
 
 /* Question/answer, citations and history. User messages retain a solid blue. */
 html[data-theme="light"] .workspace :is(.document-question-tab,.qa-workspace,.qa-document-workspace,.qa-history,.qa-conversation-heading,.qa-history-list > button,.history-list,.history-detail,.history-list > button,.history-citation,.rag-chatbox,.rag-chatbox-header,.rag-message-assistant,.rag-citations article,.rag-composer,.rag-composer-field,.rag-suggestions button) { background: var(--ws-surface); color: var(--ws-text); border-color: var(--ws-line); }
@@ -185,4 +210,54 @@ html[data-theme] :is(.workspace,.public-document-page) :is(select,input[list]):d
   color: var(--ws-muted);
   opacity: 1;
   cursor: not-allowed;
+}
+
+/* Dialogs are portalled to body, outside the workspace's theme selectors. */
+.share-dialog { color-scheme: inherit; color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
+.share-dialog :is(h3,legend,.share-audience strong,.share-permissions h4) { color: var(--ws-text); }
+.share-dialog :is(.share-dialog-description,.share-audience small,.share-preview-link small) { color: var(--ws-muted); }
+.share-dialog :is(.share-dialog-close,.share-audience label,.share-permissions,.share-expiry select,.share-expiry input,.share-link-row input,.share-preview-link) { color-scheme: inherit; color: var(--ws-text); background: var(--ws-canvas); border-color: var(--ws-line); }
+.share-dialog :is(.share-audience label.is-selected,.share-preview-link:hover,.share-dialog-note,.share-permissions h4 span) { color: var(--ws-text); background: var(--ws-raised); border-color: var(--ws-accent); }
+.share-dialog :is(.share-inline-action,.share-preview-link) { color: var(--theme-link); }
+.share-dialog .share-inline-action:hover { color: var(--ws-text); background: var(--ws-raised); }
+.share-dialog .share-dialog-actions { border-color: var(--ws-line); }
+.share-dialog .btn-cancel { color: var(--ws-text); border-color: var(--ws-line); background: var(--ws-raised); }
+.share-dialog .share-dialog-actions .danger-btn { color: var(--ws-danger); background: var(--ws-danger-bg); border-color: var(--ws-danger); }
+.share-dialog .share-dialog-error { color: var(--ws-danger); }
+.workspace .error { color: var(--ws-danger); background: var(--ws-danger-bg); border: 1px solid var(--ws-danger); overflow-wrap: anywhere; }
+.public-share-message,.public-share-status { color: var(--ws-success); background: var(--ws-success-bg); border-color: var(--ws-success); }
+.share-dialog :focus-visible { outline-color: var(--ws-accent); }
+.share-dialog-close { width: 44px; height: 44px; flex-basis: 44px; }
+
+/* Text and interactive transcript states must change together with their surface. */
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-audio-now,.document-audio-progress-label,.audio-management summary,.audio-transcript-heading) { color: var(--ws-text); }
+html[data-theme] :is(.workspace,.public-document-page) :is(.audio-transcript-table,.audio-transcript-line:hover,.audio-transcript-line.is-reading,.stored-audio-transcript > div.is-current) { color: var(--ws-text); background: var(--ws-raised); border-color: var(--ws-accent); }
+html[data-theme] :is(.workspace,.public-document-page) .document-audio-transcript mark { color: var(--ws-on-action); background: var(--ws-action); }
+html[data-theme] :is(.workspace,.public-document-page) .document-audio-main-control { color: var(--ws-on-action); }
+html[data-theme] :is(.workspace,.public-document-page) .document-audio-control.is-active { color: var(--ws-on-action); background: var(--ws-action); border-color: var(--ws-accent); }
+html[data-theme] :is(.workspace,.public-document-page) .stored-audio-transcript button span { color: var(--ws-muted); }
+html[data-theme] :is(.workspace,.public-document-page) .stored-audio-controls button:not(.btn-submit) { color: var(--ws-text); background: var(--ws-raised); border-color: var(--ws-line); }
+html[data-theme] :is(.workspace,.public-document-page) :is(.stored-audio-controls button.danger-btn,.document-audio-error) { color: var(--ws-danger); }
+html[data-theme] :is(.workspace,.public-document-page) .document-audio-error { background: var(--ws-danger-bg); border-color: var(--ws-danger); }
+html[data-theme] :is(.workspace,.public-document-page) :is(.document-audio-downloads a,.stored-audio-transcript a) { color: var(--theme-link); }
+html[data-theme] :is(.workspace,.public-document-page) .document-audio-downloads { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
+html[data-theme] :is(.workspace,.public-document-page) .document-audio-downloads .public-download-button-secondary { color: var(--theme-link); background: var(--ws-raised); border-color: var(--ws-line); }
+html[data-theme] :is(.workspace,.public-document-page) :is(.audio-transcript-time,.document-audio-voice-label) { color: var(--ws-muted); }
+html[data-theme="light"] :is(.workspace,.public-document-page) .document-audio-stale { color: #78350f; background: #fef3c7; }
+html[data-theme] .workspace .document-relation-rail { color: var(--ws-text); background: var(--ws-surface); border-color: var(--ws-line); }
+html[data-theme] .workspace .document-relation-rail > a { color: var(--theme-link); border-color: var(--ws-line); }
+html[data-theme] .workspace .document-relation-rail small { color: var(--ws-muted); }
+html[data-theme="light"] .workspace :is(.identity-document-heading h3,.account-profile-gender legend,.identity-document-images figcaption,.profile-image-label) { color: var(--ws-text); }
+html[data-theme="light"] .workspace :is(.identity-document-heading p,.form-help,.inactive-department,.user-list-state) { color: var(--ws-muted); }
+html[data-theme="light"] .workspace .user-detail-hero { background: var(--ws-surface); border-color: var(--ws-line); }
+html[data-theme="light"] .workspace :is(.user-detail-back,.profile-image-field .link-button) { color: var(--theme-link); }
+html[data-theme="light"] .workspace .profile-image-select { color: var(--theme-link) !important; }
+html[data-theme] .workspace .dashboard-rank.is-leading { color: var(--ws-on-action); background: var(--ws-action); }
+html[data-theme="light"] .landing-page :is(.landing-header nav,.landing-footer,.landing-footer > a:last-child) { color: var(--ws-muted); }
+html[data-theme="light"] .landing-page :is(.landing-file-badge,.landing-file-badge.docx,.landing-preview-top b,.landing-preview-search > span:first-child) { color: var(--theme-link); }
+html[data-theme] .public-document-error h1 { color: var(--ws-danger); }
+html[data-theme] .public-document-error > a { color: var(--theme-link); }
+html[data-theme] .public-related-card .public-related-login { color: var(--theme-link); background: var(--ws-raised); border-color: var(--ws-line); }
+@media (prefers-reduced-motion: reduce) {
+  .share-dialog *, .public-document-page * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

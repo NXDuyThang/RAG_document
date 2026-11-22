@@ -6,6 +6,15 @@ function provider(model: string): SpeechProvider {
 }
 
 describe("AudioSpeechProvider", () => {
+  it("routes VieNeu explicitly and never falls back to ElevenLabs after CPU failure", async () => {
+    const local = provider("nano"); const external = provider("eleven");
+    const audio = new AudioSpeechProvider([{ id: "vieneu", name: "VieNeu CPU", provider: local }, { id: "elevenlabs", name: "ElevenLabs", provider: external }]);
+    await audio.synthesize("Xin chào", "vieneu__same");
+    expect(local.synthesize).toHaveBeenCalledWith("Xin chào", "same");
+    (local.synthesize as jest.Mock).mockRejectedValue(new Error("CPU failed"));
+    await expect(audio.synthesize("text", "vieneu__same")).rejects.toThrow("CPU failed");
+    expect(external.synthesize).not.toHaveBeenCalled();
+  });
   it("routes namespaced voices to the selected engine using its original voice ID", async () => {
     const local = provider("piper"); const external = provider("eleven");
     const audio = new AudioSpeechProvider([{ id: "piper", name: "Piper", provider: local }, { id: "elevenlabs", name: "ElevenLabs", provider: external }]);

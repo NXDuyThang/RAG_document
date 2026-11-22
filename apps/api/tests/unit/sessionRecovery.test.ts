@@ -1,0 +1,54 @@
+import { clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, takeSessionNotice, tokenOwner, SESSION_EXPIRING_EVENT } from "../../../web/src/components/sessionRecovery";
+
+const owner = "64a000000000000000000001";
+const other = "64a000000000000000000002";
+function storage(): Storage {
+  const values = new Map<string, string>();
+  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); }, removeItem: (key) => { values.delete(key); }, clear: () => values.clear(), key: () => null, get length() { return values.size; } };
+}
+
+test("restores only the matching route/account draft, expires it and supports an anonymous draft", () => {
+  const saved = storage();
+  saveQuestionDraft(saved, "/ask", owner, "Câu hỏi đang viết", 1000);
+  expect(restoreQuestionDraft(saved, "/documents/1", owner, 2000)).toBe("");
+  expect(restoreQuestionDraft(saved, "/ask", owner, 2000)).toBe("Câu hỏi đang viết");
+  expect(restoreQuestionDraft(saved, "/ask", other, 2000)).toBe("");
+  expect(saved.length).toBe(0);
+  saveQuestionDraft(saved, "/ask", owner, "Hết hạn", 1000);
+  expect(restoreQuestionDraft(saved, "/ask", owner, 1_000_000)).toBe("");
+  saveQuestionDraft(saved, "/ask", null, "Chưa đăng nhập", 1000);
+  expect(restoreQuestionDraft(saved, "/ask", owner, 2000)).toBe("Chưa đăng nhập");
+  clearQuestionDraft(saved); expect(saved.length).toBe(0);
+});
+
+test("tolerates unavailable/malformed storage and extracts only a UI partition from a JWT", () => {
+  const broken = { getItem: () => { throw new Error("disabled"); }, setItem: () => { throw new Error("disabled"); }, removeItem: () => { throw new Error("disabled"); } } as unknown as Storage;
+  expect(() => saveQuestionDraft(broken, "/ask", owner, "draft")).not.toThrow();
+  expect(restoreQuestionDraft(broken, "/ask", owner)).toBe("");
+  expect(takeSessionNotice(broken)).toBe(false);
+  expect(tokenOwner(`header.${btoa(JSON.stringify({ sub: owner }))}.signature`)).toBe(owner);
+  expect(tokenOwner("bad")).toBeNull();
+});
+
+test("deduplicates expiry redirects, saves draft before clearing token and consumes one notice", () => {
+  const saved = storage(); saved.setItem("access_token", "original");
+  const target = new EventTarget(); const replace = jest.fn();
+  target.addEventListener(SESSION_EXPIRING_EVENT, () => {
+    expect(saved.getItem("access_token")).toBe("original");
+    saveQuestionDraft(saved, "/ask", owner, "Bản nháp mới nhất");
+  });
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { dispatchEvent: (event: Event) => target.dispatchEvent(event), location: { pathname: "/ask", search: "", hash: "", replace } } });
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: saved });
+  try {
+    expireSession(); expireSession();
+    expect(replace).toHaveBeenCalledTimes(1); expect(replace).toHaveBeenCalledWith("/login?returnTo=%2Fask");
+    expect(saved.getItem("access_token")).toBeNull();
+    expect(takeSessionNotice(saved)).toBe(true); expect(takeSessionNotice(saved)).toBe(false);
+    expect(restoreQuestionDraft(saved, "/ask", owner)).toBe("Bản nháp mới nhất");
+  } finally {
+    if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor); else Reflect.deleteProperty(globalThis, "window");
+    if (storageDescriptor) Object.defineProperty(globalThis, "sessionStorage", storageDescriptor); else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});

@@ -11,7 +11,7 @@ import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/i
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 import { InMemoryDocumentAudio } from "../helpers/inMemoryDocumentAudio";
 import { AudioSpeechProvider } from "../../src/infrastructure/speech/AudioSpeechProvider";
-import { ElevenLabsSpeechProvider } from "../../src/infrastructure/elevenlabs/ElevenLabsSpeechProvider";
+import { ElevenLabsSpeechError, ElevenLabsSpeechProvider } from "../../src/infrastructure/elevenlabs/ElevenLabsSpeechProvider";
 import type { SpeechProvider } from "../../src/infrastructure/elevenlabs/SpeechProvider";
 
 class Documents implements DocumentRepository {
@@ -87,6 +87,82 @@ async function fixture(withAudio = false, multiEngine = false, speechOverride?: 
 }
 
 describe("public document share", () => {
+  it("returns persisted generation progress only to Admin, with existing validation and access checks", async () => {
+    const { app, ready, linked, adminToken, userToken, provider, audioRepository } = await fixture(true);
+    let release!: () => void; const pending = new Promise<void>((resolve) => { release = resolve; });
+    const original = provider.synthesize.getMockImplementation()!;
+    provider.synthesize.mockImplementation(async () => { await pending; return original(); });
+    const path = `/api/v1/documents/${ready.id}/audio`; const adminHeaders = { Authorization: `Bearer ${adminToken}` }; const userHeaders = { Authorization: `Bearer ${userToken}` };
+    try {
+      const accepted = await request(app).post(path).set(adminHeaders).send({});
+      expect(accepted.status).toBe(202);
+      expect(accepted.body.data.generation_progress).toEqual({ completed_sections: 0, total_sections: 2 });
+      const status = await request(app).get(path).set(adminHeaders);
+      expect(status.body.data.audio.generation_progress).toEqual({ completed_sections: 0, total_sections: 2 });
+      expect(status.body.data.audio.sections).toEqual([]);
+      expect((await request(app).get(path).set(userHeaders)).body.data.audio).not.toHaveProperty("generation_progress");
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get('/api/v1/documents/invalid/audio').set(adminHeaders)).status).toBe(400);
+      expect((await request(app).get(`/api/v1/documents/${linked.id}/audio`).set(userHeaders)).status).toBe(404);
+      expect((await request(app).post(path).set(userHeaders).send({})).status).toBe(403);
+      expect((await request(app).post(path).set(adminHeaders).send({})).status).toBe(409);
+    } finally { release(); }
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect((await request(app).get(path).set(adminHeaders)).body.data.audio).not.toHaveProperty("generation_progress");
+    expect(provider.synthesize).toHaveBeenCalledTimes(2);
+  });
+  it("keeps VieNeu generation Admin-only and status/playback independent of synthesis", async () => {
+    const synthesize = jest.fn(async () => ({ audioBase64: "WA==", contentType: "audio/mpeg", alignment: { characters: ["X"], character_start_times_seconds: [0], character_end_times_seconds: [2] } }));
+    const composite = new AudioSpeechProvider([{ id: "vieneu", name: "VieNeu CPU", provider: { model: "nano", voiceId: "vi", voices: [{ id: "vi", name: "Nano" }], synthesize } }]);
+    const { app, ready, linked, adminToken, userToken, audioRepository } = await fixture(true, false, composite);
+    const path = `/api/v1/documents/${ready.id}/audio`; const adminHeaders = { Authorization: `Bearer ${adminToken}` }; const userHeaders = { Authorization: `Bearer ${userToken}` };
+    const catalogue = await request(app).get(path).set(adminHeaders);
+    expect(catalogue.status).toBe(200); expect(JSON.stringify(catalogue.body)).toContain("vieneu__vi");
+    expect((await request(app).post(path).send({ voice_id: "vieneu__vi" })).status).toBe(401);
+    expect((await request(app).post(path).set(userHeaders).send({ voice_id: "vieneu__vi" })).status).toBe(403);
+    expect((await request(app).post(path).set(adminHeaders).send({ voice_id: 123 })).status).toBe(400);
+    expect((await request(app).post(path).set(adminHeaders).send({ voice_id: "unknown" })).status).toBe(409);
+    expect((await request(app).post(`/api/v1/documents/${new ObjectId().toHexString()}/audio`).set(adminHeaders).send({})).status).toBe(404);
+    expect((await request(app).get(`/api/v1/documents/${linked.id}/audio`).set(userHeaders)).status).toBe(404);
+    expect(synthesize).not.toHaveBeenCalled();
+    const accepted = await request(app).post(path).set(adminHeaders).send({ voice_id: "vieneu__vi" });
+    expect(accepted.status).toBe(202);
+    for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const calls = synthesize.mock.calls.length; expect(calls).toBeGreaterThan(0);
+    expect((await request(app).get(path).set(userHeaders)).body.data.audio.status).toBe("READY");
+    expect((await request(app).get(`${path}/${accepted.body.data.id}/sections/0`).set(userHeaders)).status).toBe(200);
+    await request(app).post(path).set(adminHeaders).send({ voice_id: "vieneu__vi" });
+    expect(synthesize).toHaveBeenCalledTimes(calls);
+  });
+  it("plays the saved prefix after quota failure with the existing authentication, ACL and public grant checks", async () => {
+    const { app, ready, linked, adminToken, userToken, audioRepository, provider, shares } = await fixture(true);
+    provider.synthesize.mockImplementationOnce(provider.synthesize.getMockImplementation()!).mockRejectedValueOnce(new ElevenLabsSpeechError("quota_exceeded"));
+    const path = `/api/v1/documents/${ready.id}/audio`;
+    const adminHeaders = { Authorization: `Bearer ${adminToken}` }; const userHeaders = { Authorization: `Bearer ${userToken}` };
+    const accepted = await request(app).post(path).set(adminHeaders).send({});
+    expect(accepted.status).toBe(202);
+    for (let i = 0; i < 50 && !["READY", "FAILED"].includes((await audioRepository.find(ready.id))?.status ?? ""); i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const state = await request(app).get(path).set(userHeaders);
+    expect(state.body.data.audio).toMatchObject({ id: accepted.body.data.id, status: "READY", is_partial: true, duration_seconds: 2 });
+    expect(state.body.data.audio.sections).toHaveLength(1);
+    const section = `${path}/${accepted.body.data.id}/sections/0`;
+    expect((await request(app).get(section).set(userHeaders)).status).toBe(200);
+    expect((await request(app).get(section)).status).toBe(401);
+    expect((await request(app).get(`${path}/${accepted.body.data.id}/sections/1`).set(userHeaders)).status).toBe(404);
+    expect((await request(app).get(`${path}/${accepted.body.data.id}/sections/invalid`).set(userHeaders)).status).toBe(400);
+    expect((await request(app).get(`/api/v1/documents/${linked.id}/audio/${accepted.body.data.id}/sections/0`).set(userHeaders)).status).toBe(404);
+    expect((await request(app).post(path).set(userHeaders).send({ regenerate: true })).status).toBe(403);
+    const share = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set(adminHeaders).send({ allow_audio: true });
+    expect(share.status).toBe(201);
+    const token = share.body.data.short_code;
+    const publicPath = `/api/v1/public/documents/${token}`;
+    expect((await request(app).get(publicPath)).body.data.audio).toMatchObject({ is_partial: true, status: "READY" });
+    const publicSection = `${publicPath}/audio/${accepted.body.data.id}/sections/0`;
+    expect((await request(app).get(publicSection)).status).toBe(200);
+    expect(provider.synthesize).toHaveBeenCalledTimes(2);
+    shares.records[0]!.allow_audio = false;
+    expect((await request(app).get(publicSection)).status).toBe(403);
+  });
   it("reports ElevenLabs quota errors through generation status without exposing upstream secrets", async () => {
     let exhausted = false;
     const upstream = jest.fn(async () => exhausted

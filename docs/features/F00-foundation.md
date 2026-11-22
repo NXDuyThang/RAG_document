@@ -17,6 +17,7 @@ Không có. Phải đọc `AGENTS.md`, `ARCHITECTURE.md`, `DECISIONS.md` và `.e
 - Middleware request ID, JSON, CORS theo allowlist, 404 và error handler chuẩn.
 - Endpoint `GET /api/v1/health` không yêu cầu JWT.
 - Structured logging có che dữ liệu nhạy cảm.
+- Launcher local kiểm tra API_PORT/WEB_PORT hợp lệ, khác nhau và chưa bị chiếm trước khi mở dịch vụ; báo cổng bận rõ ràng, không tự đổi cổng hoặc dừng tiến trình khác. Khi dừng trên Windows phải dừng cả cây tiến trình npm/watchers/server do launcher tạo.
 - Khung adapter `StorageProvider`, `EmbeddingProvider`, `LlmProvider` và `ProcessingQueue`; chưa cần logic thật.
 
 Ngoài phạm vi: kết nối Ollama thực tế, schema nghiệp vụ, upload, tìm kiếm và giao diện hoàn chỉnh.

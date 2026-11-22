@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 
-export type AnimatedIconName = "search" | "document" | "chat" | "lock" | "unlock" | "user" | "share" | "download" | "upload" | "folder" | "chart" | "logout" | "copy" | "add" | "building" | "play" | "pause" | "stop" | "bookmark" | "eye" | "volume" | "mute" | "close" | "trash" | "reload" | "arrow" | "grid" | "list" | "check" | "warning";
+export type AnimatedIconName = "search" | "document" | "chat" | "lock" | "unlock" | "user" | "share" | "download" | "upload" | "folder" | "chart" | "logout" | "copy" | "add" | "building" | "play" | "pause" | "stop" | "bookmark" | "eye" | "volume" | "mute" | "close" | "trash" | "reload" | "replay" | "repeat" | "arrow" | "grid" | "list" | "check" | "warning";
 
 const standardIcons: Record<AnimatedIconName, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
@@ -31,6 +31,8 @@ const standardIcons: Record<AnimatedIconName, ReactNode> = {
   close: <path d="m6 6 12 12M6 18 18 6" />,
   trash: <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></>,
   reload: <path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 2M4 17l2 2a7 7 0 0 0 12-2" />,
+  replay: <path d="M3 10a9 9 0 1 1 2.6 8.4M3 4v6h6" />,
+  repeat: <><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-3v4a3 3 0 0 1-3 3H3" /></>,
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,

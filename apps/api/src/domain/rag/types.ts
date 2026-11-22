@@ -18,11 +18,14 @@ export interface RagCitation {
   version?: string;
   page_number?: number;
   source_location?: string;
-  chunk_id: string;
+  chunk_id: string | null;
+  source_kind?: "CHUNK" | "METADATA" | "RELATION";
+  relation_id?: string;
+  related_document_id?: string;
   excerpt: string;
 }
 
-export type ChatStatus = "COMPLETED" | "CATALOG" | "NO_CONTEXT" | "FAILED";
+export type ChatStatus = "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT" | "FAILED";
 
 export interface ChatRecordInput {
   session_id: string;
@@ -58,7 +61,7 @@ export interface ChatRepository {
 export interface RagResult {
   chat_id: string;
   session_id: string;
-  status: "COMPLETED" | "CATALOG" | "NO_CONTEXT";
+  status: "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT";
   answer: string;
   citations: RagCitation[];
   documents?: { document_id: string; document_title: string; document_code?: string; version?: string }[];

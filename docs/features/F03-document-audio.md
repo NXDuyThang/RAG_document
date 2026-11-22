@@ -1,5 +1,34 @@
 # F03.3 — Phiên bản âm thanh của tài liệu
 
+## Điều chỉnh điều khiển Audio — 2026-11-06
+
+- Theo yêu cầu mới nhất, gỡ phần Đọc bằng trình duyệt khỏi tab Âm thanh ở cả Admin/User, thay thế quyết định bật Web Speech bên dưới. Tab chỉ quản lý/nghe Audio Version đã lưu; tiến độ tạo giữ nguyên. Không truyền raw text/structured content vào DocumentAudioPlayer cho Web Speech nữa.
+- Phát lại từ đầu dùng icon replay mũi tên vòng ngược; nút bên phải Lặp lại nội dung dùng icon repeat hai mũi tên nối vòng. Giữ tooltip/aria-label/aria-pressed và xử lý phát/lặp hiện hành, dùng chung cho nội bộ/public.
+
+## Thanh tiến độ tạo âm thanh — 2026-11-06
+
+- Khu vực tạo Audio của Admin hiển thị thanh tiến độ, phần đã lưu/tổng phần và phần trăm; cập nhật qua GET status mỗi 3 giây. Dữ liệu lấy từ tổng số phần lưu khi claim và sections đã persist, không giả lập theo thời gian. Khi lưu đủ phần nhưng chưa READY, hiển thị đang hoàn tất ở 99%; thanh biến mất khi READY/FAILED, nhãn trạng thái/thông báo lỗi hoặc bản chưa đầy đủ theo luồng hiện có.
+- Record cũ thiếu tổng phần hiển thị đang xử lý không xác định phần trăm. Tải lại/rời trang rồi quay lại tiếp tục đọc tiến độ từ server. Thanh dùng theme token, nhãn truy cập và số đếm, không phụ thuộc màu. Không hiển thị tiến độ generation cho USER/public, không mở quyền hoặc gọi thêm TTS.
+
+## VieNeu v3 Nano CPU — ADR-034, 2026-11-06
+
+- Thêm lựa chọn `vieneu__<voice_id>` trong catalogue Audio Version. Cấu hình Python CLI/model/preset/thread/steps/timeout tại backend; không đưa đường dẫn ra DTO. Catalogue, status và playback không nạp model; chỉ Admin tạo/tạo lại mới spawn process ONNX CPU với nội dung stdin, không shell. Process thoát sau mỗi section, một process VieNeu đồng thời trong mỗi Node process.
+- Runtime `vieneu==3.8.3` trong venv riêng, không PyTorch/CUDA; không thêm server hoặc thay stack. Model tải trước trên disk; inference offline, không gửi text đến provider bên ngoài. Không tự fallback tới ElevenLabs. Giữ ACL, READY, lease/CAS, playlist/history và grant hiện có; không đổi API/data model.
+- Local có thể bật VieNeu, cloud mặc định tắt. Chi tiết cài đặt ở `scripts/vieneu/README.md`; nếu thay file model phải đổi `VIENEU_MODEL_ID`. Chất lượng/tốc độ cần nghiệm thu bằng thao tác tạo thật của Admin.
+
+## Giữ âm thanh đã tạo khi lỗi giữa chừng — 2026-11-06
+
+- Khi provider hoặc lưu phần tiếp theo lỗi sau ít nhất một section đã lưu thành công, chuyển sang READY với `is_partial: true` và giữ lý do an toàn trong `error`. Player nghe đến hết phần đã tạo, không cần đủ toàn tài liệu; có thông báo bản chưa đầy đủ ở cả nội bộ/public. Nếu chưa tạo được section nào, giữ FAILED.
+- Kiểm tra lại quyền actor, tài liệu READY, revision/source hash và generation CAS/lease trước khi công bố bản dở. Nếu không còn hợp lệ, vẫn FAILED; không mở quyền nghe hoặc public grant.
+- API trả transcript/timing chỉ cho các section đã lưu. Bản dở có thể nằm trong lịch sử, chọn nghe/xóa/chia sẻ như bản READY. Tạo lại là generation mới và vẫn giữ bản dở; không tự tiếp tục từ điểm lỗi hoặc gọi thêm ElevenLabs khi nhấn Play. Bản đã FAILED từ trước thay đổi này chưa được tự khôi phục.
+
+## Bổ sung đọc bằng trình duyệt — 2026-11-06
+
+- User/Admin có quyền đọc tài liệu READY có thể chọn Đọc bằng trình duyệt tại tab Âm thanh, ngay cả khi chưa có bản âm thanh lưu hoặc dịch vụ tạo Audio Version chưa được cấu hình.
+- Dùng nội dung structured đã tải theo ACL, fallback raw text; Web Speech API ưu tiên giọng tiếng Việt trên thiết bị, chia đoạn ngắn và cho phép tạm dừng/tiếp tục/dừng. Dừng khi đổi nội dung hoặc rời tab; bỏ qua callback của phiên cũ khi đọc lại.
+- Hiển thị khi trình duyệt không hỗ trợ, thiếu nội dung hoặc đọc thất bại. Giọng có thể dùng dịch vụ online của browser/OS. Không gửi yêu cầu tạo giọng tới backend hoặc xuất file.
+- Audio Version, API, dữ liệu, quyền public/share và các bản đã lưu giữ nguyên. Public chưa bật Web Speech.
+
 ## Quyết định hiện hành — 2026-10-06
 
 - Người dùng xác nhận mô hình Audio Version: mỗi tài liệu có phiên bản âm thanh được người quản lý tạo, quản lý và chọn chia sẻ. Người quản lý hiện là ADMIN theo mô hình role đã có; USER nghe theo ACL.
@@ -16,7 +45,7 @@ Theo kế hoạch Public Share/Audio và yêu cầu triển khai phần còn thi
 - Admin tạo/tạo lại/xóa Audio; USER chỉ nghe phiên bản đã lưu khi có ACL. Không thêm role Manager ngoài mô hình hiện hành.
 - Nguồn là title và `document_contents` của document READY. Không nhận text tùy ý và không dùng document_chunks. Normalizer chọn trường hiển thị, NFC/khoảng trắng, bảng normalized thay raw; giữ Unicode, số/URL và viết tắt nguyên văn. Piper dùng model/config được cài trên host; ElevenLabs dùng key/model/allowlist cấu hình server. voice_id dạng piper__<id> hoặc elevenlabs__<id>.
 - Chia đoạn theo element/hàng bảng và giới hạn input provider. Playlist lưu private storage bằng StorageService, metadata lưu MongoDB. Một generation hiện hành cho mỗi document và retained_versions chứa các bản READY cũ. Tạo lại không xóa bản cũ; người có ACL chọn nghe các bản đã lưu và ADMIN xóa từng bản bằng audioId. không tạo Audio tóm tắt trong vòng này.
-- POST tạo Audio trả 202/PENDING; worker nền chuyển PROCESSING, READY hoặc FAILED. GET theo dõi. Yêu cầu đang xử lý trả 409; gửi lại READY cùng nguồn/model/voice dùng lại kết quả nếu regenerate=false.
+- POST tạo Audio trả 202/PENDING; worker nền chuyển PROCESSING, READY hoặc FAILED. GET theo dõi. Yêu cầu đang xử lý trả 409; gửi lại READY đầy đủ cùng nguồn/model/voice dùng lại kết quả nếu regenerate=false. Bản `is_partial` không được tái sử dụng như bản đầy đủ.
 - Lease/generation fencing ngăn hai worker xuất bản cùng record. Lease hết hạn hiển thị FAILED và cho Admin retry. Không tự gọi provider khi retry chưa được yêu cầu; không tự tiếp tục công việc sau restart.
 - Audio cũ được cảnh báo khi revision/source hash khác hiện tại. Public không thấy/nghe bản lỗi thời. Nếu nội dung đổi giữa lúc tạo, worker thất bại; không xuất bản phần dở.
 - Player nằm trong Document View; hỗ trợ play/pause/stop, ±5s, progress/seek xuyên playlist, replay/loop, speed và transcript có highlight/click-to-seek. Đây là highlight theo section, không phải từng từ. Thời lượng section Piper đo từ WAV PCM; playlist offsets cộng dồn thời lượng thật.
@@ -26,7 +55,7 @@ Theo kế hoạch Public Share/Audio và yêu cầu triển khai phần còn thi
 
 Kiểm thử: source/current revision, role, authentication, invalid body/path/query, hidden/missing resources, duplicate generation, safe failure/retry, lease expiry/fencing, storage cleanup, playback không gọi provider, grant nghe/tải độc lập, revoke/expiry và stale public audio. Nghiệm thu nghe thật và responsive/browser cần môi trường có Browser/provider/storage hoạt động.
 
-Provider failure: job FAILED lưu thông báo tiếng Việt đã ánh xạ allowlist của ElevenLabs (quota/key/quyền/model/voice/gói/quá tải), không lưu thông điệp thô upstream. Lỗi khác giữ thông báo chung. Không đổi trạng thái hay xóa các bản READY đã lưu khi upstream từ chối generation.
+Provider failure: lưu thông báo tiếng Việt đã ánh xạ allowlist của ElevenLabs (quota/key/quyền/model/voice/gói/quá tải), không lưu thông điệp thô upstream. Không có section thì FAILED; có phần đã lưu và kiểm tra hợp lệ thì READY với `is_partial: true`. Lỗi khác giữ thông báo chung. Không đổi trạng thái hay xóa các bản READY cũ khi upstream từ chối generation.
 
 quota_exceeded không được diễn giải chắc chắn là tài khoản hết toàn bộ credit. Nếu thông báo upstream có remaining/required credit, chỉ trích xuất số nguyên an toàn vào mẫu thông báo; dữ liệu còn lại không được lưu/log. API/schema không đổi.
 

@@ -103,10 +103,15 @@ const environmentSchema = {
   CHUNK_SIZE_WORDS: positiveInteger(),
   CHUNK_OVERLAP_WORDS: nonNegativeInteger(),
   PROCESSING_STALE_MINUTES: positiveInteger(),
+  PROCESSING_CONCURRENCY: positiveInteger({ default: 1 }),
+  PROCESSING_EMBEDDING_BATCH_SIZE: positiveInteger({ default: 32 }),
+  PROCESSING_SWEEP_INTERVAL_MS: positiveInteger({ default: 15000 }),
+  PROCESSING_MAX_RECOVERIES: nonNegativeInteger({ default: 3 }),
+  PDF_TABLE_EXTRACTION_TIMEOUT_MS: positiveInteger({ default: 60000 }),
 
   EMBEDDING_DIMENSIONS: positiveInteger(),
   AI_SUMMARY_ENABLED: booleanFlag({ default: true }),
-  AI_SUMMARY_PROVIDER: str({ choices: ["gemini"], default: "gemini" }),
+  AI_SUMMARY_PROVIDER: str({ choices: ["ollama"], default: "ollama" }),
   AI_SUMMARY_TIMEOUT_MS: positiveInteger({ default: 60000 }),
   AI_SUMMARY_MAX_INPUT_CHARS: positiveInteger({ default: 24000 }),
   AI_SUMMARY_MAX_OUTPUT_CHARS: positiveInteger({ default: 2000 }),
@@ -115,13 +120,28 @@ const environmentSchema = {
   GEMINI_SUMMARY_MODEL: str({ default: "gemini-2.5-flash" }),
   GEMINI_EMBEDDING_MODEL: str({ default: "gemini-embedding-001" }),
   GEMINI_EMBEDDING_TIMEOUT_MS: positiveInteger({ default: 30000 }),
-  GEMINI_OCR_MODEL: str({ default: "gemini-2.5-flash" }),
+  GEMINI_OCR_MODEL: str({ default: "gemini-3.5-flash-lite" }),
+  OLLAMA_BASE_URL: url({ default: "http://127.0.0.1:11434" }),
+  OLLAMA_CHAT_MODEL: str({ default: "" }),
+  OLLAMA_EMBEDDING_MODEL: str({ default: "" }),
+  OLLAMA_QUERY_PREFIX: str({ default: "" }),
+  OLLAMA_DOCUMENT_PREFIX: str({ default: "" }),
+  OLLAMA_OCR_MODEL: str({ default: "" }),
+  OLLAMA_TIMEOUT_MS: positiveInteger({ default: 60000 }),
+  OLLAMA_CONTEXT_LENGTH: positiveInteger({ default: 8192 }),
   EMBEDDING_ENABLED: booleanFlag({ default: true }),
   OCR_ENABLED: booleanFlag({ default: false }),
+  OCR_PROVIDER: str({ choices: ["ollama", "gemini"], default: "ollama" }),
   OCR_MAX_PAGES: positiveInteger({ default: 20 }),
   OCR_MIN_TEXT_CHARACTERS: nonNegativeInteger({ default: 40 }),
   OCR_TIMEOUT_MS: positiveInteger({ default: 120000 }),
   OCR_MAX_IMAGE_BYTES: positiveInteger({ default: 5242880 }),
+  OCR_PREFETCH_PAGES: positiveInteger({ default: 2 }),
+  OCR_MAX_CONCURRENT_REQUESTS: positiveInteger({ default: 1 }),
+  OCR_CONTEXT_LENGTH: nonNegativeInteger({ default: 0 }),
+  OCR_NUM_THREADS: nonNegativeInteger({ default: 0 }),
+  OCR_GPU_LAYERS: str({ default: "-1" }),
+  OCR_KEEP_ALIVE_SECONDS: positiveInteger({ default: 300 }),
 
   SEARCH_KEYWORD_CANDIDATES: positiveInteger(),
   SEARCH_VECTOR_CANDIDATES: positiveInteger(),
@@ -129,16 +149,33 @@ const environmentSchema = {
   RAG_TOP_K: positiveInteger(),
   RAG_MAX_CONTEXT_TOKENS: positiveInteger(),
   RAG_MIN_VECTOR_SCORE: score(),
-  RAG_LLM_PROVIDER: str({ choices: ["gemini"], default: "gemini" }),
+  RAG_LLM_PROVIDER: str({ choices: ["ollama"], default: "ollama" }),
   RAG_LLM_TIMEOUT_MS: positiveInteger({ default: 60000 }),
   RAG_MAX_CONCURRENT_REQUESTS: positiveInteger({ default: 4 }),
   RAG_MAX_ANSWER_CHARS: positiveInteger({ default: 4000 }),
   RAG_CIRCUIT_FAILURE_THRESHOLD: positiveInteger({ default: 3 }),
   RAG_CIRCUIT_OPEN_MS: positiveInteger({ default: 30000 }),
+  RAG_AGENT_ENABLED: booleanFlag({ default: true }),
+  RAG_AGENT_MAX_STEPS: positiveInteger({ default: 6 }),
+  RAG_AGENT_MAX_TOOL_CALLS: positiveInteger({ default: 8 }),
+  RAG_AGENT_TIMEOUT_MS: positiveInteger({ default: 300000 }),
+  RAG_AGENT_MAX_TOOL_RESULT_CHARS: positiveInteger({ default: 6000 }),
+  RAG_AGENT_MAX_EVIDENCE: positiveInteger({ default: 12 }),
   GEMINI_RAG_MODEL: str({ default: "gemini-2.5-flash" }),
   CHAT_RETENTION_DAYS: positiveInteger({ default: 90 }),
 
   TTS_ENABLED: booleanFlag({ default: false }),
+  VIENEU_TTS_ENABLED: booleanFlag({ default: false }),
+  VIENEU_PYTHON: str({ default: "" }),
+  VIENEU_SCRIPT: str({ default: "" }),
+  VIENEU_MODEL_DIR: str({ default: "" }),
+  VIENEU_MODEL_ID: str({ default: "" }),
+  VIENEU_VOICE_ID: str({ default: "" }),
+  VIENEU_VOICE_NAME: str({ default: "" }),
+  VIENEU_PRESET: str({ default: "" }),
+  VIENEU_THREADS: positiveInteger({ default: 4 }),
+  VIENEU_STEPS: positiveInteger({ default: 8 }),
+  VIENEU_TIMEOUT_MS: positiveInteger({ default: 120000 }),
   PIPER_EXECUTABLE: str({ default: "" }),
   PIPER_MODEL_PATH: str({ default: "" }),
   PIPER_VOICE_ID: str({ default: "" }),
@@ -218,6 +255,7 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   }
 
   if (!validated.LIBREOFFICE_EXECUTABLE.trim()) throw new Error("Invalid environment variables: LIBREOFFICE_EXECUTABLE");
+  if (validated.OCR_PREFETCH_PAGES > 8 || validated.OCR_MAX_CONCURRENT_REQUESTS > 4 || !/^(?:-1|\d+)$/u.test(validated.OCR_GPU_LAYERS) || !Number.isSafeInteger(Number(validated.OCR_GPU_LAYERS)) || (validated.OCR_CONTEXT_LENGTH > 0 && validated.OCR_CONTEXT_LENGTH < 512)) throw new Error("Invalid environment variables: OCR runtime settings");
 
   const mongoDbDnsServers = validated.MONGODB_DNS_SERVERS.split(",")
     .map((server) => server.trim())
@@ -227,10 +265,25 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
   }
 
   parseDurationSeconds(validated.JWT_ACCESS_TTL);
-  if (validated.OCR_ENABLED && !validated.GEMINI_OCR_MODEL.trim()) {
-    throw new Error("Invalid environment variables: GEMINI_OCR_MODEL");
+  if (validated.RAG_AGENT_ENABLED && (validated.RAG_AGENT_MAX_STEPS > 20 || validated.RAG_AGENT_MAX_TOOL_CALLS > 50 || validated.RAG_AGENT_MAX_EVIDENCE > 100 || validated.RAG_AGENT_TIMEOUT_MS > 900000 || validated.RAG_AGENT_MAX_TOOL_RESULT_CHARS < 512 || validated.RAG_AGENT_MAX_TOOL_RESULT_CHARS > validated.RAG_MAX_CONTEXT_TOKENS * 4)) {
+    throw new Error("Invalid environment variables: RAG_AGENT limits");
+  }
+  if (!validated.OLLAMA_CHAT_MODEL.trim()) throw new Error("Invalid environment variables: OLLAMA_CHAT_MODEL");
+  if (validated.EMBEDDING_ENABLED && !validated.OLLAMA_EMBEDDING_MODEL.trim()) throw new Error("Invalid environment variables: OLLAMA_EMBEDDING_MODEL");
+  if (validated.OCR_ENABLED && validated.OCR_PROVIDER === "ollama" && !validated.OLLAMA_OCR_MODEL.trim()) {
+    throw new Error("Invalid environment variables: OLLAMA_OCR_MODEL");
+  }
+  if (validated.OCR_ENABLED && validated.OCR_PROVIDER === "gemini") {
+    if (!validated.GEMINI_API_KEY.trim()) throw new Error("Invalid environment variables: GEMINI_API_KEY");
+    if (!validated.GEMINI_OCR_MODEL.trim()) throw new Error("Invalid environment variables: GEMINI_OCR_MODEL");
+    if (new URL(validated.GEMINI_API_BASE_URL).protocol !== "https:") throw new Error("Invalid environment variables: GEMINI_API_BASE_URL must use HTTPS for Gemini OCR");
   }
   if (validated.TTS_ENABLED && (!validated.PIPER_EXECUTABLE.trim() || !validated.PIPER_MODEL_PATH.trim() || !validated.PIPER_VOICE_ID.trim() || !validated.PIPER_VOICE_NAME.trim())) throw new Error("Invalid environment variables: PIPER_EXECUTABLE, PIPER_MODEL_PATH, PIPER_VOICE_ID, PIPER_VOICE_NAME");
+  if (validated.VIENEU_TTS_ENABLED) {
+    if (![validated.VIENEU_PYTHON, validated.VIENEU_SCRIPT, validated.VIENEU_MODEL_DIR, validated.VIENEU_MODEL_ID, validated.VIENEU_VOICE_NAME, validated.VIENEU_PRESET].every((value) => value.trim()) || !/^[A-Za-z0-9_-]{1,120}$/u.test(validated.VIENEU_VOICE_ID)) throw new Error("Invalid environment variables: VIENEU configuration");
+    if (validated.VIENEU_THREADS > 12 || validated.VIENEU_STEPS > 32) throw new Error("Invalid environment variables: VIENEU_THREADS, VIENEU_STEPS");
+    if (validated.DOCUMENT_AUDIO_LEASE_MS <= validated.VIENEU_TIMEOUT_MS) throw new Error("Invalid environment variables: DOCUMENT_AUDIO_LEASE_MS must exceed VIENEU_TIMEOUT_MS");
+  }
   if (validated.TTS_ENABLED && validated.DOCUMENT_AUDIO_LEASE_MS <= validated.PIPER_TIMEOUT_MS) throw new Error("Invalid environment variables: DOCUMENT_AUDIO_LEASE_MS must exceed PIPER_TIMEOUT_MS");
   if (validated.TTS_ENABLED) parsePiperVoices(validated.PIPER_VOICE_ID, validated.PIPER_VOICE_NAME, validated.PIPER_MODEL_PATH, validated.PIPER_VOICES);
   if (validated.ELEVENLABS_TTS_ENABLED && (!validated.ELEVENLABS_API_KEY.trim() || !/^[A-Za-z0-9_-]{1,116}$/u.test(validated.ELEVENLABS_VOICE_ID.trim()))) throw new Error("Invalid environment variables: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID");

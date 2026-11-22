@@ -2,7 +2,9 @@ import crypto from "crypto";
 import type { EmbeddingProvider } from "../../infrastructure/ollama/EmbeddingProvider";
 import type { StorageService } from "../../infrastructure/storage/StorageService";
 import { chunkBlocks } from "./Chunker";
-import type { ProcessingRepository, TextExtractor } from "./types";
+import type { ChunkRecord, ProcessingRepository, TextExtractor } from "./types";
+import { ProcessingError } from "./types";
+import type { ProcessingProgressDto } from "@document-rag/contracts";
 import { ProcessingMetrics } from "./ProcessingMetrics";
 import { SemanticConverter } from "./SemanticConverter";
 import { StructureNormalizer } from "./StructureNormalizer";
@@ -13,15 +15,39 @@ export class ProcessingService {
   private semanticConverter = new SemanticConverter();
   private structureNormalizer = new StructureNormalizer();
   private tableNormalizer = new TableNormalizer();
-  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined, private readonly summaryGenerator?: DocumentSummaryGenerator) {}
+  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean; batchSize?: number; maxRecoveries?: number; inputPrefix?: string }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined, private readonly summaryGenerator?: DocumentSummaryGenerator) {}
   async process(documentId: string): Promise<void> {
     const leaseId = crypto.randomUUID();
     const claim = await this.repository.claim(documentId, leaseId, new Date(Date.now() + this.config.leaseMs));
     if (!claim) return;
     const startedAt = Date.now();
+    let progress: ProcessingProgressDto = { stage: "READING", percent: 3, updated_at: new Date().toISOString() };
+    let leaseLost = false;
+    let renewing: Promise<void> | undefined;
+    const heartbeat = async (): Promise<void> => {
+      if (renewing) return renewing;
+      if (leaseLost) throw new ProcessingError("LEASE_LOST", "Processing lease is no longer valid");
+      renewing = (async () => {
+        if (this.repository.renewLease && !await this.repository.renewLease(claim, new Date(Date.now() + this.config.leaseMs), progress)) {
+          leaseLost = true;
+          throw new ProcessingError("LEASE_LOST", "Processing lease is no longer valid");
+        }
+      })();
+      try { await renewing; } finally { renewing = undefined; }
+    };
+    const report = async (stage: ProcessingProgressDto["stage"], percent: number, completed?: number, total?: number) => {
+      if (renewing) await renewing;
+      progress = { stage, percent, ...(completed !== undefined ? { completed_units: completed } : {}), ...(total !== undefined ? { total_units: total } : {}), updated_at: new Date().toISOString() };
+      await heartbeat();
+    };
+    const timer = setInterval(() => { void heartbeat().catch(() => { leaseLost = true; }); }, Math.max(1, Math.floor(this.config.leaseMs / 3)));
+    timer.unref();
     try {
+      await report("READING", 3);
       let structuredDocument;
-      if (claim.document.processing_source === "CONTENT") {
+      const resumeExtraction = claim.document.processing_resume && claim.document.processing_checkpoint_attempt !== undefined;
+      if (claim.document.processing_source === "CONTENT" || resumeExtraction) {
+        await report("NORMALIZING", 35);
         structuredDocument = await this.repository.getStructuredDocument(documentId);
         if (!structuredDocument) throw new ProcessingError("STRUCTURED_CONTENT_MISSING", "Canonical structured content was not found");
         // Rebuild derived headers/rows from retained raw rows so reindexing can
@@ -32,7 +58,24 @@ export class ProcessingService {
         const content = await this.storage.read(claim.document.storage_key);
         const checksum = crypto.createHash("sha256").update(content).digest("hex");
         if (checksum !== claim.document.checksum_sha256) throw new ProcessingError("CHECKSUM_MISMATCH", "Stored file checksum does not match");
-        const extracted = await this.extractor.extract(claim.document, content);
+        await report("EXTRACTING", 10);
+        let lastExtractionReportAt = 0;
+        const extracted = await this.extractor.extract(claim.document, content, async (completed, total) => {
+          // Match the reader's polling cadence rather than writing after every page or image.
+          if (Date.now() - lastExtractionReportAt < Math.min(3000, this.config.leaseMs / 3)) return;
+          lastExtractionReportAt = Date.now();
+          if (total && claim.document.file_type === "DOCX") {
+            await report("EXTRACTING", 10 + Math.ceil(24 * completed / total));
+          } else {
+            await report("EXTRACTING", 15, completed);
+          }
+        });
+        if (extracted.ocrIssues) this.log({
+          event: "document_ocr_partial", document_id: documentId, processing_attempt: claim.attempt,
+          failed_images: extracted.ocrIssues.failedImages, skipped_images: extracted.ocrIssues.skippedImages,
+          error_codes: extracted.ocrIssues.errorCodes,
+        });
+        await report("NORMALIZING", 35);
         const logicalDocument = claim.document.file_type === "PDF"
           ? this.structureNormalizer.normalize(extracted.structured_document)
           : extracted.structured_document;
@@ -44,6 +87,7 @@ export class ProcessingService {
 
       const contentRevision = structuredDocument.revision ?? 0;
       const canonicalHash = this.contentHash(structuredDocument);
+      await report("CHUNKING", 42);
       const semanticChunks = this.semanticConverter.convert(structuredDocument);
       const blocksToChunk = semanticChunks.map((semanticChunk) => ({
         content: semanticChunk.text,
@@ -69,42 +113,57 @@ export class ProcessingService {
       const drafts = chunkBlocks(blocksToChunk, this.config.chunkSize, this.config.overlap);
       if (drafts.length === 0) throw new ProcessingError("NO_TEXT", "No extractable text was found");
       const embeddingStartedAt = Date.now();
-      let vectors: readonly (readonly number[])[];
-      try { 
-        const batchSize = 10;
-        const texts = drafts.map((chunk) => chunk.content);
-        if (this.config.embeddingEnabled === false) {
-          vectors = texts.map(() => new Array(this.config.dimensions).fill(0));
-        } else {
-          const allVectors: number[][] = [];
-          for (let i = 0; i < texts.length; i += batchSize) {
-            const batch = texts.slice(i, i + batchSize);
-            const result = await this.embeddings.embedBatch(batch);
-            allVectors.push(...(result as number[][]));
-          }
-          vectors = allVectors;
+      const embeddingFingerprint = crypto.createHash("sha256").update(JSON.stringify([this.config.model, this.config.dimensions, this.config.embeddingEnabled !== false, this.config.inputPrefix ?? ""])).digest("hex");
+      const records: ChunkRecord[] = [];
+      const incremental = Boolean(this.repository.saveChunkBatch && this.repository.finishChunkBatches);
+      let completedChunks = 0;
+      const cached = resumeExtraction && this.repository.getCheckpointChunks
+        ? await this.repository.getCheckpointChunks(claim, this.config.model) : [];
+      const byHash = new Map(cached.filter((chunk) => chunk.embedding_fingerprint === embeddingFingerprint && chunk.embedding.length === this.config.dimensions && chunk.embedding.every(Number.isFinite)).map((chunk) => [chunk.content_hash, chunk.embedding]));
+      try {
+        const batchSize = this.config.batchSize ?? 10;
+        await report("EMBEDDING", 45, 0, drafts.length);
+        for (let offset = 0; offset < drafts.length; offset += batchSize) {
+          const batch = drafts.slice(offset, offset + batchSize);
+          const missing = [...new Map(batch.filter((chunk) => !byHash.has(chunk.content_hash)).map((chunk) => [chunk.content_hash, chunk])).values()];
+          const vectors = missing.length === 0 ? [] : this.config.embeddingEnabled === false
+            ? missing.map(() => new Array<number>(this.config.dimensions).fill(0))
+            : await this.embeddings.embedBatch(missing.map((chunk) => chunk.content));
+          this.validateVectors(vectors, missing.length);
+          missing.forEach((chunk, index) => byHash.set(chunk.content_hash, [...vectors[index]!]));
+          await heartbeat();
+          const now = new Date();
+          const chunkRecords = batch.map((chunk): ChunkRecord => ({ ...chunk, document_id: documentId, document_version: claim.document.version ?? null, content_revision: contentRevision, embedding: byHash.get(chunk.content_hash)!, embedding_model: this.config.model, embedding_fingerprint: embeddingFingerprint, processing_attempt: claim.attempt, created_at: now }));
+          await this.repository.saveChunkBatch?.(claim, chunkRecords);
+          if (!incremental) records.push(...chunkRecords);
+          completedChunks += chunkRecords.length;
+          await report("EMBEDDING", Math.floor(45 + 45 * completedChunks / drafts.length), completedChunks, drafts.length);
         }
       }
       finally { const latencyMs = Date.now() - embeddingStartedAt; this.metrics.recordEmbeddingLatency(latencyMs); this.log({ event: "embedding_batch_completed", document_id: documentId, processing_attempt: claim.attempt, model: this.config.model, batch_size: drafts.length, latency_ms: latencyMs }); }
-      this.validateVectors(vectors, drafts.length);
-      const now = new Date();
-      await this.repository.replaceChunks(claim, drafts.map((chunk, index) => ({ ...chunk, document_id: documentId, document_version: claim.document.version ?? null, content_revision: contentRevision, embedding: [...vectors[index]!], embedding_model: this.config.model, processing_attempt: claim.attempt, created_at: now })));
+      await heartbeat();
+      if (incremental) await this.repository.finishChunkBatches!(claim, completedChunks);
+      else await this.repository.replaceChunks(claim, records);
+      await report("SUMMARIZING", 94);
       const summary = this.summaryGenerator
         ? await this.summaryGenerator.generate(claim.document.title, semanticChunks.map((chunk) => chunk.text), contentRevision)
         : { status: "DISABLED" as const, updatedAt: new Date() };
       this.log({ event: "document_summary_completed", document_id: documentId, processing_attempt: claim.attempt, summary_status: summary.status, ...(summary.status === "READY" ? { model: summary.model } : {}), ...(summary.status === "FAILED" ? { error_code: summary.error.code } : {}) });
       const fingerprint = crypto.createHash("sha256").update([canonicalHash, claim.document.version ?? "", contentRevision, this.config.model, this.config.chunkSize, this.config.overlap].join(":"), "utf8").digest("hex");
+      clearInterval(timer);
+      if (renewing) await renewing;
+      await heartbeat();
       if (!(await this.repository.complete(claim, drafts.length, this.config.model, fingerprint, contentRevision, summary))) throw new ProcessingError("LEASE_LOST", "Processing lease is no longer valid");
       this.metrics.recordSuccess(Date.now() - startedAt);
       this.log({ event: "document_processing_completed", document_id: documentId, processing_attempt: claim.attempt, chunk_count: drafts.length, duration_ms: Date.now() - startedAt });
     } catch (error) {
-      const safe = error instanceof ProcessingError ? { code: error.code, message: error.message } : { code: "PROCESSING_FAILED", message: error instanceof Error ? error.message : "Document processing failed" };
+      const safe = error instanceof ProcessingError ? { code: error.code, message: error.message } : { code: "PROCESSING_FAILED", message: "Không thể xử lý tài liệu. Vui lòng kiểm tra dịch vụ và thử lại." };
       await this.repository.fail(claim, safe);
       this.metrics.recordFailure(Date.now() - startedAt);
       this.log({ event: "document_processing_failed", document_id: documentId, processing_attempt: claim.attempt, error_code: safe.code, duration_ms: Date.now() - startedAt });
-    }
+    } finally { clearInterval(timer); if (renewing) await renewing.catch(() => undefined); }
   }
-  async recoverOnStartup(): Promise<void> { await this.repository.markStale(new Date()); }
+  async recoverOnStartup(): Promise<void> { await this.repository.markStale(new Date(), this.config.maxRecoveries ?? 3); }
   async prepareMissingSummaries(): Promise<string[]> {
     if (!this.summaryGenerator?.isEnabled() || !this.repository.requestMissingSummaryReindexes) return [];
     return this.repository.requestMissingSummaryReindexes();
@@ -114,4 +173,3 @@ export class ProcessingService {
   private contentHash(document: import("./types").StructuredDocument) { return crypto.createHash("sha256").update(JSON.stringify(document), "utf8").digest("hex"); }
   private validateVectors(vectors: readonly (readonly number[])[], expected: number) { if (vectors.length !== expected) throw new ProcessingError("EMBEDDING_COUNT_INVALID", "Embedding count does not match chunk count"); for (const vector of vectors) if (vector.length !== this.config.dimensions || vector.some((value) => !Number.isFinite(value))) throw new ProcessingError("EMBEDDING_INVALID", "Embedding vector is invalid"); }
 }
-class ProcessingError extends Error { constructor(readonly code: string, message: string) { super(message); } }

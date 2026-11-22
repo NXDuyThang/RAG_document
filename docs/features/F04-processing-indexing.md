@@ -1,6 +1,26 @@
 # F04 — Trích xuất, chia đoạn và lập chỉ mục
 
+Theo ADR-038, OCR tùy chọn dùng `OCR_PROVIDER=ollama|gemini`, chọn model từ `OLLAMA_OCR_MODEL` hoặc `GEMINI_OCR_MODEL`. Embedding và Summary chạy qua Ollama theo ADR-035. Mẫu local dùng nomic v2 (768 chiều, context 512 token), chunk 120 từ/overlap 20. Reindex canonical content thay vector Gemini cũ, không cần OCR lại. Không thay parser, ACL hoặc state machine.
+
 ## 1. Mục tiêu
+
+### Tối ưu OCR CPU/GPU theo yêu cầu tiếp theo — 2026-11-10
+
+- PDF OCR dùng pipeline giới hạn `OCR_PREFETCH_PAGES` (mặc định 2): CPU dựng/nén ảnh trang kế tiếp bằng native async encoder trong lúc provider OCR đang nhận dạng trang trước. Chỉ giữ số ảnh theo giới hạn, không render cả tài liệu vào RAM.
+- PDF.js hiện có của dự án mở lazy một lần cho các trang scan và đóng sau khi mọi OCR hoàn tất. Không gọi `page.render()` của bản pdf-parse cũ vì ảnh JPEG ở Node có thể lỗi `Image is not defined`. Parser text/layout gốc giữ nguyên; cả raw text, page metadata và provenance giữ đúng thứ tự nguồn dù OCR hoàn thành lệch thứ tự.
+- `OllamaOcrProvider` giới hạn inference chung cho mọi caller trong process (`OCR_MAX_CONCURRENT_REQUESTS=1` mặc định), kể cả retry; CPU chuẩn bị ảnh vẫn có thể chạy chồng lên inference. Lỗi render/inference phải làm extraction thất bại, không công bố thiếu trang.
+- Cấu hình riêng cho Ollama OCR: `OCR_CONTEXT_LENGTH=0` kế thừa context hiện có, `OCR_NUM_THREADS=0` tự chọn, `OCR_GPU_LAYERS=-1` để Ollama tự offload CPU/GPU, `OCR_KEEP_ALIVE_SECONDS=300`. Có thể đặt GPU layers=0 để chạy CPU. Cả hai provider dùng `OCR_MAX_CONCURRENT_REQUESTS` theo process.
+- Local đã cấu hình prefetch 2, inference 1, context 4096, CPU threads 6 trên i5-10500H/GTX 1650 Max-Q 4GB. Không ép full GPU hoặc tăng parallel inference cho 4GB. Kết quả bị provider đánh dấu `done_reason=length` bị từ chối; tài liệu dày cần tăng context phù hợp, không chấp nhận text bị cắt như OCR đầy đủ.
+- Bỏ đúng dòng giải thích dài dưới trạng thái ở trang chi tiết Admin theo yêu cầu; giữ thanh tiến độ, nhãn trạng thái và tooltip ý nghĩa phần trăm.
+
+### Bổ sung theo yêu cầu 2026-11-10 — tiến độ, file lớn và bản đọc
+
+- Upload trả sau tiếp nhận/enqueue, không chờ phân tích. Upload byte progress và processing progress tách riêng. DTO Admin có `processing_progress` (stage, percent, completed_units/total_units, updated_at); percent là ước tính theo công đoạn, chỉ 100 khi commit READY. Extraction báo số trang thật; embedding báo số đoạn đã lưu/tổng đoạn. User/public không nhận field vận hành này.
+- Mongo `documents` giữ backlog bền vững. Worker sweep lúc startup và định kỳ, độc lập request/JWT/browser; local queue giới hạn `PROCESSING_CONCURRENCY`, mặc định 1. Không thêm dịch vụ queue/dependency mới.
+- Worker gia hạn lease mỗi 1/3 thời gian lease và tại các mốc công việc. Ghi số trang được throttle theo nhịp polling (tối đa khoảng 3 giây/lần, ngắn hơn nếu lease ngắn) để không chờ round trip Mongo mỗi trang. Mọi ghi/commit yêu cầu owner, attempt, lease còn hạn và chưa xóa. Stale worker không được ghi đè checkpoint/chunk mới hơn.
+- Sau lưu canonical, đánh dấu `processing_checkpoint_attempt`. Embedding tạo batch cấu hình `PROCESSING_EMBEDDING_BATCH_SIZE` (mặc định 32), dedup nội dung giống nhau trong batch và lưu checkpoint chunk ngay từng batch. Production không giữ thêm một mảng toàn bộ ChunkRecord hoặc xóa/ghi lại mọi vector sau mỗi job.
+- Khi phục hồi, dùng lại extraction đã checkpoint và vector có content_hash/model/dimensions hợp lệ; phần chưa checkpoint phải chạy lại. Chỉ reuse cùng đợt bị gián đoạn hoặc retry FAILED; reextract/reindex mới xóa marker cũ. PDF table helper có timeout cấu hình và tên tạm UUID, quá timeout dùng layout parser hiện có.
+- Tab Nội dung Admin/User có bản đọc tự dàn theo heading (hoặc nhóm trang nếu không có heading), mục lục, số trang nguồn, khoảng cách/typography và bảng cuộn có header. Không sửa canonical/raw, không gọi LLM làm đẹp, không suy diễn mục/đảo thứ tự. Bỏ ghép bảng ad hoc tại UI; giữ cấu trúc bảng đã normalize để tránh mất normalized rows. Hiển thị trước 8 mục rồi tải thêm; tìm kiếm mở đầy đủ để giữ điều hướng kết quả.
 
 Biến PDF, DOCX, DOC, XLS và XLSX đã tiếp nhận thành các đoạn có thể truy vết, tạo embedding bằng Ollama và lập chỉ mục Atlas Vector Search mà không làm thay đổi ý nghĩa tài liệu.
 
@@ -13,8 +33,9 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 1. Claim job theo `document_id + processing_attempts`; chỉ nhận document `PENDING`, đặt `PROCESSING` và lease.
 2. Đọc tệp từ private storage, xác minh checksum.
 3. Trích xuất cấu trúc trước khi lấy semantic text: PDF theo dòng/layout/font; DOCX/DOC theo thứ tự block; XLS/XLSX theo sheet/range/row/cell, không qua CSV trung gian.
-   - Khi `OCR_ENABLED=true`, trang PDF có ít hơn `OCR_MIN_TEXT_CHARACTERS` ký tự được render và gửi tới model ảnh `OLLAMA_OCR_MODEL`; giới hạn `OCR_MAX_PAGES` ngăn một job gửi ảnh không giới hạn. OCR chỉ chép lại nguyên văn, không tóm tắt/dịch/viết lại.
+   - Khi `OCR_ENABLED=true`, trang PDF có ít hơn `OCR_MIN_TEXT_CHARACTERS` ký tự được render và gửi tới provider đã chọn. `OCR_MAX_PAGES` giới hạn số trang OCR trong một job. OCR chỉ chép lại nguyên văn, không tóm tắt/dịch/viết lại.
    - Ảnh nhúng DOCX được giữ thành element `image` theo block Mammoth, có opaque `media_ref`; OCR text của ảnh tham gia semantic conversion. Nội dung ảnh không nhúng base64 vào MongoDB và chỉ được đọc từ tệp gốc qua endpoint có ACL.
+   - DOCX chạy OCR một lần trên mỗi ảnh đủ điều kiện và cập nhật phần trăm trích xuất từ tiến độ ảnh. Lỗi riêng một ảnh giữ ảnh gốc với `ocr_applied=false`, rồi xử lý ảnh tiếp theo. Nếu Gemini hết quota, sai cấu hình hoặc không khả dụng sau lần thử giới hạn, tác vụ dừng gọi OCR thêm trong tài liệu đó. Nếu còn chữ lập chỉ mục được, pipeline dùng nội dung đọc được và ghi mã lỗi/số ảnh bỏ qua trong log. Nếu không còn chữ sau lỗi OCR, tác vụ thất bại với mã OCR an toàn và cho phép chạy lại từ tệp gốc.
    - XLS/XLSX xác định effective used range từ ô có giá trị hoặc formula và merged range có master cell chứa nội dung; không giữ hàng/cột chỉ kéo dài `!ref` do formatting, không nhân bản master text vào các ô bị merge phủ.
    - PDF phải tách text item thành physical line segment, nhận diện region/cột và alignment, sau đó mới dựng reading order. Không được gom mọi item cùng Y thành một dòng xuyên nhiều vùng và không được reconstruct bằng sort toàn trang theo `y/x` rồi nối text.
    - Physical element giữ `bbox`, `line_id`, `region_id`, `column_index`, `style.alignment`; logical element đã ghép giữ thêm `source_bboxes` và `source_line_ids`.
@@ -80,8 +101,8 @@ Không sửa chính tả, không thay từ, không dịch, không viết lại c
 
 - Unique index trên `document_id + chunk_index`.
 - Lease hết hạn không cho hai worker commit song song; kiểm tra owner và giá trị `processing_attempts` trước mỗi lần ghi/commit.
-- Khi khởi động, enqueue mọi document `PENDING` chưa xóa. Document `PROCESSING` quá `PROCESSING_STALE_MINUTES` và hết lease được chuyển `FAILED` với code `PROCESSING_STALE`; Admin quyết định retry để tránh chạy lặp không kiểm soát.
-- Retry từ `FAILED` xóa chunk dở dang, tăng `processing_attempts`, chuyển `PENDING` và enqueue đúng một job.
+- Khi khởi động và mỗi `PROCESSING_SWEEP_INTERVAL_MS`, enqueue mọi document `PENDING` chưa xóa. `PROCESSING` hết lease được chuyển `PENDING` với resume marker, tăng recovery count; đạt `PROCESSING_MAX_RECOVERIES` thì `FAILED/PROCESSING_RECOVERY_EXHAUSTED` để Admin quyết định retry. Worker sống gia hạn lease nên file lâu hơn JWT hoặc một lease ban đầu vẫn chạy tiếp. Không tự retry lỗi parser/provider bình thường.
+- Retry từ `FAILED` chuyển `PENDING`, reset recovery count và enqueue đúng một job; claim tăng `processing_attempts`. Dùng lại canonical checkpoint hợp lệ nếu có, không ghi đè nội dung Admin sửa bằng tệp gốc. Lỗi bình thường vẫn dọn chunk attempt thất bại; checkpoint vector chỉ giữ khi worker bị gián đoạn.
 - Admin có thể re-index từ `document_contents`; nếu nội dung cũ đã bị flatten, dùng `POST /documents/{documentId}/process/reextract` để dựng lại source of truth từ tệp gốc rồi re-embed. Yêu cầu trùng khi tài liệu không còn `READY` trả 409.
 
 ## 8. Kiểm thử bắt buộc

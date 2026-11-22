@@ -10,6 +10,10 @@ import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/i
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 import { encodeDocxMediaRef } from "../../src/domain/processing/DocumentMedia";
 import { DependencyUnavailableError } from "../../src/common/errors/httpErrors";
+import { sign } from "jsonwebtoken";
+import { InMemoryProcessingQueue } from "../../src/infrastructure/queue/InMemoryProcessingQueue";
+import { ProcessingService } from "../../src/domain/processing/ProcessingService";
+import type { ProcessingRepository } from "../../src/domain/processing/types";
 
 class Documents implements DocumentRepository {
   records: DocumentRecord[] = [];
@@ -79,9 +83,56 @@ const secret = "document-integration-secret-long-enough";
 const departmentId = "64b000000000000000000001";
 const otherDepartmentId = "64b000000000000000000099";
 const categoryId = "64c000000000000000000001";
-async function fixture() { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const recentlyOpened = new RecentDocuments(documents); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const previewConverter = { convert: jest.fn(async () => Buffer.from("%PDF-1.7 office rendition")) }; const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, recentlyOpened, storage, previewConverter, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, previewConverter, adminToken: await login("admin"), userToken: await login("user") }; }
+async function fixture(processingQueue?: import("../../src/infrastructure/queue/ProcessingQueue").ProcessingQueue) { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const recentlyOpened = new RecentDocuments(documents); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const previewConverter = { convert: jest.fn(async () => Buffer.from("%PDF-1.7 office rendition")) }; const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, recentlyOpened, storage, previewConverter, processingQueue, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, previewConverter, adminToken: await login("admin"), userToken: await login("user") }; }
 
 describe("F03 document lifecycle API", () => {
+  it("keeps server processing after JWT expiry and exposes progress safely after login", async () => {
+    const queue = new InMemoryProcessingQueue();
+    const { app, documents, storage, adminToken, userToken } = await fixture(queue);
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const repository = {
+      claim: async (id: string, lease: string) => {
+        const document = await documents.findById(id);
+        if (!document || document.status !== "PENDING") return null;
+        Object.assign(document, { status: "PROCESSING", processing_lease_id: lease, processing_attempts: 1 });
+        return { document, lease_id: lease, attempt: 1 };
+      },
+      renewLease: async (claim: { document: DocumentRecord }, _expires: Date, progress: DocumentRecord["processing_progress"]) => { claim.document.processing_progress = progress; return true; },
+      saveExtraction: async () => undefined,
+      replaceChunks: async () => undefined,
+      complete: async (claim: { document: DocumentRecord }) => { claim.document.status = "READY"; claim.document.processing_progress = { stage: "COMPLETED", percent: 100, updated_at: new Date().toISOString() }; return true; },
+      fail: async () => false,
+    } as unknown as ProcessingRepository;
+    const service = new ProcessingService(repository, storage as never, { extract: async (document) => {
+      await blocked;
+      return { raw_text: "Internal content", blocks: [], structured_document: { documentId: document.id, type: "structured_document", parserVersion: "test", pages: [{ pageNumber: 1, width: 100, height: 100, elements: [{ id: "p", type: "paragraph", order: 0, text: "Internal content" }] }] } };
+    } }, { embedBatch: async (texts) => texts.map(() => [1, 2, 3]) }, { chunkSize: 10, overlap: 2, dimensions: 3, model: "test", leaseMs: 60000 });
+    let finished!: () => void;
+    const done = new Promise<void>((resolve) => { finished = resolve; });
+    queue.registerHandler(async (job) => { try { await service.process(job.documentId); } finally { finished(); } });
+    const upload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Large background job").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 background"), { filename: "background.pdf", contentType: "application/pdf" });
+    const id = upload.body.data.id as string;
+    expect(upload.status).toBe(201);
+    const progress = await request(app).get(`/api/v1/documents/${id}`).set("Authorization", `Bearer ${adminToken}`);
+    expect(progress.body.data.processing_progress).toMatchObject({ stage: "EXTRACTING", percent: 10 });
+    const expired = sign({ sub: "64a000000000000000000001", role: "ADMIN", token_version: 0 }, secret, { expiresIn: -1 });
+    expect((await request(app).get(`/api/v1/documents/${id}`).set("Authorization", `Bearer ${expired}`)).status).toBe(401);
+    expect((await request(app).get(`/api/v1/documents/${id}`)).status).toBe(401);
+    expect((await request(app).get(`/api/v1/documents/${id}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+    expect((await request(app).post(`/api/v1/documents/${id}/process/retry`).set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
+    expect((await request(app).post(`/api/v1/documents/${id}/process/retry`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(409);
+    expect((await request(app).get("/api/v1/documents/bad-id").set("Authorization", `Bearer ${adminToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents/64b000000000000000000098").set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
+    release();
+    await done;
+    const login = await request(app).post("/api/v1/auth/login").send({ username: "admin", password: "AdminPass123!" });
+    const completed = await request(app).get(`/api/v1/documents/${id}`).set("Authorization", `Bearer ${login.body.data.access_token}`);
+    expect(completed.body.data).toMatchObject({ status: "READY", processing_progress: { percent: 100 } });
+    expect(completed.body.data).not.toHaveProperty("processing_lease_id");
+    const userRead = await request(app).get(`/api/v1/documents/${id}`).set("Authorization", `Bearer ${userToken}`);
+    expect(userRead.body.data).not.toHaveProperty("processing_progress");
+  });
   let logSpy: jest.SpyInstance; beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); }); afterEach(() => logSpy.mockRestore());
   it("uploads a valid PDF as PENDING and rejects invalid metadata or role", async () => { const { app, adminToken, userToken } = await fixture(); const valid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Quy trình").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "demo.pdf", contentType: "application/pdf" }); expect(valid.status).toBe(201); expect(valid.body.data.status).toBe("PENDING"); const userUpload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${userToken}`).field("title", "X").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(userUpload.status).toBe(403); const invalid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "X").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "INVALID").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(invalid.status).toBe(400); });
   it("records recently opened documents idempotently and reapplies current access", async () => {

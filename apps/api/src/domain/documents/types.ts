@@ -1,4 +1,4 @@
-import type { AccessLevel, DocumentStatus, FileType } from "@document-rag/contracts";
+import type { AccessLevel, DocumentStatus, FileType, ProcessingProgressDto } from "@document-rag/contracts";
 
 export interface DocumentRecord {
   id: string; document_code?: string; title: string; description?: string;
@@ -10,6 +10,10 @@ export interface DocumentRecord {
   processing_error?: { code: string; message: string }; chunk_count: number; created_by: string;
   embedding_model?: string;
   processing_fingerprint?: string;
+  processing_progress?: ProcessingProgressDto;
+  processing_recoveries?: number;
+  processing_resume?: boolean;
+  processing_checkpoint_attempt?: number;
   processing_source?: "ORIGINAL" | "CONTENT";
   content_revision?: number;
   indexed_content_revision?: number;
@@ -65,6 +69,7 @@ export function toDocumentDto(d: DocumentRecord, includeAdminFields = false) {
           allowed_department_ids: d.allowed_department_ids,
           allowed_user_ids: d.allowed_user_ids,
           processing_attempts: d.processing_attempts,
+          processing_progress: d.status === "PENDING" ? null : d.processing_progress ?? null,
           processing_error: d.processing_error ?? null,
           ai_summary_error: summaryIsCurrent ? d.ai_summary_error ?? null : null,
         }

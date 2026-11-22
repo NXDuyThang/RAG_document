@@ -1,6 +1,7 @@
 import type { ErrorResponse } from "@document-rag/contracts";
 import { NextFunction, Request, Response } from "express";
 import { normalizeError } from "../errors/AppError";
+import { TooManyRequestsError } from "../errors/httpErrors";
 import { env } from "../../config/env";
 import { getRequestId, safeRequestPath } from "./requestLogger";
 
@@ -12,6 +13,7 @@ export function errorHandler(
 ): void {
   void _next;
   const appError = normalizeError(error);
+  if (error instanceof TooManyRequestsError && error.retryAfterSeconds && !res.hasHeader("Retry-After")) res.setHeader("Retry-After", String(error.retryAfterSeconds));
   const requestId = getRequestId(req);
   const logEntry: Record<string, unknown> = {
     request_id: requestId,

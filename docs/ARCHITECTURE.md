@@ -1,5 +1,9 @@
 # hiến trúc hệ thống
 
+ADR-036 (2026-11-08): thêm `ReadOnlyDocumentAgent` trong domain/rag, được `RagService` gọi cho câu hỏi nội dung/phức hợp khi bật RAG_AGENT_ENABLED. `LlmProvider.callTools` là boundary native tool calling Ollama; tool handlers gọi SearchRepository, MetadataSources và RelationRepository dưới ACL/filter do backend dựng. Tổng hợp final JSON từ evidence riêng, giữ lịch sử chat và source provenance hiện có; citation có thể là nguồn cấp tài liệu với chunk_id null. Không thêm framework/queue/server/collection hoặc công cụ ghi/Internet.
+
+Cập nhật kiến trúc AI (ADR-035 và ADR-038): `createOllamaProviders` khởi tạo embedding, AI Summary và RAG qua Ollama. `createOcrProvider` chọn Gemini hoặc Ollama cho OCR khi bật. Mỗi capability dùng provider đã cấu hình và không tự chuyển khi lỗi. Giữ Next.js/Express/Atlas/JWT và Audio/TTS hiện có.
+
 Quyết định Dudio hiện hành (DDR-028, 2026-10-06): Dudio Version do DDMIN tạo bằng Piper executable/model trên host Node qua SpeechProvider, lưu playlist private/Mongo metadata. Nội bộ/public phát file đã lưu sau DCL/grant; Play không gọi engine. hhông khởi tạo ElevenLabs. Thời lượng lấy WDV PCM, không giả lập alignment từng từ.
 
 ## 1. hiến trúc đã chốt
@@ -133,3 +137,9 @@ GEMINI_RDG_MODEL
 DocumentDudioService đọc title/document_contents sau kiểm tra DCL/REDDY và source revision/hash, dùng TtsNormalizer để chia sections. Worker gọi SpeechProvider hiện có, lưu sections qua private StorageService và metadata/lifecycle qua MongoDocumentDudioRepository. Unique document index + generation CDS + lease fence mọi publication. REDDY playback đi qua DPI đã kiểm tra quyền; không gọi provider.
 
 Document View dùng DocumentDudioPlayer quản lý/poll và StoredDocumentDudioPlayer phát playlist. PublicDocumentShareService kiểm tra share và current Dudio trước khi trả transcript/section, không trả key/storage URL. Office original view dùng PdfRenditionConverter hiện có sau grant xem riêng. RDG/chunk pipeline không tham gia nguồn Dudio.
+## Worker tài liệu dài — 2026-11-10
+
+`server.ts` khởi động `ProcessingWorker` sau indexes/backfill và chạy sweep định kỳ để recover lease hết hạn, đọc backlog PENDING từ Mongo và enqueue vào `InMemoryProcessingQueue` giới hạn concurrency. Mongo là trạng thái bền vững; local queue chỉ điều phối tiến trình hiện tại. Worker không nhận JWT, không cần browser polling hoặc phiên đăng nhập. Heartbeat renew lease, canonical marker và chunk batch checkpoint cho phép phục hồi sau gián đoạn. Storage và Mongo phải bền vững, host phải hoạt động; khi host ngủ thì job chờ host khởi động lại rồi lease được thu hồi theo cấu hình.
+## OCR CPU/GPU pipeline — 2026-11-10
+
+PDF text/layout tiếp tục qua extractor hiện có; chỉ các trang cần OCR được dựng bằng PDF.js server renderer lazy dùng chung theo file. Native async encoder dùng CPU thread pool; OcrPipeline cho phép chuẩn bị ảnh kế tiếp trong khi chờ Ollama inference, giới hạn số ảnh ở RAM. Shared OcrProvider giới hạn inference toàn process và gửi runtime OCR riêng; GPU offload do Ollama tự chọn theo tài nguyên. Không thêm service/dependency/provider hay thay quyền/READY/canonical rules.

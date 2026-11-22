@@ -1270,7 +1270,7 @@ paths:
       summary: Phiên bản âm thanh đã lưu và quyền thao tác của tài khoản
       responses:
         '200':
-          description: data.versions liệt kê các bản READY đã lưu mới nhất trước. Admin nhận data.audio là generation hiện tại; người đọc nhận bản READY mới nhất khi đang tạo lại. Lease hết hạn hiển thị FAILED.
+          description: data.versions liệt kê các bản READY đã lưu mới nhất trước, gồm bản chưa đầy đủ có is_partial=true sau lỗi giữa chừng. Admin nhận data.audio là generation hiện tại; người đọc nhận bản READY mới nhất khi đang tạo lại. Lease hết hạn hiển thị FAILED.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DocumentAudioResponse' }
@@ -1649,6 +1649,13 @@ paths:
       tags: [RAG]
       operationId: queryRag
       summary: Hỏi đáp dựa trên tài liệu trong quyền
+      x-conversation-behavior: 'Lời chào/cảm ơn/tạm biệt/hỏi trợ lý có thể giúp gì thuần túy trả CONVERSATION bằng mẫu tĩnh không citation và không gọi model/retrieval. Tin nhắn trộn câu hỏi tài liệu vẫn dùng RAG/Agent. JWT, schema, owner/session, rate/concurrency limit vẫn áp dụng; conversation không thay anchor tài liệu tự động.'
+      description: 'Câu hỏi nội dung đơn giản dùng fixed hybrid RAG; khi RAG_AGENT_ENABLED=true, các mẫu so sánh/tổng hợp nhiều tài liệu/quan hệ dùng Agent chỉ đọc. Giữ kiểm tra tài khoản, ACL, READY và filter trước/sau model. Accept text/event-stream chọn SSE progress/result/failure; mặc định vẫn JSON. Không stream token hoặc nội dung chưa kiểm tra. Sau khi mở stream, lỗi nghiệp vụ nằm trong event failure với status/code, HTTP vẫn 200; client phải kiểm tra event terminal. Stream đứt không đồng nghĩa tác vụ thất bại và không được tự gửi lại POST. Retry-After trên HTTP 429 là thời gian chờ tối thiểu, không phải cam kết tài nguyên rảnh.'
+      parameters:
+        - name: Accept
+          in: header
+          required: false
+          schema: { type: string, enum: [application/json, text/event-stream] }
       requestBody:
         required: true
         content:
@@ -1659,6 +1666,18 @@ paths:
         '200':
           description: Câu trả lời hoặc trạng thái NO_CONTEXT
           content:
+            text/event-stream:
+              schema: { type: string }
+              examples:
+                progress:
+                  value: "event: progress\ndata: {\"stage\":\"generating\"}\n\n"
+                failure:
+                  value: "event: failure\ndata: {\"status\":403,\"code\":\"FORBIDDEN\"}\n\n"
+              x-event-contract:
+                progress: 'data là {stage: finding|building_context|generating|checking}; không title/ID/nội dung nguồn/tool output.'
+                result: 'data là RagResponse đầy đủ, chỉ phát sau kiểm tra cuối và lưu lịch sử thành công; một terminal duy nhất.'
+                failure: 'data là {status: integer, code: string}; không upstream message hoặc kết quả dở. Hết stream trước terminal là chưa nhận kết quả hoàn tất.'
+                heartbeat: 'Comment : heartbeat mỗi 15 giây, không phải tiến độ công việc.'
             application/json:
               schema:
                 $ref: '#/components/schemas/RagResponse'
@@ -1666,6 +1685,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Tài khoản bị khóa/token thu hồi trong tác vụ; nếu stream đã mở thì dùng event failure status 403.
+        '404':
+          description: Lượt hỏi đáp tham chiếu không tồn tại hoặc ngoài owner/session
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -1867,6 +1890,10 @@ components:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     TooManyRequests:
       description: Vượt giới hạn yêu cầu
+      headers:
+        Retry-After:
+          description: Số giây chờ tối thiểu khi có; RAG concurrency gợi ý 5 giây, rate limit dùng phần còn lại của cửa sổ. Không đảm bảo tài nguyên rảnh khi hết thời gian.
+          schema: { type: integer, minimum: 1 }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -1893,10 +1920,19 @@ components:
       additionalProperties: false
       required: [id, status, content_revision, is_stale, voice_id, voice_name, duration_seconds, created_at, updated_at, error, sections]
       properties:
+        generation_progress:
+          type: object
+          additionalProperties: false
+          description: Chỉ trả cho Admin trong PENDING/PROCESSING còn lease và có tổng số phần. Đếm phần đã lưu thành công; không trả nội dung khi đang tạo. Có thể thiếu ở bản ghi cũ. Hoàn tất mọi phần vẫn cần kiểm tra nguồn/quyền trước READY.
+          required: [completed_sections, total_sections]
+          properties:
+            completed_sections: { type: integer, minimum: 0 }
+            total_sections: { type: integer, minimum: 1 }
         id: { type: string, format: uuid, description: ID của generation; thay đổi khi tạo lại }
         status: { type: string, enum: [PENDING, PROCESSING, READY, FAILED] }
         content_revision: { type: integer, minimum: 0 }
         is_stale: { type: boolean }
+        is_partial: { type: boolean, description: Có giá trị true khi READY chỉ chứa các phần đã tạo thành công trước lỗi. Thiếu trường tương đương false. }
         voice_id: { type: string }
         voice_name: { type: string }
         duration_seconds: { type: number, minimum: 0, description: Tổng timing từ alignment provider }
@@ -2241,6 +2277,18 @@ components:
         version: { type: string, nullable: true }
         status: { $ref: '#/components/schemas/DocumentStatus' }
         processing_attempts: { type: integer }
+        processing_progress:
+          type: object
+          nullable: true
+          readOnly: true
+          description: Chỉ trả cho Admin sau ACL. Tiến độ ước tính theo công đoạn, không phải thời gian còn lại; PENDING trả null, dữ liệu cũ có thể null. Chỉ 100 khi READY.
+          required: [stage, percent, updated_at]
+          properties:
+            stage: { type: string, enum: [READING, EXTRACTING, NORMALIZING, CHUNKING, EMBEDDING, SUMMARIZING, COMPLETED] }
+            percent: { type: integer, minimum: 0, maximum: 100 }
+            completed_units: { type: integer, minimum: 0, description: Số trang đã bóc tách hoặc số đoạn đã lập chỉ mục. }
+            total_units: { type: integer, minimum: 0 }
+            updated_at: { type: string, format: date-time }
         processing_error:
           allOf: [{ $ref: '#/components/schemas/ProcessingError' }]
           nullable: true
@@ -2686,7 +2734,10 @@ components:
         version: { type: string, nullable: true }
         page_number: { type: integer, nullable: true }
         source_location: { type: string, nullable: true }
-        chunk_id: { type: string }
+        chunk_id: { type: string, nullable: true, description: 'ID chunk thật với nguồn nội dung; null cho metadata hoặc quan hệ cấp tài liệu. Không tạo chunk giả.' }
+        source_kind: { type: string, enum: [CHUNK, METADATA, RELATION], description: 'Loại bằng chứng. Khi vắng trên dữ liệu cũ, hiểu là CHUNK.' }
+        relation_id: { type: string, description: 'Chỉ có với nguồn RELATION đã kiểm tra quyền của cả hai tài liệu.' }
+        related_document_id: { type: string, description: 'Tài liệu đích của nguồn RELATION; không trả nếu ngoài quyền hoặc ngoài bộ lọc.' }
         excerpt: { type: string }
     RagRequest:
       type: object
@@ -2716,7 +2767,7 @@ components:
           properties:
             chat_id: { type: string }
             session_id: { type: string }
-            status: { type: string, enum: [COMPLETED, CATALOG, NO_CONTEXT] }
+            status: { type: string, enum: [COMPLETED, CATALOG, CONVERSATION, NO_CONTEXT] }
             answer: { type: string }
             citations:
               type: array
@@ -2743,7 +2794,7 @@ components:
         session_id: { type: string }
         question: { type: string }
         answer: { type: string, nullable: true }
-        status: { type: string, enum: [COMPLETED, CATALOG, NO_CONTEXT, FAILED] }
+        status: { type: string, enum: [COMPLETED, CATALOG, CONVERSATION, NO_CONTEXT, FAILED] }
         citations:
           type: array
           items: { $ref: '#/components/schemas/Citation' }

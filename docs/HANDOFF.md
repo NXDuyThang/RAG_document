@@ -1,5 +1,139 @@
 # Handoff
 
+## Chọn Gemini cho OCR cơ bản
+
+- Backend local chọn `OCR_ENABLED=true`, `OCR_PROVIDER=gemini` và `GEMINI_OCR_MODEL=gemini-3.5-flash-lite`. Key lấy từ secret `GEMINI_API_KEY` đã cấu hình ở backend. Áp dụng quy định xử lý dữ liệu của chủ tài liệu khi bật Gemini ở môi trường khác. Ảnh trang PDF cần OCR và ảnh nhúng DOCX thuộc phạm vi gửi tới provider.
+- Khởi động lại API sau khi đổi cấu hình. Đặt `OCR_PROVIDER=ollama` để quay lại Ollama vision. Embedding, tóm tắt và RAG duy trì Ollama. `OCR_MAX_CONCURRENT_REQUESTS` áp dụng cho cả hai provider và nên điều chỉnh theo giới hạn quota.
+- Đổi provider áp dụng với tác vụ OCR chạy sau khi nạp cấu hình. Tài liệu đã xử lý chỉ cần re-extract riêng khi muốn tạo lại nội dung OCR. Reindex dùng canonical content sẵn có.
+
+## Review tự động bằng Antigravity CLI
+
+Trong Codex CLI mở từ repo NKS, mở `/hooks` và review/trust hai hook của dự án. Nếu phiên đang chạy chưa thấy cấu hình, mở lại phiên bằng `codex resume` trong thư mục repo. Antigravity cần có một hội thoại CLI đã đăng nhập cho chính thư mục checkout này, vì hook tiếp tục hội thoại được ghi gần nhất cho thư mục đó. [Tài liệu về trust hook của Codex](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
+
+- Sau mỗi lượt có sửa mã thuộc phạm vi, hook gửi diff của lượt sang Antigravity ở chế độ plan. Sau khi nhận báo cáo, Codex tiếp tục trong cùng lượt để đối chiếu, sửa phát hiện hợp lệ và kiểm thử lại. Mỗi lượt có tối đa một lần gửi, và lỗi Antigravity được báo trong phiên Codex.
+- Hook nhận các tệp mã trong `apps/api/src`, `apps/api/tests`, `apps/web/src`, `packages/contracts/src` và `scripts`. Nó bỏ qua tệp ngoài phạm vi và tệp có mẫu bí mật nhận diện được, giới hạn diff ở 14 KiB và lưu báo cáo ở `tmp/antigravity-review/`. Giữ một tác nhân sửa mã tại một thời điểm trong cùng worktree để diff của lượt phản ánh đúng thay đổi cần review.
+- Thêm một dòng `[skip-antigravity]` vào yêu cầu Codex để bỏ qua một lượt. Có thể tắt hook cho phiên trong `/hooks`. Antigravity được gọi qua tiến trình CLI riêng, và hook tiếp tục hội thoại đã lưu. Đầu ra của tiến trình ấy có thể không xuất hiện trực tiếp trong ô Antigravity đang mở.
+
+## Antigravity đã review — F05 popup thêm liên kết (2026-11-18)
+
+Đã tìm được `agy.exe` và gửi yêu cầu vào đúng hội thoại CLI hiện có của workspace này. Lượt headless đầu bị từ chối quyền command; lượt tương tác sau chỉ cấp quyền từng lệnh đọc, không bật tự động cho phép toàn bộ hoặc sửa settings. Agent đã đọc mã/tài liệu và ảnh fixture, trả báo cáo trong chính hội thoại; bản tóm lược ở `tmp/relation-popup/antigravity-review.md`. Đây là review tĩnh và bằng chứng browser của Codex, không phải lượt browser độc lập mới của Antigravity.
+
+- Hai vấn đề mã nguồn đã được xác thực bằng browser fixture và sửa ở lượt tiếp theo theo yêu cầu người dùng: nhãn không mã không còn khoảng trắng cuối, trim giá trị nhập; tập đích READY/khác nguồn dùng chung cho gợi ý và lookup khi submit. Có thêm ba integration cases từ chối target chưa READY; bằng chứng trước/sau ở `tmp/relation-targets/`. Antigravity đã re-review mã độc lập trong cùng hội thoại, xác nhận cả hai sửa đúng, không thấy lỗi mới trực tiếp từ hai thay đổi. Báo cáo `tmp/relation-targets/antigravity-review.md`; không có lượt browser mới của Antigravity.
+- Validation sau hai bản sửa: 15 kiểm tra browser fixture, lint/typecheck, 697 unit, 251 integration và build đều PASS. Giữ các đề xuất UX khác ngoài phạm vi. Đã dọn browser/MCP của Codex, các phiên CLI review đã kết thúc; không dừng server người dùng hoặc phiên CLI gốc.
+- Các đề xuất cần cân nhắc riêng: dùng select cho enum loại liên kết; thống nhất URL bắt buộc scheme với logic thêm https; việc giữ hoặc reset lựa chọn nội bộ/URL khi mở lại là lựa chọn UX, chưa có yêu cầu bắt buộc reset.
+- Chưa nghiệm thu với database thật hoặc bàn phím ảo trên thiết bị mobile thật. Giữ phiên CLI gốc của người dùng; đã đóng phiên tương tác phụ của Codex sau khi nhận báo cáo, không dừng/restart server người dùng.
+
+- Mở chi tiết một tài liệu READY bằng Admin, chế độ Văn bản, bấm “Thêm liên kết”: form phải ở popup, không đẩy nội dung trang.
+- Kiểm tra tài liệu nội bộ/URL Internet, bốn loại liên kết, ghi chú; required và URL sai; giữ giá trị khi lỗi/quyền thiếu/không tìm thấy/trùng; lưu thành công tải lại danh sách. Dùng dữ liệu thử được phép khi review backend thật.
+- Kiểm tra sáng/tối, màn hình 375px và desktop, Tab/Shift+Tab, Escape/X/Hủy/nền ngoài, trả focus và khóa cuộn; khi đang gửi phải chặn gửi lặp và đóng.
+- Mã: `apps/web/src/app/admin/documents/[documentId]/page.tsx`, phần `.document-relation-*` cuối `apps/web/src/app/styles.css`. API/schema/dependency giữ nguyên. Bằng chứng local fixture: `tmp/relation-popup/` (script, ảnh, log). Không thay thế nghiệm thu database/phiên Admin thật.
+- Lint/typecheck/build PASS; unit 697/697, integration 248/248. Build dùng bản sao nguồn, tránh đụng dev `.next`. Khi kiểm thử xong, dừng tiến trình do reviewer tự mở; không dừng server người dùng có sẵn.
+
+## Cổng bị chiếm và dừng launcher Windows — 2026-11-18
+
+- `EADDRINUSE :::4000` là lỗi bind HTTP port của một API mới, không phải thông báo MongoDB. Đợt chẩn đoán xác nhận API cũ do agent mở vẫn giữ 4000, Web 3001 còn chạy và có thêm Web 3000/API watcher được mở riêng; ping MongoDB bằng cấu hình local hiện tại thành công. Không đổi URI, mật khẩu, DNS, database hoặc Atlas network policy.
+- `scripts/dev.mjs` kiểm tra API_PORT/WEB_PORT trước khi spawn: phải là 1–65535, khác nhau và chưa bị chiếm. Nếu bận thì báo tên/cổng và thoát, không mở thêm dịch vụ hoặc tự đổi cổng. Kiểm tra này phát hiện listener có sẵn; không phải distributed lock cho hai lệnh được chạy đúng cùng thời điểm.
+- Khi dừng launcher trên Windows, dùng taskkill theo PID cây npm con do chính launcher tạo, để watcher và server không tiếp tục chiếm cổng. Không quét/dừng tất cả node.exe. Sau đóng terminal cưỡng bức hoặc máy crash vẫn cần kiểm tra listener thực tế trước khi mở lại; không cam kết xử lý được mọi trường hợp OS giết launcher trước khi chạy cleanup.
+- Các phiên chạy trùng đã được đối chiếu command line của đúng dự án trước khi dừng. Sau smoke kiểm tra, dừng phiên do agent tạo; người dùng chạy đúng **một** `npm run dev` từ `D:\hoctap\NKS\demo`, truy cập `http://localhost:3001`, giữ terminal đó mở. Không đồng thời chạy thêm `npm run dev --workspace @document-rag/api` hoặc Next riêng.
+- Nếu còn báo cổng bận, kiểm tra `Get-NetTCPConnection -State Listen -LocalPort 3001,4000` rồi đối chiếu PID với tiến trình dự án trước khi dừng. Không kill mù mọi Node hoặc thay database chỉ vì lỗi port.
+
+## Đổi cổng web local sang 3001 — 2026-11-18
+
+- Cấu hình local `.env` hiện dùng `WEB_PORT=3001`, `WEB_ORIGIN=http://localhost:3001`; `API_PORT=4000`, `API_BASE_URL`/`NEXT_PUBLIC_API_BASE_URL` vẫn `http://localhost:4000/api/v1`. `.env` chứa bí mật nên không đưa vào repository. `.env.example` giữ giá trị mẫu 3000 và bổ sung ghi chú đồng bộ origin/port.
+- Chạy `npm run dev` từ root để nạp `.env` và mở cả Web/API. Chỉ mở Next hoặc chỉ sửa cổng trên thanh địa chỉ không khởi động API và không cập nhật CORS. Sau đổi WEB_ORIGIN phải restart API; thay NEXT_PUBLIC_API_BASE_URL cần restart/rebuild frontend.
+- Không chạy `next start`, `next dev` hoặc `next build` đồng thời cho cùng `apps/web/.next`. Dừng frontend cũ trước khi đổi chế độ hoặc build. Phiên `next start` cũ ở 3000 đã được dừng; web/API được khởi động lại bằng launcher root tại 3001/4000.
+- SessionStorage gắn với origin, bao gồm cổng; cần đăng nhập lại tại `http://localhost:3001/login` sau khi chuyển từ 3000. Không copy JWT giữa các origin hoặc nới backend ACL để né đăng nhập.
+- Xác minh runtime: health 200; OPTIONS `/api/v1/users` từ Origin 3001 trả 204 và `Access-Control-Allow-Origin: http://localhost:3001`. Playwright Chrome thật ở 3001 fetch `/users` với token thử không hợp lệ đọc được HTTP 401 (CORS thành công), route `/admin/users` chưa xác thực chuyển `/login?returnTo=%2Fadmin%2Fusers`. Chưa xác minh dữ liệu danh sách bằng tài khoản Admin thật.
+
+## Playwright MCP cho Codex CLI — 2026-11-18
+
+- Theo yêu cầu, đã đăng ký MCP tên `playwright` vào cấu hình Codex người dùng bằng `codex mcp add playwright -- cmd.exe /d /c npx -y @playwright/mcp@latest --browser chrome --isolated --output-dir D:/hoctap/NKS/demo/tmp/playwright-mcp`. Không thêm package vào workspace hoặc sửa lockfile. Node >= 20 và Chrome đã có trên máy.
+- `codex mcp get playwright` xác nhận enabled/stdio. `npx -y @playwright/mcp@latest --version` trả 0.0.85 tại thời điểm kiểm tra. Khi mở phiên Codex CLI mới, dùng `/mcp` để kiểm tra kết nối và yêu cầu thao tác qua các tool Playwright. Gỡ bằng `codex mcp remove playwright` nếu không dùng nữa.
+- Phiên hiện tại chưa tự nạp tool MCP vừa thêm; đã kiểm tra server thật qua stdio client tạm ở `tmp/playwright-mcp-client.cjs` (ignored), nhận initialize/tools-list và thực thi browser_navigate/click/resize/evaluate/screenshot. Đây là Playwright MCP thực tế, không phải công cụ Browser Use cũ đang lỗi kernel assets. Client tạm pin gói 0.0.85; cấu hình đã đăng ký theo latest của hướng dẫn upstream.
+- Chrome dùng context isolated, không kế thừa tài khoản Chrome cá nhân. Ảnh/snapshot và log kiểm tra nằm dưới `tmp/playwright-mcp/`. Chỉ frontend local được khởi động; chưa chạy API/worker hoặc đăng nhập tài khoản thật. Chi tiết kết quả UI ở `docs/UI_AUDIT_2026-11-18.md`.
+
+## Rà soát UI sáng/tối — 2026-11-18
+
+- Chỉ cập nhật frontend/CSS; không thêm dependency, cấu hình, migration hoặc thao tác dữ liệu. Cập nhật bản build web để nhận thay đổi popup portal/audio/profile/dashboard và responsive.
+- Bố cục chi tiết Admin chuyển từ inline cột phụ 400px sang `admin-document-layout`; tab Bản gốc có modifier `--split`, về một cột ở <= 1200px. CSS shell/menu được giới hạn để không ảnh hưởng phân trang và nội dung lồng nhau.
+- Chi tiết bằng chứng, file sửa và ma trận 22 route: `docs/UI_AUDIT_2026-11-18.md`. Các lệnh bắt buộc đều PASS nhưng browser vẫn lỗi host/kernel assets; **nghiệm thu UI thực tế còn chờ**, không coi test backend/build và phép tính màu tĩnh là E2E. Checklist thực tế ở cuối báo cáo.
+
+## Trạng thái chờ RAG, timing và nháp khi hết phiên — 2026-11-11
+
+- Deploy web/API/contracts cùng phiên bản; không thêm env/dependency, migration hoặc reindex. POST /rag/query JSON cũ vẫn dùng được; UI mới gửi Accept:text/event-stream. Reverse proxy cần cho kết nối dài theo timeout RAG/Agent, tắt response buffering/cache cho endpoint; giữ TLS/Bearer auth. Heartbeat 15s không thay deadline model. Cần thử qua đường dẫn production thật để xác nhận proxy không buffer.
+- Tìm event rag_timing theo request_id: access/keyword/embedding/vector/context/model_ms; Agent thêm planner/tools và agent_ms bao trùm. Native Ollama load/prompt/generate đổi ns→ms theo https://docs.ollama.com/api/chat . Đo cold/warm cùng câu hỏi/nguồn; không cộng agent_ms với phần con hoặc Ollama durations với model_ms. Không bật logging prompt/text để đo. Tổng 84–107s cũ chưa đủ kết luận nguyên nhân.
+- UI hiện tìm tài liệu/chuẩn bị ngữ cảnh/tổng hợp/kiểm tra nguồn. Chỉ phát result cuối; token streaming chưa bật vì giữ kiểm tra quyền sau inference. Retry-After là chờ tối thiểu khi 429; sau countdown chỉ mở nút, không tự gửi. Mạng đứt có thể server vẫn xong: kiểm tra lịch sử trước retry.
+- Không còn browser alert kép khi hết phiên; notice một lần ở login. Nháp question giữ 15 phút/cùng tab/account/path; không toàn hội thoại. Gửi thành công/Hỏi mới/logout xóa nháp; đổi account loại nháp cũ. Nháp ẩn khi chưa đăng nhập. Helper nháp xử lý lỗi storage theo best effort; không đảm bảo giữ nháp qua navigation khi storage bị chặn hoặc đầy.
+- Chưa deploy/restart vận hành hoặc đo lại hai lượt thật. Công cụ browser lỗi khởi tạo trong phiên này nên chưa xác nhận giao diện bằng browser thật; automated tests kiểm tra transport/state/helper.
+
+## Phân luồng RAG đơn giản/Agent — 2026-11-11
+
+- Build và restart backend để nhận phân luồng mới; không cần chỉnh env, deploy frontend, reindex hoặc migration. Giữ RAG_AGENT_ENABLED=true nếu cần so sánh/quan hệ nhiều bước; false tiếp tục dùng fixed RAG.
+- Thử “Thời hạn nghỉ phép?” → hybrid retrieval + generation trực tiếp; “So sánh nội dung”/“Tổng hợp các tài liệu” → Agent; metadata/xã giao không gọi model như cũ. Nhận diện bằng mẫu, không phải phân loại ngôn ngữ tổng quát. Thiếu nguồn không tự chuyển luồng; không gửi dữ liệu ra provider mới.
+- Nhánh nhanh vẫn giữ ACL/READY/scope/citation và kiểm tra tài khoản/token version trước/sau model. Khi quyền đổi, không trả câu trả lời dở. Retry JSON chỉ gửi lại khi nguồn còn quyền. Không dùng benchmark mock để cam kết thời gian; cần đo Ollama trên bộ câu hỏi VERIFIED riêng.
+- Không thay các phần OCR/Audio/UI đang có; chưa restart môi trường vận hành, deploy, commit hoặc push trong lượt này.
+
+## Chào hỏi và phản hồi xã giao trong Hỏi đáp — 2026-11-08
+
+- Sau cập nhật web/backend, thử “Xin chào”, “hello”, “Cảm ơn bạn”, “Tạm biệt”, “Bạn có thể làm gì?”. Lời chào trả “Xin chào! Tôi là trợ lý tra cứu tài liệu nội bộ. Tôi có thể giúp gì cho bạn?”. Dùng mẫu tĩnh, không tìm nguồn hoặc gọi Ollama; vẫn lưu phiên/lịch sử và áp JWT/schema/owner-session/rate/concurrency limit.
+- Nhãn trạng thái mới là `Trò chuyện` (`CONVERSATION`), không phải Không đủ nguồn/Có nguồn. Cập nhật contracts/web/backend cùng phiên bản vì bổ sung enum; không cần reindex, migration database, dependency hoặc biến môi trường mới. Ghi chú từ lần Agent trước về các enum cũ được mục này cập nhật.
+- Muốn sửa câu chữ, chỉnh bảng `replies` tại `apps/api/src/domain/rag/socialReplies.ts`; muốn thêm kiểu câu xã giao, bổ sung pattern full-match và test chống nhận nhầm câu hỏi tài liệu. Không có trang cấu hình Admin mới. Câu “Xin chào, tóm tắt tài liệu này” vẫn chạy RAG/Agent có ACL/citation; không tự trả kiến thức chung.
+- Mongo tìm anchor tài liệu gần nhất bỏ qua CONVERSATION trong cùng owner/session, để lời cảm ơn không làm mất tham chiếu tự động. Explicit context_chat_id vẫn kiểm tra như cũ; không dùng greeting để vượt owner/session/expiry. Lịch sử xã giao không phụ thuộc quyền tài liệu vì chỉ chứa phản hồi tĩnh, citations rỗng.
+- Chưa deploy/commit/push, không gọi model hoặc sửa tài liệu thật để thử nhánh này. Nội dung mới áp dụng cả User/Admin và tab Hỏi đáp trong tài liệu.
+
+## Agent tài liệu chỉ đọc trong Hỏi đáp — 2026-11-08
+
+- Bản code mới bật `RAG_AGENT_ENABLED=true` mặc định và trong `.env` local. Sau khi cập nhật/restart backend và web, dùng Hỏi đáp `/ask`, `/admin/ask` hoặc tab Hỏi đáp trong tài liệu như cũ; không có nút hoặc endpoint Agent riêng. Ví dụ: “Tìm tài liệu về nghỉ phép, đọc và so sánh các quy định, rồi cho biết quan hệ thay thế đã xác nhận”. Tab trong một tài liệu giữ nguyên scope một tài liệu.
+- Model `OLLAMA_CHAT_MODEL` cần hỗ trợ native tools (đã kiểm tra qwen3.5:4b đã cài có capabilities tools). Giữ embedding/prefix/index Ollama hiện có. Không cần dependency hoặc reindex/migration tài liệu để thêm Agent. Chưa tự thay deployment production hoặc commit/push.
+- Cấu hình mới: `RAG_AGENT_MAX_STEPS=6`, `RAG_AGENT_MAX_TOOL_CALLS=8`, `RAG_AGENT_TIMEOUT_MS=300000`, `RAG_AGENT_MAX_TOOL_RESULT_CHARS=6000`, `RAG_AGENT_MAX_EVIDENCE=12`. Context/output/model timeout/concurrency/rate dùng các RAG_* hiện có. Khi bật, bước tối đa 20, calls tối đa 50, evidence tối đa 100, tổng timeout tối đa 900000 ms, tool result từ 512 đến RAG_MAX_CONTEXT_TOKENS*4 ký tự. Giữ các giới hạn phù hợp máy; không tăng vô hạn để che lỗi model.
+- `RAG_AGENT_ENABLED=false` quay lại fixed RAG, vẫn dùng Ollama. Agent lỗi hoặc hết budget trả 503 an toàn và lưu FAILED; không tự chuyển Gemini. Thiếu nguồn/nguồn bị thu hồi trả NO_CONTEXT; nhu cầu chưa rõ dùng câu hỏi làm rõ cố định. Simple metadata/catalog vẫn đi nhánh xác định cũ.
+- Deploy web/backend cùng phiên bản vì Citation có `chunk_id: string|null`, source_kind CHUNK/METADATA/RELATION và relation_id/related_document_id tùy nguồn. Không tạo chunk giả. Adapter Mongo đọc record cũ không cần sửa; lịch sử kiểm tra lại ACL mọi nguồn, không trả excerpt quan hệ nếu mất quyền đích. Không lưu transcript/tool args hoặc chain of thought; chỉ giữ lịch sử hỏi đáp theo quyền như trước.
+- Native smoke đã chạy Ollama thật trên dữ liệu tổng hợp hai tài liệu: tự chọn search_documents → read_document cho cả hai → get_document_relations → dừng → final JSON; trả đúng 12/14 ngày và NP.02 REPLACES NP.01 với citation CHUNK/RELATION. Lần thử khoảng 165 giây trên máy hiện tại; chưa coi là nghiệm thu độ chính xác/hiệu năng dữ liệu doanh nghiệp. Phép thử không đọc/ghi tài liệu thật hoặc tạo quan hệ mới.
+- Kiểm tra cuối: lint/typecheck/unit (569 tests)/integration (215 tests)/build đều PASS; OpenAPI parse và diff check PASS. Generation mẫu sau cập nhật prompt hiển thị đúng mã tài liệu NP.01/NP.02, không đưa ID Mongo vào answer. Lỗi hết budget từng câu hỏi không được tính là provider outage để tránh mở circuit chung do câu hỏi quá dài.
+- Tài liệu kỹ thuật: `features/F07-read-only-agent.md`, ADR-036, OpenAPI/Data Model/Security đã cập nhật. User/Admin vẫn dùng cùng UI Hỏi đáp; không có công cụ quản trị hoặc tự theo URL.
+
+## Gỡ nút tạo lại chỉ mục trên trang Admin — 2026-11-08
+
+- Người dùng xác nhận tất cả tài liệu đã lập lại chỉ mục và yêu cầu gỡ nút khỏi giao diện. Sau khi cập nhật bản web, trang chi tiết Admin không còn nút/hướng dẫn/thông báo riêng của thao tác này.
+- API `POST /documents/{id}/process/reindex` vẫn giữ quyền Admin và các kiểm thử hiện có. Cơ chế theo dõi trạng thái xử lý/tóm tắt chung được giữ lại.
+- Không thay dữ liệu, vector, cấu hình Ollama hoặc chạy lại reindex trong lượt gỡ nút. Không thêm dependency, endpoint, schema hoặc biến môi trường; chưa deploy/commit/push.
+
+## Chuyển AI tài liệu về Ollama — 2026-11-08
+
+- ADR-035 thay thế toàn bộ hướng dẫn Gemini runtime bên dưới. Không thay Audio Version/TTS. Không cần npm dependency hoặc Gemini API key cho embedding/OCR/Summary/RAG; các biến Gemini cũ không còn được app sử dụng.
+- `.env.example` và `.env` local chọn `AI_SUMMARY_PROVIDER=ollama`, `RAG_LLM_PROVIDER=ollama`, `OLLAMA_BASE_URL=http://127.0.0.1:11434`, `OLLAMA_CHAT_MODEL=qwen3.5:4b`, `OLLAMA_OCR_MODEL=qwen3.5:4b`, `OLLAMA_EMBEDDING_MODEL=nomic-embed-text-v2-moe:latest`, `EMBEDDING_DIMENSIONS=768`. `ollama show` phải có completion/vision cho chat/OCR và embedding cho model vector. Các model này đã cài trên máy hiện tại.
+- `OLLAMA_CONTEXT_LENGTH=8192`, `OLLAMA_TIMEOUT_MS=60000`, Summary/RAG timeout 120000 ms, OCR timeout 180000 ms và `RAG_MAX_CONCURRENT_REQUESTS=1` là cấu hình khởi đầu local. OCR bật; cần kiểm thử scan/bảng thực tế trước nghiệm thu. Nomic v2 context 512 token, chunk mẫu 120 từ/overlap 20; không dùng lại cấu hình chunk 700 từ một cách mặc định. `truncate:false` làm đầu vào quá dài thất bại rõ ràng, không cắt âm thầm; giảm chunk nếu gặp giới hạn trên tài liệu thực tế.
+- Cấu hình `OLLAMA_QUERY_PREFIX="search_query: "`, `OLLAMA_DOCUMENT_PREFIX="search_document: "` cho Nomic v2, giữ khoảng trắng cuối bằng dấu nháy trong `.env`. Query/document adapter tách riêng; không sửa nội dung chunk/citation để thêm prefix. Theo model card https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe . Khi đổi prefix phải reindex cả chunk cùng model trước đó. Kiểm tra thật đã đạt vector 768, JSON RAG có nguồn, summary và OCR ảnh tiếng Việt; cold load trên máy hiện tại chậm (tổng smoke khoảng 379 giây), chưa phải benchmark dataset.
+- Restart backend sau khi đổi environment. Chưa redeploy cloud; host Express ở cloud phải dùng endpoint Ollama phù hợp, không dùng localhost của laptop. Không bật endpoint public thiếu kiểm soát truy cập.
+- Migration: snapshot/backup vận hành theo quy trình hiện có; Admin reindex từng tài liệu READY qua `POST /documents/{id}/process/reindex`, chờ READY và kiểm tra `embedding_model=OLLAMA_EMBEDDING_MODEL`, dimension 768, Summary model local và nội dung/checksum/quyền không đổi. Thiếu canonical content thì dừng tài liệu đó để xử lý riêng. Không chạy re-extract chỉ để đổi vector. Ngưỡng/vector quality cần đo lại trên câu hỏi VERIFIED. Luồng reindex hiện có giữ 401/403/404/409/validation/lease; không thêm API hoặc schema.
+- Kiểm tra read-only trước migration: Atlas index `document_chunks_vector_idx` READY, cosine, 768 chiều, filter document_id; database có 5 tài liệu READY, 399 chunk Gemini và 16 chunk nomic. Chưa tự thay vector dữ liệu thật trong bước đổi runtime: phải chuyển backend vận hành trước để không làm bản Gemini đang chạy mất nguồn. Keyword vẫn độc lập; semantic/RAG cần reindex để phủ đủ dữ liệu.
+
+## Gỡ Web Speech và phân biệt icon Audio — 2026-11-06
+
+Triển khai frontend để bỏ phần Đọc bằng trình duyệt ở User/Admin và nhận icon replay/repeat riêng cho hai nút Phát lại từ đầu/Lặp lại nội dung (kể cả player public). Không cần env, API hoặc migration mới; Audio Version và tiến độ tạo giữ nguyên. Hướng dẫn bật Web Speech bên dưới là lịch sử, không còn áp dụng.
+
+## Tiến độ tạo Audio Version — 2026-11-06
+
+- Triển khai API/contracts/frontend cùng phiên bản để hiện thanh tiến độ tại phần tạo âm thanh của Admin. `document_audio.total_sections` là optional; không cần migration/index/dependency/env mới. Generation mới lưu tổng số phần khi claim, mỗi lần lưu section cập nhật số đã xong; Admin GET/POST nhận `generation_progress` trong PENDING/PROCESSING còn lease. USER/public không nhận dữ liệu tiến độ.
+- UI kiểm tra trạng thái sau mỗi 3 giây, chờ request trước hoàn tất mới gửi request sau; quay lại trang đọc tiến độ từ server. Phần trăm theo số section, không phải thời gian chạy CPU; một section dài có thể giữ nguyên phần trăm khá lâu. Đủ phần thì giữ 99% và báo đang hoàn tất đến khi READY. Bản ghi đang chạy từ code cũ chỉ có thanh không xác định phần trăm. Lỗi/partial/lease hết hạn giữ luồng thông báo cũ; Play không gọi thêm TTS.
+
+## VieNeu v3 Nano CPU local — ADR-034, 2026-11-06
+
+- Đã nối `VIENEU_*` vào config/API catalogue Audio Version; cloud mặc định `VIENEU_TTS_ENABLED=false`. Local `.env` bật riêng với Python `.runtime/vieneu/Scripts/python.exe`, runner `scripts/vieneu/runner.py`, model `var/tts/vieneu-nano`, preset Minh Quân, 4 threads/8 steps/120s. Giữ nguyên key và flag provider khác. Không cần npm dependency hoặc migration.
+- Runtime riêng đã có `vieneu==3.8.3`, ONNX Runtime CPU; tải đủ sáu artifact (~269 MB), revision `aba295eb96a6fa6003ebe417cc1f2802a7adc1dc`, ghi vào VIENEU_MODEL_ID. `--check` PASS, không Torch/CUDA, `model_loaded=false`. Download đã chuyển sang HTTPS thường bằng HF_HUB_DISABLE_XET=1 sau khi Xet treo. Runtime/model nằm trong thư mục gitignored.
+- Restart API để nạp `.env`; Admin mở tài liệu READY → Âm thanh → chọn **VieNeu Nano CPU · Minh Quân** → Tạo phiên bản âm thanh. Giọng có ID `vieneu__vi-nano`. Chỉ thao tác tạo/tạo lại mới chạy CPU; status/play không nạp model. Mỗi section tải model rồi thoát, một tiến trình/Node; nhiều replica cần giới hạn tài nguyên riêng. Không tự fallback sang ElevenLabs.
+- Hướng dẫn cài host khác, Linux và các biến: `scripts/vieneu/README.md`, `.env.example`. Thay model phải đổi VIENEU_MODEL_ID; lease phải lớn hơn timeout. Model chưa được nạp/chạy inference hoặc nghe thử; chưa restart API đang chạy, chưa deploy/commit/push. Không tạo giọng bằng dữ liệu thật trong quá trình cài.
+
+## ElevenLabs: nghe phần đã tạo thành công — 2026-11-06
+
+- Triển khai API và frontend cùng contract mới `DocumentAudio.is_partial?`; không cần dependency, biến môi trường hoặc migration. Generation mới lỗi giữa chừng giữ phần đã lưu thành READY chưa đầy đủ nếu ACL/nguồn/lease còn hợp lệ. Không tự phục hồi record FAILED cũ; có thể tạo lại qua luồng hiện có, việc tạo lại gọi provider và có thể dùng credit.
+- Player nội bộ/public có thông báo chưa đầy đủ, chỉ phát/transcript các section có thật; nhấn Play không gọi ElevenLabs. Tạo lại giữ bản dở trong lịch sử. Không mở rộng public grant; không tự tiếp tục từ chỗ dừng.
+
+## Đọc tài liệu bằng trình duyệt — 2026-11-06
+
+- Triển khai frontend rồi mở tài liệu READY ở User/Admin → Âm thanh → Đọc bằng trình duyệt → Đọc. Có tạm dừng, tiếp tục và dừng; không cần biến môi trường mới, backend provider hoặc migration. Audio Version vẫn dùng cấu hình hiện có.
+- Giọng và hỗ trợ tiếng Việt phụ thuộc browser/OS, có thể dùng dịch vụ online của thiết bị. Không tạo/tải file từ Web Speech; public share tiếp tục nghe file đã lưu theo grant. Cần nghe thử trên browser/thiết bị thật để nghiệm thu giọng.
+
 ## Cập nhật hồ sơ NKS — 2026-10-18
 
 - gender gửi NKS dùng 0 = Nam, 1 = Nữ theo xác nhận người dùng; client cũ male/female được adapter chuyển đổi. Hồ sơ trả gender dạng số được chuyển thành chuỗi cho client. Không cần biến môi trường hoặc migration mới; triển khai API cùng frontend và tải lại trang hồ sơ để dùng radio mới.
@@ -264,3 +398,21 @@ Deploy Web/API/contracts đồng bộ. Tab Âm thanh chọn bản đã lưu đ�
 Nếu trạng thái FAILED báo hết hạn mức: mở tài khoản ElevenLabs tương ứng key đang cấu hình, kiểm tra credit còn lại và giới hạn usage của API key. Cần phục hồi hạn mức hợp lệ hoặc cấu hình key có quyền Text to Speech và đủ hạn mức; restart API nếu đổi key rồi bấm Thử lại. Không sửa model/voice chỉ vì nhận quota_exceeded. API có thể trả HTTP 401 cho quota; phải đọc mã detail.status, không kết luận mọi 401 là key sai. Adapter chỉ ánh xạ mã allowlist sang thông báo cố định, không lưu/log upstream message. Bản READY cũ vẫn được giữ và phát; không tự retry job FAILED. Lời gọi thử local ngày 2026-10-06 nhận 401 quota_exceeded, chưa tạo file thật thành công.
 
 Cập nhật chẩn đoán credit: quota_exceeded nghĩa hạn mức khả dụng không đủ cho yêu cầu, không đồng nghĩa balance bằng 0. Lời gọi local với key trong .env ngày 2026-10-06 được ElevenLabs báo quota 10000, remaining 8, required 9; endpoint thường và timestamps giống nhau. Khi dashboard cho số khác, kiểm tra đúng tài khoản/workspace/key và xem % là used hay remaining. Thông báo mới chỉ trích xuất remaining/required là số nguyên an toàn từ mẫu quota; không đưa raw response vào metadata/log. Job FAILED cũ giữ thông báo lúc thất bại; bấm Thử lại sau khi xử lý hạn mức để nạp thông báo hiện tại.
+## F04 — Vận hành file lớn và worker nền (2026-11-10)
+
+- Restart API để nạp worker và cấu hình mới. Không cần dependency hay migration bắt buộc; field tùy chọn tương thích dữ liệu cũ. Không tự reset trạng thái tất cả tài liệu hoặc gọi reextract hàng loạt.
+- `PROCESSING_CONCURRENCY=1`: giới hạn số file chạy đồng thời trong một API process, tránh quá tải RAM/Ollama. Tăng sau khi đo tài nguyên thực tế. `PROCESSING_EMBEDDING_BATCH_SIZE=32`: số đoạn tối đa/request; giảm nếu model hoặc RAM không chịu được. Không tăng giới hạn upload trong thay đổi này.
+- `PROCESSING_SWEEP_INTERVAL_MS=15000`: quét backlog Mongo và recover lease đã hết hạn; `PROCESSING_STALE_MINUTES` hiện có là khoảng lease, heartbeat gia hạn mỗi 1/3 khoảng này. JWT TTL không giới hạn thời gian xử lý file.
+- `PROCESSING_MAX_RECOVERIES=3`: số lần tự phục hồi sau lease hết hạn; vượt ngưỡng ghi `PROCESSING_RECOVERY_EXHAUSTED`, Admin kiểm tra host/storage/provider rồi bấm xử lý lại. 0 nghĩa không tự phục hồi. Lỗi provider/parser thường vẫn FAILED, không tự retry vô hạn. Các file đã FAILED/PROCESSING_STALE từ bản cũ cần Admin retry một lần.
+- `PDF_TABLE_EXTRACTION_TIMEOUT_MS=60000`: giới hạn một lần gọi helper Camelot; timeout dùng layout parser hiện có. OCR vẫn theo cấu hình riêng. Checkpoint extraction lưu sau khi bóc tách xong toàn tài liệu; nếu bị tắt giữa extraction thì phải bóc tách lại. Embedding checkpoint theo từng batch, tái dùng chỉ khi hash/model/dimensions hợp lệ.
+- Host API, MongoDB và private storage phải bền vững/hoạt động. Máy chủ sleep/tắt thì Node không thể tiếp tục chạy; tác vụ chờ khi host sống lại và lease hết hạn để được recover. Dùng host chạy liên tục cho file lớn. Không tự đổi gói hosting hoặc triển khai trong lượt này. Cần đo thời gian/RAM trên file lớn thật; chưa có số liệu tốc độ trước/sau để cam kết hệ số tăng tốc.
+- Upload có byte progress riêng; sau 100% byte có thể còn chờ server lưu tệp. Danh sách và chi tiết Admin hiển thị processing percent theo stage cùng đơn vị thật; đây là estimate công việc, không phải ETA. Sau nhận tệp có thể rời trang/đăng xuất, không giữ trình duyệt để duy trì job.
+- Tab Nội dung Admin/User tự dàn lại bản đọc từ canonical: heading/mục lục/nhóm trang/bảng, hiển thị thêm từng 8 mục; tìm kiếm mở mọi mục để giữ navigation. Không sửa tệp gốc/raw/canonical hoặc tạo revision mới, nên tài liệu READY cũ có giao diện mới ngay. UI đọc public không bật reflow này.
+## OCR CPU/GPU — 2026-11-10
+
+- Restart API để áp dụng pipeline và `.env` OCR mới. Không restart/đổi cấu hình toàn hệ thống Ollama hoặc tải thêm model. Model giữ `qwen3.5:4b` theo cấu hình local có sẵn.
+- Local: `OCR_PREFETCH_PAGES=2`, `OCR_MAX_CONCURRENT_REQUESTS=1`, `OCR_CONTEXT_LENGTH=4096`, `OCR_NUM_THREADS=6`, `OCR_GPU_LAYERS=-1`, `OCR_KEEP_ALIVE_SECONDS=300`. `.env.example` để context=0, threads=0 (kế thừa/tự chọn) cho các host khác; GPU=-1 là bỏ override, không phải tắt GPU. `num_gpu` chỉ gửi khi giá trị không âm, 0 ép CPU. Các thiết lập chỉ đi vào request OCR, không đổi RAG/Summary.
+- CPU dựng/nén JPEG bằng native async encoder; prefetch chồng chuẩn bị trang sau lên inference trang trước. Ollama tự quyết định CPU/GPU offload. Shared provider semaphore giới hạn toàn process, không phải mỗi file. Chỉ tăng OCR concurrency sau khi đo VRAM/RAM và Ollama có khả năng phục vụ parallel; không tự chỉnh `OLLAMA_NUM_PARALLEL` toàn máy.
+- Giữ giới hạn trang/ảnh và độ phân giải JPEG hiện có. Không đổi OCR prompt, không viết lại/chỉnh nghĩa nội dung. Context nhỏ có thể không đủ cho trang dày: `done_reason=length` bị từ chối để không lưu text thiếu; tăng OCR_CONTEXT_LENGTH rồi xử lý lại nếu gặp trường hợp này.
+- Đã thử local với ảnh chữ tổng hợp tự tạo, không gửi nội dung doanh nghiệp: lượt đầu khoảng 17,9s gồm nạp model, các lượt nóng khoảng 1,1–1,8s. Đây không phải đo trước/sau cùng trạng thái. PDF scan tổng hợp 2 trang JPEG đi qua extractor/Ollama thật nhận đúng marker 2/2 trang, các lượt khoảng 3,9–9,3s (gồm renderer/import và bước helper). `ollama ps` báo 50% CPU/50% GPU, context4096; nvidia-smi khoảng2621MiB VRAM. Không coi đây là benchmark cho file lớn thực tế.
+- Script thử cục bộ ở `tmp/ocr-runtime-smoke.cjs` (ignored, không cần deploy); đọc cấu hình local, tạo ảnh/PDF thử và chỉ in số liệu/marker đúng-sai, không log text hoặc secret. Bộ render OCR dùng PDF.js hiện có mở lazy một lần/file, đóng sau drain; tránh lỗi legacy JPEG `Image is not defined`.

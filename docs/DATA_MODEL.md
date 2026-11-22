@@ -1,5 +1,11 @@
 # Mô hình dữ liệu MongoDB
 
+F07 timing/transport 2026-11-11: không thêm field/collection/index trong MongoDB. Duration theo bước chỉ là log vận hành allowlist, không ghi vào chats; SSE result tiếp tục dùng RagResponse/Chat hiện có. Nháp câu hỏi là trạng thái browser sessionStorage cùng tab/account/path với TTL 15 phút, không thuộc mô hình dữ liệu server và không chứa response/citation/context/JWT trong record nháp.
+
+Cập nhật hội thoại xã giao 2026-11-08: chats.status bổ sung `CONVERSATION` cho phản hồi tĩnh chào/cảm ơn/tạm biệt/hỏi khả năng trợ lý. Các lượt này không có nguồn tài liệu: citations/retrieved_chunk_ids rỗng, không lưu answer_document_ids hoặc llm provider/model. Được lưu trong phiên/lịch sử/TTL hiện có; không cần quyền tài liệu để hiển thị lại lời chào cố định. Truy vấn lấy anchor tài liệu gần nhất trong owner/session bỏ qua CONVERSATION để lời cảm ơn không làm mất tham chiếu tài liệu. Không rewrite hoặc migrate record cũ.
+
+Cập nhật Agent chỉ đọc 2026-11-08 / ADR-036: giữ collection chats, không lưu transcript/tool arguments. Lượt Agent COMPLETED lưu `answer_document_ids` gồm mọi tài liệu đã đưa vào kết quả công cụ (kể cả metadata/nguồn không trích dẫn và cả hai đầu quan hệ); `retrieved_chunk_ids` chỉ chứa ID chunk thật. Nguồn METADATA/RELATION lưu snapshot trong citation có loại nguồn và `chunk_id=null`; quyền của tất cả nguồn được kiểm tra lại khi đọc lịch sử. Nhánh metadata xác định CATALOG vẫn chỉ lưu thông báo chung theo quy tắc bên dưới. Không rewrite lịch sử cũ hoặc reindex tài liệu vì thêm Agent.
+
 ## 1. Quy ước chung
 
 - Định danh dùng `ObjectId` và trả ra API dưới dạng string.
@@ -102,6 +108,16 @@ Chỉ mục: unique `{ code: 1 }`.
   version?: string;
   status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
   processing_attempts: number;
+  processing_progress?: {          // DTO chỉ Admin; estimated stage progress
+    stage: "READING" | "EXTRACTING" | "NORMALIZING" | "CHUNKING" | "EMBEDDING" | "SUMMARIZING" | "COMPLETED";
+    percent: number;               // integer 0..100; 100 chỉ cùng commit READY
+    completed_units?: number;      // extraction pages / persisted embedding chunks
+    total_units?: number;
+    updated_at: string;            // ISO 8601, mốc tiến độ gần nhất
+  };
+  processing_recoveries?: number;   // thiếu = 0; chỉ tăng khi recover lease hết hạn
+  processing_resume?: boolean;      // internal, không trả DTO
+  processing_checkpoint_attempt?: number; // canonical checkpoint đã lưu, internal
   processing_lease_id?: string;
   processing_lease_expires_at?: Date;
   processing_started_at?: Date;
@@ -257,6 +273,7 @@ Chỉ mục:
   embedding: number[];
   embedding_model: string;
   processing_attempt: number;       // attempt đã tạo chunk; dùng loại kết quả worker cũ
+  embedding_fingerprint?: string;   // SHA-256 model/dimensions/enabled/document prefix; checkpoint chỉ reuse khi khớp
   created_at: Date;
 }
 ```
@@ -270,7 +287,7 @@ Chỉ mục:
 
 `document_chunks` là dữ liệu dẫn xuất để tìm kiếm và có thể xóa/tạo lại từ `document_contents`. Không sửa chunk trực tiếp. Không coi metadata quyền trong chunk là nguồn sự thật độc lập. Quyền hiện hành được xác định từ Document; nếu denormalize để tối ưu, F02/F06 phải có cơ chế đồng bộ và test chống quyền cũ.
 
-Sau ADR-022, chunk mới có `embedding_model=GEMINI_EMBEDDING_MODEL` và `embedding` đúng `EMBEDDING_DIMENSIONS`. Chunk Ollama cũ phải được reindex từ `document_contents`; cùng số chiều không làm hai vector model tương thích.
+Sau ADR-035 (2026-11-08), chunk mới có `embedding_model=OLLAMA_EMBEDDING_MODEL` và `embedding` đúng `EMBEDDING_DIMENSIONS`. Chunk Gemini cũ phải được reindex từ `document_contents`; cùng số chiều không làm hai vector model tương thích. Lịch sử `llm_provider=gemini` giữ nguyên; lượt mới dùng `ollama`. Không đổi schema hoặc sửa lại lịch sử.
 
 Khi dựng DTO search/citation, `page_number` trong OpenAPI lấy từ `page_from`; `source_location` dùng cho DOCX hoặc vị trí không có số trang. Không được tự tạo số trang nếu parser không cung cấp.
 
@@ -374,12 +391,15 @@ Chỉ mục: unique `{ document_id: 1, processing_attempt: 1 }`. Worker phải c
   content_hash: string;
   content_revision: number;
   source_checksum_sha256: string;
+  processing_attempt?: number;     // fence checkpoint canonical; worker cũ không ghi đè attempt mới
   created_at: Date;
   updated_at: Date;
 }
 ```
 
 Unique index `{ document_id: 1 }`. Đây là source of truth cho nội dung có cấu trúc dùng để lập chỉ mục. Admin update dùng compare-and-set theo `structured_document.revision`; không ghi đè `document_extractions.raw_text` hoặc tệp gốc. Sau khi sửa, document chuyển `PENDING` với `processing_source=CONTENT`; worker tái tạo chunk/embedding từ `document_contents` rồi chỉ chuyển `READY` khi `indexed_content_revision=content_revision`.
+
+Theo ADR-037, worker lưu canonical checkpoint trước khi embedding, đánh dấu attempt trên document và contents. Chunk checkpoint cùng collection `document_chunks`, mang model/hash/attempt và chỉ truy vấn nội bộ worker; trạng thái PROCESSING/PENDING/FAILED không tham gia Search/RAG. Hoàn tất kiểm tra đúng số chunk thuộc attempt hiện tại trước commit READY. Missing field trên record cũ không yêu cầu migration; marker không được đưa ra DTO. Chỉ field tiến độ allowlist được trả cho Admin sau ACL.
 
 Với PDF, reading order phải được dựng từ physical line, region/column và alignment trước canonicalization; cấm sort toàn bộ element theo `y/x` rồi nối text. `bbox` canonical là union phục vụ hiển thị, còn `source_bboxes` và `source_line_ids` giữ hình học từng dòng để audit/định vị. Với bảng, `rows` giữ ma trận raw để đối chiếu; `headers` và `normalized_rows` mới là canonical semantic/display source và viewer không được ưu tiên `rows` khi canonical rows tồn tại. Cell rỗng thật vẫn tồn tại với span `1x1`; vị trí bị merged cell phủ không sinh cell giả. Bảng continuation trên trang kế tiếp được gộp khi header/schema trùng, nhưng mỗi row vẫn giữ page, source element và source row index. Rule repair không đủ chắc chắn phải giữ raw cells và đặt `needs_review`.
 
@@ -424,7 +444,7 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
   user_id: ObjectId;
   question: string;
   answer?: string;
-  status: "COMPLETED" | "CATALOG" | "NO_CONTEXT" | "FAILED";
+  status: "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT" | "FAILED";
   retrieved_chunk_ids: ObjectId[];
   answer_document_ids?: ObjectId[]; // toàn bộ nguồn vào câu trả lời RAG, kể cả nguồn không được trích dẫn; metadata cụ thể lưu tài liệu được trả
   citations: Array<{
@@ -434,7 +454,10 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
     version?: string;
     page_number?: number;
     source_location?: string;
-    chunk_id: ObjectId;
+    chunk_id: ObjectId | null; // null khi nguồn là metadata/quan hệ cấp tài liệu
+    source_kind?: "CHUNK" | "METADATA" | "RELATION"; // thiếu trên record cũ = CHUNK
+    relation_id?: ObjectId;
+    related_document_id?: ObjectId; // lịch sử phải lọc quyền cả tài liệu này
     excerpt: string;
   }>;
   retrieval_config: {
@@ -497,11 +520,15 @@ Không đưa password, JWT, secret, toàn bộ nội dung tài liệu, embedding
 ## 12. Quy tắc xóa và xử lý lại
 
 - Xóa document: ghi `deleted_at`, `deleted_by`, `cleanup_pending=true` trước để ẩn tài liệu ngay, sau đó enqueue cleanup tệp/chunk/relation. Thành công đặt `cleanup_pending=false`; thất bại giữ cờ và mã lỗi an toàn để tiến trình khởi động/maintenance retry. HTTP 204 chỉ xác nhận logical delete, không tuyên bố tệp vật lý đã bị hủy ngay.
-- Retry chỉ từ `FAILED`: chuyển lại `PENDING`, enqueue một job; worker claim bằng lease, tăng `processing_attempts`, xóa chunk dở dang rồi xử lý lại. Request retry đồng thời phải tạo tối đa một attempt mới.
+- Retry chỉ từ `FAILED`: chuyển lại `PENDING`, reset recovery count, enqueue một job; worker claim bằng lease, tăng `processing_attempts`, dùng lại checkpoint canonical/vector hợp lệ của đợt gián đoạn nếu có. Request retry đồng thời phải tạo tối đa một attempt mới. `PROCESSING` hết lease được worker sweep định kỳ requeue có giới hạn theo ADR-037; không phụ thuộc phiên người dùng.
 - Demo 1 không re-index document `READY`. Đổi model hoặc cấu hình chunking trên dữ liệu đã READY cần migration/feature riêng.
 - Chỉ chuyển `READY` sau khi số chunk và embedding hợp lệ đã được lưu đầy đủ.
 
 ## 13. document_audio (F03.3)
+
+Tiến độ tạo âm thanh: record hiện hành có `total_sections?: number` nguyên dương, được lưu khi claim generation từ số phần canonical đã chia; số phần đã hoàn thành là `sections.length` đã persist. Không lưu trong retained_versions và xóa khỏi record khi bắt đầu cleanup/xóa Audio. Record cũ không cần migration. DTO Admin có `generation_progress?: { completed_sections, total_sections }` chỉ khi PENDING/PROCESSING còn lease và biết tổng số phần; USER/public không nhận field này. Không trả transcript/đường dẫn của phần đang xử lý. Tiến độ phần không phải thời gian ước tính; cần kiểm tra nguồn/quyền lần cuối trước READY.
+
+Từ 2026-11-06, Audio Version có `is_partial?: boolean` (kể cả trong `retained_versions`); thiếu trường tương đương false. Khi tạo giọng bị lỗi sau ít nhất một section đã lưu, worker kiểm tra lại ACL, READY, revision/source hash và CAS/lease rồi lưu READY với `is_partial: true`, `error` an toàn và chỉ các section/timing đã lưu thành công. Không có section hoặc nguồn/quyền/lease không hợp lệ thì không công bố bản dở. Tạo lại giữ bản dở trong lịch sử như các bản READY khác; yêu cầu tạo không tái sử dụng bản dở như một bản đầy đủ. Không tự gọi lại provider hoặc tiếp tục generation; Play phát phần đã lưu.
 
 Một record hiện hành cho mỗi document, unique index `{ document_id: 1 }`. `_id`, `document_id`, `created_by` dùng ObjectId; `id` là UUID generation mới mỗi lần tạo lại/xóa. Không TTL-delete record vì cần giữ tham chiếu file để cleanup.
 

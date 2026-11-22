@@ -1,10 +1,10 @@
 "use client";
 
-import type { DocumentAudioResponse, StructuredDocumentDto } from "@document-rag/contracts";
+import type { DocumentAudioResponse } from "@document-rag/contracts";
 import { useCallback, useEffect, useState } from "react";
 import StoredDocumentAudioPlayer from "./StoredDocumentAudioPlayer";
 
-interface Props { apiBase: string; documentId: string; title: string; text: string; structuredDocument?: StructuredDocumentDto | null; token: string }
+interface Props { apiBase: string; documentId: string; title: string; token: string }
 
 export default function DocumentAudioPlayer({ apiBase, documentId, title, token }: Props) {
   const [status, setStatus] = useState<DocumentAudioResponse["data"]>();
@@ -26,8 +26,17 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
   const versions = status?.versions ?? (status?.audio?.status === "READY" ? [status.audio] : []);
   const selectedAudio = versions.find((item) => item.id === selectedVersion) ?? versions[0];
   const processing = status?.audio?.status === "PENDING" || status?.audio?.status === "PROCESSING";
+  const generationProgress = status?.audio?.generation_progress;
+  const generationPercent = generationProgress ? Math.min(99, Math.floor(generationProgress.completed_sections / generationProgress.total_sections * 100)) : undefined;
   const statusLabel = status?.audio ? ({ PENDING: "Chờ tạo", PROCESSING: "Đang tạo", READY: "Sẵn sàng", FAILED: "Tạo thất bại" })[status.audio.status] : "Chưa tạo";
-  useEffect(() => { if (!processing) return; const controller = new AbortController(); const timer = window.setInterval(() => void load(controller.signal), 3000); return () => { window.clearInterval(timer); controller.abort(); }; }, [load, processing]);
+  useEffect(() => {
+    if (!processing) return;
+    const controller = new AbortController();
+    let timer: number;
+    const poll = async () => { await load(controller.signal); if (!controller.signal.aborted) timer = window.setTimeout(() => void poll(), 3000); };
+    timer = window.setTimeout(() => void poll(), 3000);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [load, processing]);
   async function change(method: "POST" | "DELETE", audioId?: string) {
     setBusy(true); setError(""); setMessage("");
     if (method === "POST" && selectedAudio) setSelectedVersion(selectedAudio.id);
@@ -44,7 +53,7 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
     {error && <p role="alert" className="document-audio-error">{error} <button type="button" onClick={() => void load()}>Tải lại</button></p>}
     {!loading && status && <>
       {!status.audio && !versions.length && <section className="document-audio-empty"><h3>Chưa có phiên bản âm thanh</h3><p>{status.can_manage ? "Tạo một phiên bản âm thanh từ nội dung hiện tại để người đọc nghe lại." : "Người quản lý chưa tạo phiên bản âm thanh cho tài liệu này."}</p></section>}
-      {processing && <p className="audio-version-notice" role="status">Đang tạo phiên bản âm thanh… Bạn có thể rời trang và quay lại sau.</p>}
+      {processing && !status.can_manage && <p className="audio-version-notice" role="status">Đang tạo phiên bản âm thanh… Bạn có thể rời trang và quay lại sau.</p>}
       {status.audio?.status === "FAILED" && <p role="alert" className="document-audio-error">{status.audio.error ?? "Không thể tạo âm thanh. Hãy thử lại."}</p>}
       {versions.length > 0 && <section className="audio-version-selector"><label>Bản âm thanh đã lưu<select value={selectedAudio?.id ?? ""} onChange={(event) => setSelectedVersion(event.target.value)}>{versions.map((item, index) => <option key={item.id} value={item.id}>{index === 0 ? "Mới nhất" : `Bản ${versions.length - index}`} · {item.voice_name} · {new Date(item.created_at).toLocaleString("vi-VN")}</option>)}</select></label><p>{versions.length} bản đã lưu. Chọn một bản để nghe lại.</p></section>}
       {selectedAudio && <StoredDocumentAudioPlayer key={selectedAudio.id} audio={selectedAudio} title={title} sectionBase={`${endpoint}/${selectedAudio.id}/sections`} token={token} />}
@@ -52,6 +61,11 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
         <div className="audio-management-heading"><h3>Phiên bản âm thanh</h3><span className={`audio-version-badge audio-version-badge-${status.audio?.status.toLowerCase() ?? "empty"}`}>{statusLabel}</span></div>
         <div className="audio-management-body">
           <p className="audio-management-description">Chọn giọng đọc để tạo âm thanh. Các bản cũ được giữ lại cho đến khi bạn xóa.</p>
+          {processing && <div className="audio-generation-progress">
+            <p className="audio-generation-progress-label" role="status">{generationProgress ? `Đã tạo ${generationProgress.completed_sections}/${generationProgress.total_sections} phần · ${generationPercent}%` : "Đang chuẩn bị tạo âm thanh…"}</p>
+            <progress max={100} value={generationPercent} aria-label="Tiến độ tạo âm thanh" aria-valuetext={generationProgress ? `Đã tạo ${generationProgress.completed_sections} trên ${generationProgress.total_sections} phần` : "Đang xử lý"} />
+            <p className="audio-generation-progress-hint">{generationProgress && generationProgress.completed_sections === generationProgress.total_sections ? "Đang hoàn tất và kiểm tra bản âm thanh…" : "Tiến độ cập nhật sau mỗi phần đã tạo và lưu thành công."} Bạn có thể rời trang và quay lại sau.</p>
+          </div>}
           <div className="audio-management-form"><label className="audio-management-voice">Giọng đọc<select value={voice} disabled={busy || processing || !status.can_generate} onChange={(event) => setVoice(event.target.value)}>{!status.voices.length && <option value="">Chưa cấu hình giọng đọc</option>}{["piper__", "elevenlabs__", "other"].map((group) => { const voices = status.voices.filter((item) => group === "other" ? !item.id.startsWith("piper__") && !item.id.startsWith("elevenlabs__") : item.id.startsWith(group)); return voices.length ? <optgroup key={group} label={group === "piper__" ? "Piper nội bộ" : group === "elevenlabs__" ? "ElevenLabs" : "Giọng đọc"}>{voices.map((item) => <option key={item.id} value={item.id}>{item.name.replace(/^(Piper nội bộ|ElevenLabs) · /u, "")}</option>)}</optgroup> : null; })}</select></label>
           <div className="stored-audio-controls audio-management-actions"><button type="button" className="btn-submit" disabled={busy || processing || !status.can_generate || !voice} onClick={() => void change("POST")}>{busy ? "Đang xử lý…" : processing ? "Đang tạo âm thanh…" : status.audio ? status.audio.status === "FAILED" ? "Thử lại" : "Tạo lại âm thanh" : "Tạo phiên bản âm thanh"}</button><button type="button" className="danger-btn" disabled={busy || processing || !status.audio} onClick={() => { if (window.confirm(selectedAudio ? "Xóa bản âm thanh đang chọn? Các bản khác vẫn được giữ lại." : "Xóa yêu cầu tạo âm thanh thất bại?")) void change("DELETE", selectedAudio?.id); }}>Xóa âm thanh</button></div></div>
           {voice.startsWith("elevenlabs__") && <p className="audio-management-hint">ElevenLabs sử dụng hạn mức tài khoản và nhận nội dung tài liệu để tạo âm thanh.</p>}{!status.can_generate && <p className="audio-version-notice">Bộ máy tạo âm thanh chưa được cấu hình hoặc tài liệu chưa sẵn sàng.</p>}

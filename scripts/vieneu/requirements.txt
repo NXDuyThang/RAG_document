@@ -1,0 +1,2 @@
+# CPU-only ONNX package. Do not install cuda/legacy/watermark extras.
+vieneu==3.8.3

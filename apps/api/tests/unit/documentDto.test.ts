@@ -32,6 +32,19 @@ function documentRecord(status: DocumentRecord["status"]): DocumentRecord {
 }
 
 describe("document DTO AI summary", () => {
+  it("returns progress only to Admin and keeps lease/checkpoint internals private", () => {
+    const record = documentRecord("PROCESSING");
+    record.processing_progress = { stage: "EMBEDDING", percent: 60, updated_at: new Date().toISOString() };
+    record.processing_lease_id = "private-worker";
+    record.processing_resume = true;
+    record.processing_checkpoint_attempt = 1;
+    expect(toDocumentDto(record, true).processing_progress).toEqual(record.processing_progress);
+    expect(toDocumentDto(record).processing_progress).toBeUndefined();
+    expect(toDocumentDto(record, true)).not.toHaveProperty("processing_lease_id");
+    expect(toDocumentDto(record, true)).not.toHaveProperty("processing_checkpoint_attempt");
+    record.status = "PENDING";
+    expect(toDocumentDto(record, true).processing_progress).toBeNull();
+  });
   it("returns the current summary for a READY document", () => {
     expect(toDocumentDto(documentRecord("READY"))).toEqual(
       expect.objectContaining({

@@ -190,10 +190,12 @@ export interface DocumentAudioSectionDto {
 }
 
 export interface DocumentAudioDto {
+  generation_progress?: { completed_sections: number; total_sections: number };
   id: string;
   status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
   content_revision: number;
   is_stale: boolean;
+  is_partial?: boolean;
   voice_id: string;
   voice_name: string;
   duration_seconds: number;
@@ -238,6 +240,14 @@ export interface CategoryDto {
   updated_at: string;
 }
 
+export interface ProcessingProgressDto {
+  stage: "READING" | "EXTRACTING" | "NORMALIZING" | "CHUNKING" | "EMBEDDING" | "SUMMARIZING" | "COMPLETED";
+  percent: number;
+  completed_units?: number;
+  total_units?: number;
+  updated_at: string;
+}
+
 export interface DocumentDto {
   id: string;
   document_code: string | null;
@@ -256,6 +266,7 @@ export interface DocumentDto {
   version: string | null;
   status: DocumentStatus;
   processing_attempts?: number;
+  processing_progress?: ProcessingProgressDto | null;
   processing_error?: { code: string; message: string } | null;
   chunk_count: number;
   ai_summary: string | null;
@@ -372,7 +383,10 @@ export interface RagCitationDto {
   version?: string;
   page_number?: number;
   source_location?: string;
-  chunk_id: string;
+  chunk_id: string | null;
+  source_kind?: "CHUNK" | "METADATA" | "RELATION";
+  relation_id?: string;
+  related_document_id?: string;
   excerpt: string;
 }
 
@@ -383,11 +397,17 @@ export interface RagRequest {
   filters?: { department_id?: string; category_id?: string; document_ids?: string[] };
 }
 
+export type RagProgressStage = "finding" | "building_context" | "generating" | "checking";
+export type RagStreamEvent =
+  | { event: "progress"; data: { stage: RagProgressStage } }
+  | { event: "result"; data: RagResponse }
+  | { event: "failure"; data: { status: number; code: string } };
+
 export interface RagResponse {
   data: {
     chat_id: string;
     session_id: string;
-    status: "COMPLETED" | "CATALOG" | "NO_CONTEXT";
+    status: "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT";
     answer: string;
     citations: RagCitationDto[];
     documents?: { document_id: string; document_title: string; document_code?: string; version?: string }[];
@@ -401,7 +421,7 @@ export interface ChatDto {
   session_id: string;
   question: string;
   answer: string | null;
-  status: "COMPLETED" | "CATALOG" | "NO_CONTEXT" | "FAILED";
+  status: "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT" | "FAILED";
   citations: RagCitationDto[];
   citations_unavailable: boolean;
   latency_ms: number;

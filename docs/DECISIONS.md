@@ -1,5 +1,9 @@
 # Decision Log
 
+## ADR-038 — Tiến độ SSE Hỏi đáp và đo thời gian an toàn (2026-11-11)
+
+Theo yêu cầu cải thiện thời gian chờ/bận/hết phiên, giữ POST /rag/query và JSON mặc định; thêm SSE theo Accept cho stage và một terminal result/failure. Không stream token chưa kiểm tra vì quyền mọi nguồn và citation phải được xác minh sau generation; không thể thu hồi chữ đã phát. Không thêm job/queue/idempotency store hoặc auto replay POST khi stream đứt. RAG trace chỉ đo duration theo request_id, native Ollama chỉ đọc allowlist timing. UI có retry chủ động theo Retry-After, session draft cùng tab/account/path TTL 15 phút và một expiry redirect/notice. Không đổi database/provider/model hoặc ACL. Cần kiểm tra buffering/timeouts tại reverse proxy khi deploy.
+
 Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lịch sử quyết định cũ để che giấu thay đổi.
 
 ## ADR-001 — TypeScript toàn bộ ứng dụng
@@ -129,7 +133,30 @@ Mỗi thay đổi kiến trúc phải thêm một mục mới; không sửa lị
 - `access_level=PUBLIC` tiếp tục nghĩa là công khai nội bộ cho User đã xác thực. Public Internet dùng `document_public_shares`, token ngẫu nhiên 256-bit và chỉ lưu SHA-256.
 - Chỉ Admin tạo/thu hồi và document phải `READY`. Public route chỉ trả metadata tối thiểu cùng raw text canonical, không cung cấp tệp gốc, relation, media hoặc dữ liệu ACL/nội bộ. Thu hồi, xóa hoặc rời `READY` làm link mất hiệu lực ngay.
 
-## ADR-022 — Chuyển toàn bộ AI runtime sang Gemini
+## ADR-036 — Agent tra cứu tài liệu chỉ đọc trong F07 (2026-11-08)
+
+- Accepted theo xác nhận trực tiếp: Agent được tự phối hợp tìm kiếm, đọc nội dung/metadata, xem quan hệ nội bộ chính thức và tổng hợp/so sánh trong phạm vi quyền. Không có tool ghi, xóa, cấp quyền, tạo relation, shell hoặc Internet. Không thêm framework/SDK/dependency; dùng native Ollama `/api/chat` qua `LlmProvider.callTools`.
+- `ReadOnlyDocumentAgent` điều phối có budget và deadline; model chỉ đề nghị tool call, backend validate và quyết định mọi quyền/filter. Backend giữ toàn bộ filter gốc, READY và kiểm tra lại account/token/nguồn trước mỗi vòng/công cụ, trước/sau generation. Quan hệ ngoài quyền hoặc URL ngoài bị bỏ hoàn toàn, không phát placeholder.
+- Giữ API hỏi đáp và nhánh metadata/danh mục xác định. Nguồn metadata/quan hệ được trích dẫn cấp tài liệu với `source_kind`, chunk_id null và ID quan hệ/đích tùy nguồn; cập nhật OpenAPI, contracts và Mongo chat adapter. Không giả mạo chunk; dữ liệu cũ tiếp tục đọc không migration. Lưu đủ source document IDs để ẩn lịch sử khi bất kỳ nguồn nào mất quyền, kể cả nguồn không trích dẫn.
+- Bật mặc định bằng `RAG_AGENT_ENABLED`; cấu hình budget bằng môi trường. Có thể tắt để vận hành fixed RAG; lỗi Agent không tự fallback cloud hoặc ghi dữ liệu. Không SSE, tác vụ nền, tool tùy ý do client hoặc hệ thống memory mới. Chất lượng model và hiệu năng local phải đo thực tế; smoke tổng hợp không thay acceptance dữ liệu thật.
+
+## ADR-038 — Cho phép chọn Gemini cho OCR cơ bản (2026-11-21)
+
+- Quyết định: `OCR_PROVIDER=ollama|gemini` chọn adapter dưới `OcrProvider` khi `OCR_ENABLED=true`. Ollama là mặc định để tương thích các môi trường cũ. Môi trường đã được phép dùng Google có thể chọn Gemini, mặc định model Gemini 3.5 Flash-Lite qua `GEMINI_OCR_MODEL`.
+- Cả hai adapter dùng cùng giới hạn concurrency OCR, và các giới hạn trang, ảnh, prefetch của F04 tiếp tục áp dụng. Không tự chuyển provider khi gặp timeout, quota hoặc lỗi model.
+- Gemini chỉ nhận ảnh của trang hoặc ảnh nhúng cần OCR, cùng hướng dẫn chép nguyên văn. Key đọc từ biến backend `GEMINI_API_KEY` và gửi qua header HTTPS. Vận hành phải tuân theo quy định xử lý dữ liệu của chủ tài liệu.
+- Quyết định này thay phần OCR của ADR-035. Embedding, AI Summary và RAG dùng Ollama. Hợp đồng API, schema, ACL và luồng reindex giữ nguyên.
+
+## ADR-035 — Chuyển toàn bộ AI tài liệu về Ollama (2026-11-08)
+
+- Accepted theo yêu cầu trực tiếp mới nhất; thay thế ADR-022 cho embedding, OCR, Summary và RAG. Giữ Next.js/Express/Atlas/JWT và các boundary provider; Audio Version/TTS không thay đổi.
+- `createOllamaProviders` khởi tạo các adapter local. `OLLAMA_BASE_URL`, các model, context và timeout lấy từ environment. Summary/RAG chỉ nhận provider `ollama`; Gemini adapter cũ giữ để bảo toàn lịch sử/test nhưng không được khởi tạo hay fallback runtime. Gemini key không cần cho bốn capability này.
+- Local dùng các model đã cài: `qwen3.5:4b` (completion + vision) cho chat/summary/OCR và `nomic-embed-text-v2-moe:latest` cho embedding 768 chiều. Tắt thinking ở request để nhận text/JSON trực tiếp; `OLLAMA_CONTEXT_LENGTH` cấu hình context. OCR giữ transcription-only prompt, giới hạn kích thước/MIME và timeout.
+- Nomic v2 có context 512 token. Mẫu chunk giảm xuống 120 từ/overlap 20; không bảo đảm số từ bằng số token, phải kiểm tra dữ liệu dài/bảng và chất lượng trên bộ VERIFIED. Adapter gửi `truncate:false` để không âm thầm cắt nội dung. Query/document dùng tiền tố cấu hình `OLLAMA_QUERY_PREFIX` và `OLLAMA_DOCUMENT_PREFIX` theo model card Nomic (`search_query: ` / `search_document: `); không sửa canonical content. Ngưỡng vector cần hiệu chỉnh lại theo model, không tự công bố chất lượng tương đương Gemini.
+- Query/document vector cùng một model. Vector Gemini cũ không tương thích dù cùng 768 chiều; reindex canonical content qua luồng hiện có theo từng tài liệu, kiểm tra READY/model/dimensions trước tài liệu tiếp theo. Không tự re-extract hoặc OCR lại nguồn để đổi embedding. Không sửa tệp gốc, quyền hoặc lịch sử chat.
+- Triển khai cloud cần endpoint Ollama mà host Express truy cập được; localhost chỉ hoạt động khi Ollama cùng host/network thích hợp. Chưa thay cấu hình production từ workspace local.
+
+## ADR-022 — Chuyển toàn bộ AI runtime sang Gemini (được ADR-035 thay thế)
 
 - Trạng thái: Accepted theo yêu cầu trực tiếp ngày 2026-09-21; thay thế lựa chọn provider Ollama trong ADR-003/ADR-016/ADR-019/ADR-020 và phần Ollama của Demo 1. Giữ `EmbeddingProvider`, `LlmProvider`, `OcrProvider` làm boundary; không đổi MongoDB Atlas, quyền, tệp gốc hoặc canonical content.
 - Chunk tài liệu được nhúng bằng `gemini-embedding-001` với `RETRIEVAL_DOCUMENT`; truy vấn Search/RAG dùng cùng model, cùng `EMBEDDING_DIMENSIONS` với `RETRIEVAL_QUERY`. Mặc định 768 chiều để khớp Atlas index hiện có. Summary và RAG generation dùng Gemini; OCR khi bật dùng Gemini Vision. Không còn request runtime tới Ollama.
@@ -179,3 +206,22 @@ Theo yêu cầu trực tiếp, tạo lại thêm bản READY mới và giữ cá
 
 ## ADR-031 — Deployment chỉ dùng ElevenLabs (2026-10-06)
 Người dùng xác nhận không cần VAIS1000 khi triển khai Render Free, vẫn dùng ElevenLabs. Tắt TTS_ENABLED (Piper), bật ELEVENLABS_TTS_ENABLED; không cài/download engine/model trên deployment. Adapter Piper giữ làm mã tùy chọn, không được khởi tạo hoặc load model khi flag false. Không đổi lưu file/lịch sử/phân quyền Audio Version. Credit khả dụng của key cần đủ cho generation.
+
+## ADR-032 — Bật lại đọc trực tiếp bằng trình duyệt (2026-11-06)
+
+Theo yêu cầu trực tiếp, bổ sung Web Speech API vào tab Âm thanh nội bộ User/Admin. Không cần cấu hình provider, dependency hoặc migration. Nội dung lấy từ dữ liệu đã kiểm tra quyền của tài liệu READY. Browser/OS cung cấp giọng; không tạo file Audio Version. Giữ ElevenLabs và toàn bộ lưu file/lịch sử/ACL/public share hiện tại; không mở rộng Web Speech ra public.
+
+## ADR-033 — Audio Version nghe phần đã tạo được (2026-11-06)
+
+Theo yêu cầu trực tiếp, thay quy tắc toàn bộ sections phải thành công: sau lỗi giữa chừng, phần đã lưu được công bố READY với `is_partial: true` sau kiểm tra lại ACL/nguồn/lease. Không đổi status enum; `is_partial` là field tùy chọn tương thích dữ liệu cũ. Không có phần nào hoặc kiểm tra không đạt vẫn không phát. Lịch sử/xóa/public dùng lifecycle READY hiện có và thông báo chưa đầy đủ; không tự retry hoặc tạo thêm chi phí. Không tự phục hồi các record FAILED cũ.
+
+## ADR-034 — VieNeu v3 Nano CPU, chỉ chạy khi bấm tạo (2026-11-06)
+
+Người dùng yêu cầu cài bản nhẹ nhất và dùng CPU. Thêm adapter SpeechProvider cho VieNeu v3 Nano ONNX CPU, runtime Python biệt lập trong `.runtime/`, không PyTorch/CUDA, không thay Express bằng Python/FastAPI và không mở Python API server. Node chỉ spawn CLI Python khi Admin bấm tạo/tạo lại Audio Version; đọc catalogue/status/play không nạp model hoặc tạo giọng. Process thoát và giải phóng RAM sau mỗi section; giới hạn đồng thời ở adapter để tránh nhân RAM. Cấu hình model/voice/thread/steps/timeout bằng môi trường; không clone giọng hoặc huấn luyện. Giữ provider hiện có để lựa chọn rõ ràng, không tự fallback.
+
+Dependency ngoài npm: `vieneu==3.8.3` CPU cùng ONNX Runtime và thư viện đi kèm; rủi ro dung lượng tải, lỗi native wheel và chất lượng thấp hơn Turbo. Cài venv riêng, không thay môi trường Python chung. Thay thế có sẵn là Web Speech hoặc ElevenLabs; người dùng đã chọn VieNeu CPU. Model tải sẵn vào disk, chỉ tạo giọng sau thao tác tạo của người dùng. Deployment cloud mặc định tắt VieNeu; local bật riêng.
+## ADR-037 — Worker có tiến độ/checkpoint và bản đọc dẫn xuất (2026-11-10)
+
+Theo yêu cầu người dùng, dùng `documents` PENDING làm backlog bền vững, sweep nền định kỳ và queue local giới hạn concurrency. Gia hạn lease suốt tác vụ, kiểm tra owner/attempt/expiry/deletion khi ghi; recover lease hết hạn về PENDING có giới hạn, vượt giới hạn cần Admin retry. Persist canonical marker và chunk batch, tái dùng extraction/vector phù hợp khi phục hồi. Không kéo dài JWT để giữ worker sống. Host phải chạy liên tục; không triển khai hoặc thay gói hosting trong lượt này.
+
+Tiến độ phần trăm là estimate theo công đoạn, upload progress là byte progress riêng. Tab Nội dung tạo bản đọc có hệ thống từ canonical đã cấp quyền, không ghi lại nguồn, không dùng LLM biên tập và không sinh liên kết cấp mục. Tối ưu số batch, giới hạn job đồng thời và timeout PDF helper; không tăng giới hạn file hoặc thay kiến trúc công nghệ.

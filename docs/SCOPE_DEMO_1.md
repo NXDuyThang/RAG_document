@@ -1,5 +1,25 @@
 # Phạm vi Demo 1
 
+Yêu cầu tiếp ngày 2026-11-11: cải thiện trải nghiệm chờ Hỏi đáp và phục hồi khi bận/hết phiên. Đo thời gian tìm nguồn/embedding/dựng context/model bằng số liệu không chứa nội dung. Cho phép SSE theo Accept trên POST /rag/query để phát trạng thái thật và kết quả cuối đã kiểm tra quyền/citation; không phát token/answer chưa kiểm tra. Giữ JSON mặc định, không thêm job/queue hoặc tự gửi lại POST. UI có stage, Retry-After khi 429, nút gửi lại và nháp sessionStorage cùng tab/account/path, TTL 15 phút. Hết phiên dùng một điều hướng và một thông báo tại login. Giữ JWT/ACL/READY và provider hiện có.
+
+Yêu cầu được xác nhận ngày 2026-11-11: tối ưu F07 bằng phân luồng xác định trong backend, không gọi model để chọn luồng. Câu hỏi nội dung đơn giản dùng hybrid RAG rồi generation trực tiếp; chỉ câu hỏi có dấu hiệu so sánh/đối chiếu, tổng hợp nhiều tài liệu hoặc tra quan hệ/tham chiếu mới dùng Agent khi bật. Metadata/danh mục và xã giao giữ nhánh hiện có. Giữ ACL/READY/filter, owner/session, kiểm tra tài khoản/token version và quyền mọi nguồn trước/sau generation; không fallback cloud, không thêm provider/model/dependency hoặc thay dữ liệu. Nhận diện theo mẫu có giới hạn, không cam kết hiểu mọi cách diễn đạt hay tăng tốc định lượng trước benchmark.
+
+Yêu cầu ngày 2026-11-10: F04 bổ sung tiến độ upload/phân tích cạnh trạng thái, worker nền độc lập JWT/trình duyệt với heartbeat, checkpoint và phục hồi có giới hạn; tối ưu batch và giới hạn số job đồng thời cho file lớn. Tab Nội dung Admin/User tự dàn thành bản đọc theo mục/bảng, không yêu cầu giống hình thức tệp gốc. Bản đọc là trình bày dẫn xuất, giữ chữ, thứ tự và provenance của canonical content; không cho LLM viết lại nguồn hoặc tự sinh liên kết chính thức. Máy chủ phải hoạt động để tiếp tục chạy worker; không cam kết tác vụ chạy khi host sleep/tắt.
+
+Yêu cầu mới nhất ngày 2026-11-08: Hỏi đáp trả lời chào hỏi, cảm ơn, tạm biệt, hỏi thăm và hỏi khả năng hỗ trợ bằng mẫu tĩnh thân thiện, với status CONVERSATION riêng không cần nguồn tài liệu. Chỉ áp dụng tin nhắn xã giao thuần túy; câu hỏi tài liệu pha lời chào tiếp tục dùng RAG/Agent có ACL và nguồn. Không mở rộng thành chat kiến thức chung hoặc hành động ghi. Giữ JWT, validation, owner/session, TTL và rate/concurrency limit.
+
+Yêu cầu mới nhất ngày 2026-11-08: tích hợp Agent tra cứu/phân tích tài liệu chỉ đọc vào Hỏi đáp (ADR-036, `docs/features/F07-read-only-agent.md`). Agent tự chọn công cụ tìm kiếm, đọc nội dung/metadata và quan hệ nội bộ đã được Admin xác nhận; tổng hợp/so sánh có nguồn và tìm bổ sung trong giới hạn. Không có công cụ ghi/xóa/cấp quyền/tạo liên kết chính thức, không Internet, không tự gợi ý quy mô lớn. Giữ ACL, READY, bộ lọc tài liệu và cơ chế metadata/danh mục xác định hiện có. Cho phép trích dẫn metadata/quan hệ cấp tài liệu với `chunk_id=null` và loại nguồn rõ ràng, không tạo chunk giả.
+
+ADR-035 chuyển embedding, AI Summary và RAG sang Ollama. Theo yêu cầu ngày 2026-11-21, riêng OCR cơ bản có thể chọn Gemini hoặc Ollama qua `OCR_PROVIDER` (ADR-038). `EmbeddingProvider`, `OcrProvider`, `LlmProvider`, Atlas, ACL và hợp đồng API giữ nguyên. Audio Version/TTS là phạm vi độc lập. Vector Gemini cũ phải được reindex bằng Ollama từ canonical content theo từng tài liệu trước khi nghiệm thu semantic/RAG.
+
+Yêu cầu mới nhất ngày 2026-11-06: gỡ phần Đọc bằng trình duyệt khỏi tab Âm thanh ở Admin/User. Tab dùng Audio Version đã lưu với giọng được chọn và tiến độ tạo; thay thế quyết định bật Web Speech trước đó.
+
+Theo ADR-034 ngày 2026-11-06, bổ sung VieNeu v3 Nano ONNX CPU cho Audio Version local theo lựa chọn người dùng. Chỉ nạp model khi Admin bấm tạo/tạo lại; Node spawn CLI Python trong runtime riêng, không thêm Python API, không huấn luyện/clone giọng. Giữ ElevenLabs như lựa chọn độc lập, không fallback. Cloud mặc định tắt VieNeu; ghi đè hướng dẫn chỉ ElevenLabs bên dưới riêng cho local.
+
+Theo yêu cầu ngày 2026-11-06, khi tạo Audio Version gặp lỗi giữa chừng (bao gồm hết hạn mức ElevenLabs), giữ phần đã lưu thành bản READY có đánh dấu chưa đầy đủ và cho nghe phần đó theo ACL/grant hiện có. Không tự tạo lại hoặc gọi thêm dịch vụ; nội dung/quyền/lease thay đổi không được công bố bản dở.
+
+Theo yêu cầu ngày 2026-11-06, bật lại đọc trực tiếp bằng Web Speech API trong tab Âm thanh của tài liệu READY ở workspace User/Admin. Đây là lựa chọn nghe thêm, dùng nội dung đã được cấp quyền, không tạo file hoặc thay thế Audio Version. Public share tiếp tục dùng Audio Version theo grant hiện có.
+
 ## 1. Trong phạm vi
 
 ### 1.1 Tài khoản và quyền
@@ -29,9 +49,9 @@
 ### 1.4 Xử lý và tìm kiếm
 
 - Trích xuất văn bản và giữ trang/tiêu đề/vị trí nguồn khi có thể.
-- OCR cơ bản bằng Gemini Vision cho trang PDF không có đủ text và ảnh nhúng DOCX khi bật; ảnh chỉ được tải qua API đã kiểm tra quyền tài liệu.
+- OCR cơ bản bằng Gemini hoặc Ollama cho trang PDF không có đủ text và ảnh nhúng DOCX khi bật; ảnh chỉ được tải qua API đã kiểm tra quyền tài liệu.
 - Chuẩn hóa Unicode và khoảng trắng ở mức tối thiểu; không viết lại nội dung.
-- Chia đoạn có overlap; tạo embedding bằng Gemini qua `EmbeddingProvider`.
+- Chia đoạn có overlap; tạo embedding bằng Ollama qua `EmbeddingProvider`.
 - Lưu chunk và embedding trong MongoDB Atlas; dùng Atlas Vector Search.
 - Tìm kiếm từ khóa, ngữ nghĩa và kết hợp; lọc theo metadata và quyền.
 - Sau xử lý, tạo AI Summary ngắn từ canonical semantic content như dữ liệu dẫn xuất; lỗi summary không chặn tài liệu đạt `READY`.
@@ -42,7 +62,7 @@
 - Đính chính cùng ngày 2026-10-10: hỏi số lượng/danh sách loại tài liệu của hệ thống đọc danh mục categories, kể cả loại chưa có tài liệu; quyền đọc giống API categories (USER ACTIVE, ADMIN toàn bộ). Không phụ thuộc trạng thái READY của documents. Phân biệt với hỏi số tài liệu thuộc một loại.
 - Theo yêu cầu ngày 2026-10-10, hỏi đáp ưu tiên dữ liệu quản lý trong database cho loại tài liệu, phòng ban và người đăng; trả trực tiếp, có lọc quyền và kiểm tra lại, trước nhánh RAG nội dung. Hỗ trợ tên/mã tài liệu, filter, liệt kê và đếm; không suy đoán metadata thiếu. Chỉ dùng tài liệu READY trong phạm vi hiện tại.
 - Cấu hình Top K, giới hạn ngữ cảnh và timeout bằng biến môi trường.
-- Gemini chỉ nhận các chunk đã qua kiểm tra quyền; cả embedding truy vấn và chat generation đều dùng Gemini. Chunk cũ phải được reindex bằng cùng model trước khi truy hồi vector.
+- Ollama nhận ngữ cảnh từ các chunk đã qua kiểm tra quyền. Embedding truy vấn dùng cùng model với embedding chunk. Chunk cũ phải được reindex bằng cùng model trước khi truy hồi vector.
 - Câu trả lời có trích dẫn tên tài liệu, mã, phiên bản và trang/vị trí khi có.
 - Nếu không đủ nguồn, hệ thống trả thông báo không đủ thông tin thay vì suy đoán.
 - Chatbox có thể đếm/liệt kê tài liệu `READY` người hỏi được xem từ metadata đã lọc quyền; đây là kết quả danh mục, không phải câu trả lời nội dung RAG. Câu hỏi mẫu trong giao diện là chuỗi tĩnh, không do AI tự gợi ý.

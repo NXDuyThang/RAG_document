@@ -18,7 +18,7 @@ class Chats implements ChatRepository {
   records: ChatRecordInput[] = [];
   async ensureIndexes() {}
   async create(input: ChatRecordInput) { this.records.push(input); return { id: `64f00000000000000000000${this.records.length}` }; }
-  async findLatestBySession(userId: string, sessionId: string) { return [...this.records].reverse().find((record) => record.user_id === userId && record.session_id === sessionId) ?? null; }
+  async findLatestBySession(userId: string, sessionId: string) { return [...this.records].reverse().find((record) => record.user_id === userId && record.session_id === sessionId && record.status !== "CONVERSATION") ?? null; }
   async findById(id: string) { return this.records.find((_record, index) => id === `64f00000000000000000000${index + 1}`) ?? null; }
 }
 
@@ -193,6 +193,15 @@ test("resolves a follow-up only within the owner's session and rechecks current 
   expect(revoked.body.data.answer).not.toContain("User A");
   expect(revoked.body.data.documents).toEqual([]);
   expect(chats.records.at(-1)?.answer).not.toContain("User A");
+});
+
+test("preserves the latest document reference after a source-free thank-you", async () => {
+  const { app, userAToken } = await fixture();
+  const ask = (question: string) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question, session_id: "social-follow-up" });
+  expect((await ask("Tài liệu PUB.01 do ai đăng lên?")).body.data.status).toBe("CATALOG");
+  expect((await ask("Cảm ơn bạn")).body.data.status).toBe("CONVERSATION");
+  const follow = await ask("Tài liệu đó thuộc phòng ban nào?");
+  expect(follow.body.data.answer).toContain("Phòng ban: Hành chính");
 });
 
 test("asks for clarification on an ambiguous reference instead of choosing a document", async () => {

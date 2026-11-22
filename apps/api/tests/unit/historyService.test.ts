@@ -42,6 +42,14 @@ test("lists only the user's history and hides citations after access is revoked"
   expect(revoked.chats[0]).toMatchObject({ question: "Câu hỏi", answer: "Câu trả lời không còn khả dụng vì trạng thái hoặc quyền truy cập nguồn đã thay đổi.", citations: [], citations_unavailable: true });
 });
 
+test("keeps source-free social replies available in history without document access", async () => {
+  const { service, chats, search } = fixture();
+  Object.assign(chats.records[0]!, { status: "CONVERSATION", answer: "Xin chào! Tôi có thể giúp gì cho bạn?", citations: [], retrieved_chunk_ids: [] });
+  search.readable = false;
+  const result = await service.get(chats.records[0]!.id, user, "request");
+  expect(result.answer).toContain("Xin chào!"); expect(result.citations_unavailable).toBe(false); expect(result.status).toBe("CONVERSATION");
+});
+
 test("returns not found for another user's chat and forbids user_id filtering", async () => {
   const { service } = fixture();
   await expect(service.get("64f000000000000000000002", user, "request")).rejects.toMatchObject({ statusCode: 404 });
@@ -56,6 +64,19 @@ test("hides the answer if an uncited context document is no longer readable", as
   expect(response.citations_unavailable).toBe(true);
   expect(response.answer).toContain("không còn khả dụng");
   expect(response).not.toHaveProperty("answer_document_ids");
+});
+
+test("hides relation excerpts and answers when the related document loses access", async () => {
+  const { service, chats } = fixture();
+  const stored = chats.records[0]!;
+  stored.answer_document_ids = [docId, "64c000000000000000000002"];
+  stored.retrieved_chunk_ids = [];
+  stored.citations = [{ document_id: docId, document_title: "Nguồn", chunk_id: null, source_kind: "RELATION", related_document_id: "64c000000000000000000002", excerpt: "TÊN ĐÍCH NHẠY CẢM" }];
+  const result = await service.get(stored.id, user, "request");
+  expect(result.citations).toEqual([]);
+  expect(result.citations_unavailable).toBe(true);
+  expect(result.answer).toContain("không còn khả dụng");
+  expect(JSON.stringify(result)).not.toContain("TÊN ĐÍCH NHẠY CẢM");
 });
 
 test("Admin sees only their own history and own detail is audited", async () => {

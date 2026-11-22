@@ -44,12 +44,6 @@ export default function MasterDataPage({ kind, title }: Props) {
     const formEl = event.currentTarget;
     const data = Object.fromEntries(new FormData(formEl)) as Record<string, any>;
     
-    if (data.parent_name) {
-      const p = records.find(r => r.name === data.parent_name);
-      if (p) { data.parent_id = p.id; } else { data.parent_id = data.parent_name; }
-      delete data.parent_name;
-    }
-    
     if (!data.parent_id) delete data.parent_id; if (!data.description) delete data.description;
     try { 
       await request(`/${kind}`, { method: "POST", body: JSON.stringify(data) }); 
@@ -143,7 +137,7 @@ export default function MasterDataPage({ kind, title }: Props) {
         <div className="modal-overlay">
           <form className="modal" onSubmit={create}>
             <h3>Tạo {title.toLowerCase()} mới</h3>
-            {error && <p style={{ color: "#ef4444", marginBottom: "16px" }}>{error}</p>}
+            {error && <p className="error" role="alert">{error}</p>}
             
             <label>Tên
               <input name="name" required maxLength={200} placeholder={`Nhập tên ${title.toLowerCase()}...`} />
@@ -155,10 +149,10 @@ export default function MasterDataPage({ kind, title }: Props) {
             
             {kind === "departments" ? (
               <label>Phòng ban cha
-                <input name="parent_name" list="parent-suggestions" placeholder="-- Không có (Phòng ban gốc) --" autoComplete="off" />
-                <datalist id="parent-suggestions">
-                  {records.map(r => <option key={r.id} value={r.name} />)}
-                </datalist>
+                <select name="parent_id" defaultValue="">
+                  <option value="">Không có (Phòng ban gốc)</option>
+                  {records.map(record => <option key={record.id} value={record.id}>{record.name}</option>)}
+                </select>
               </label>
             ) : (
               <label>Mô tả

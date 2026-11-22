@@ -22,6 +22,27 @@ class Chats implements ChatRepository {
   async create(input: ChatRecordInput) { this.records.push(input); return { id: `64f00000000000000000000${this.records.length}` }; }
 }
 
+test("returns source-free conversation without retrieval, embeddings or LLM and persists it in the session", async () => {
+  const { service, repository, embeddings, llm, chats } = fixture();
+  const result = await service.query({ question: "Xin chào!", session_id: "greeting-session" }, user);
+  expect(result).toMatchObject({ status: "CONVERSATION", answer: expect.stringContaining("Tôi có thể giúp gì cho bạn?"), citations: [], session_id: "greeting-session" });
+  expect(repository.findCalls).toEqual([]); expect(embeddings.embedBatch).not.toHaveBeenCalled(); expect(llm.complete).not.toHaveBeenCalled();
+  expect(chats.records[0]).toMatchObject({ status: "CONVERSATION", citations: [], retrieved_chunk_ids: [] });
+  expect(chats.records[0]).not.toHaveProperty("answer_document_ids");
+});
+
+test("does not bypass retrieval for greetings followed by document questions", async () => {
+  const { service, embeddings } = fixture();
+  const result = await service.query({ question: "Xin chào! Thời hạn nộp hồ sơ là bao lâu?" }, user);
+  expect(result.status).toBe("COMPLETED"); expect(embeddings.embedBatch).toHaveBeenCalled(); expect(result.citations).not.toHaveLength(0);
+});
+
+test("rejects an inactive account before replying to a greeting", async () => {
+  const { service, chats } = fixture();
+  await expect(service.query({ question: "Xin chào" }, { ...user, status: "LOCKED" })).rejects.toMatchObject({ statusCode: 403 });
+  expect(chats.records).toHaveLength(0);
+});
+
 test.each([
   "có bao nhiêu loại tài liệu",
   "ý của tôi là hệ thống này có bao nhiêu loại tài liệu",

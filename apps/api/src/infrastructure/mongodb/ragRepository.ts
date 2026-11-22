@@ -7,7 +7,7 @@ interface ChatDb extends Omit<ChatRecordInput, "user_id" | "retrieved_chunk_ids"
   user_id: ObjectId;
   retrieved_chunk_ids: ObjectId[];
   answer_document_ids?: ObjectId[];
-  citations: Array<Omit<ChatRecordInput["citations"][number], "document_id" | "chunk_id"> & { document_id: ObjectId; chunk_id: ObjectId }>;
+  citations: Array<Omit<ChatRecordInput["citations"][number], "document_id" | "chunk_id" | "related_document_id" | "relation_id"> & { document_id: ObjectId; chunk_id: ObjectId | null; related_document_id?: ObjectId; relation_id?: ObjectId }>;
   expires_at?: Date;
 }
 
@@ -31,7 +31,7 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
       user_id: new ObjectId(input.user_id),
       retrieved_chunk_ids: input.retrieved_chunk_ids.map((id) => new ObjectId(id)),
       answer_document_ids: input.answer_document_ids?.map((id) => new ObjectId(id)),
-      citations: input.citations.map((citation) => ({ ...citation, document_id: new ObjectId(citation.document_id), chunk_id: new ObjectId(citation.chunk_id) })),
+      citations: input.citations.map((citation) => ({ ...citation, document_id: new ObjectId(citation.document_id), chunk_id: citation.chunk_id ? new ObjectId(citation.chunk_id) : null, related_document_id: citation.related_document_id ? new ObjectId(citation.related_document_id) : undefined, relation_id: citation.relation_id ? new ObjectId(citation.relation_id) : undefined })),
       expires_at: new Date(input.created_at.getTime() + this.retentionDays * 86_400_000),
     };
     const result = await this.chats.insertOne(document as ChatDb);
@@ -39,7 +39,7 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
   }
 
   async findLatestBySession(userId: string, sessionId: string): Promise<ChatRecordInput | null> {
-    const chat = await this.chats.findOne({ user_id: new ObjectId(userId), session_id: sessionId, expires_at: { $gt: new Date() } }, { sort: { created_at: -1, _id: -1 } });
+    const chat = await this.chats.findOne({ user_id: new ObjectId(userId), session_id: sessionId, status: { $ne: "CONVERSATION" }, expires_at: { $gt: new Date() } }, { sort: { created_at: -1, _id: -1 } });
     return chat ? this.fromDb(chat) : null;
   }
 
@@ -67,7 +67,7 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
       user_id: chat.user_id.toHexString(),
       retrieved_chunk_ids: chat.retrieved_chunk_ids.map((id) => id.toHexString()),
       answer_document_ids: chat.answer_document_ids?.map((id) => id.toHexString()),
-      citations: chat.citations.map((citation) => ({ ...citation, document_id: citation.document_id.toHexString(), chunk_id: citation.chunk_id.toHexString() })),
+      citations: chat.citations.map((citation) => ({ ...citation, document_id: citation.document_id.toHexString(), chunk_id: citation.chunk_id?.toHexString() ?? null, related_document_id: citation.related_document_id?.toHexString(), relation_id: citation.relation_id?.toHexString() })),
       expires_at: chat.expires_at ?? new Date(chat.created_at.getTime() + this.retentionDays * 86_400_000),
     };
   }

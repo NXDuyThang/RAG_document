@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-export const ACCOUNT_PROFILE_STORAGE_KEY = "account_profile";
+import { ACCOUNT_PROFILE_STORAGE_KEY } from "./sessionRecovery";
+export { ACCOUNT_PROFILE_STORAGE_KEY } from "./sessionRecovery";
 
 export interface AccountProfile {
   display_name: string;

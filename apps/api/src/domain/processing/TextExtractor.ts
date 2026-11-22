@@ -9,12 +9,13 @@ import * as os from "os";
 import * as path from "path";
 import crypto from "crypto";
 import type { DocumentRecord } from "../documents/types";
-import type { ExtractedBlock, ExtractedDocument, TextExtractor } from "./types";
+import { ProcessingError, type ExtractedBlock, type ExtractedDocument, type ExtractionProgress, type StructuredElement, type TextExtractor } from "./types";
 import { likelyHeading, listMarker } from "./StructureDetection";
 import { reconstructPdfLayout } from "./PdfLayout";
 import { extractDocxParagraphFormatting } from "./SourceFormatting";
-import { extractDocxImages, renderPdfPageData } from "./DocumentMedia";
-import type { OcrProvider } from "../../infrastructure/ollama/OcrProvider";
+import { createPdfOcrRenderer, extractDocxImages, type ExtractedDocumentImage } from "./DocumentMedia";
+import { OcrProviderError, type OcrProvider } from "../../infrastructure/ollama/OcrProvider";
+import { OcrPipeline } from "./OcrPipeline";
 
 export function inlineImagesFromHtml(value: string): Array<{ content: Buffer; mimeType: string; alt?: string }> {
   const images: Array<{ content: Buffer; mimeType: string; alt?: string }> = [];
@@ -65,14 +66,17 @@ function structuredTextFromHtml(value: string): string {
   return normalizeExtractedText(withLineBreaks).split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
 }
 export class PdfTextExtractor implements TextExtractor {
-  constructor(private readonly ocr?: OcrProvider, private readonly ocrConfig = { maxPages: 20, minTextCharacters: 40 }) {}
-  async extract(documentId: DocumentRecord, content: Buffer): Promise<ExtractedDocument> {
+  constructor(private readonly ocr?: OcrProvider, private readonly ocrConfig: { maxPages: number; minTextCharacters: number; prefetchPages?: number } = { maxPages: 20, minTextCharacters: 40 }, private readonly tableTimeoutMs = 60000) {}
+  async extract(documentId: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress): Promise<ExtractedDocument> {
     const pages: string[] = [];
     const structuredPages: import("./types").StructuredPage[] = [];
+    const ocrPipeline = this.ocr ? new OcrPipeline(this.ocr, this.ocrConfig.prefetchPages ?? 2) : undefined;
+    const ocrRenderer = this.ocr ? createPdfOcrRenderer(content) : undefined;
+    let completedPages = 0;
 
     const execFileAsync = promisify(execFile);
     let camelotTables: any[] = [];
-    const tempPdfPath = path.join(os.tmpdir(), `doc_${Date.now()}.pdf`);
+    const tempPdfPath = path.join(os.tmpdir(), `doc_${crypto.randomUUID()}.pdf`);
     const pythonExecutable = "python";
     let scriptPath = path.join(__dirname, "../../scripts/extract_tables.py");
     if (!fs.existsSync(scriptPath)) {
@@ -80,8 +84,8 @@ export class PdfTextExtractor implements TextExtractor {
     }
 
     try {
-      fs.writeFileSync(tempPdfPath, content);
-      const { stdout } = await execFileAsync(pythonExecutable, [scriptPath, tempPdfPath], { maxBuffer: 50 * 1024 * 1024 });
+      await fs.promises.writeFile(tempPdfPath, content);
+      const { stdout } = await execFileAsync(pythonExecutable, [scriptPath, tempPdfPath], { maxBuffer: 50 * 1024 * 1024, timeout: this.tableTimeoutMs, windowsHide: true });
       const jsonString = stdout.split('\n').map(l => l.trim()).filter(l => l.startsWith('{')).pop() || "{}";
       const parsed = JSON.parse(jsonString);
       if (parsed.success) {
@@ -90,15 +94,15 @@ export class PdfTextExtractor implements TextExtractor {
       } else if (parsed.error) {
         console.warn("Camelot extraction failed:", parsed.error);
       }
-    } catch (e: any) {
-      console.warn("Could not execute Camelot (Python/Ghostscript might be missing). Using fallback heuristics.", e.message);
+    } catch {
+      console.warn("Camelot unavailable or timed out; using PDF layout extraction.");
     } finally {
       if (fs.existsSync(tempPdfPath)) {
-        fs.unlinkSync(tempPdfPath);
+        await fs.promises.unlink(tempPdfPath);
       }
     }
 
-    await pdfParse(content, {
+    try { await pdfParse(content, {
       pagerender: async (pageData: any) => {
         const page = await pageData.getTextContent();
         // pdf-parse currently bundles the legacy pdf.js API whose getViewport
@@ -230,32 +234,32 @@ export class PdfTextExtractor implements TextExtractor {
         }
 
         const visibleCharacters = elements.map((element) => element.text ?? "").join("").replace(/\s/gu, "").length;
-        if (this.ocr && pageNumber <= this.ocrConfig.maxPages && visibleCharacters < this.ocrConfig.minTextCharacters) {
-          const rendered = await renderPdfPageData(pageData);
-          const ocrText = normalizeExtractedText(await this.ocr.recognize({ ...rendered, source: `pdf-page:${pageNumber}` }));
-          elements.push({
-            id: `p${pageNumber}-ocr-image`, type: "image", order: 0, text: ocrText,
-            bbox: [0, 0, viewport.width, viewport.height], source_type: "document",
-            caption: `Trang scan ${pageNumber}`, media_ref: `pdf-page-${pageNumber}`,
-            media_type: rendered.mimeType, ocr_applied: true,
-          });
-        }
-
-        // Reading order was established from regions/columns before canonicalization.
-        elements.forEach((e: any, idx: number) => e.order = idx + 1);
-
+        // Reserve the source position before async inference can finish out of order.
         structuredPages.push({
           pageNumber,
           width: viewport.width,
           height: viewport.height,
           elements,
         });
-
-        const text = elements.map(e => e.type === "table" && e.rows ? e.rows.map(r => r.join(" | ")).join("\n") : e.text).join("\n\n");
-        pages.push(text);
-        return text;
+        const finishPage = async () => {
+          elements.forEach((element, index) => element.order = index + 1);
+          pages[pageNumber - 1] = elements.map(e => e.type === "table" && e.rows ? e.rows.map(r => r.join(" | ")).join("\n") : e.text).join("\n\n");
+          await onProgress?.(++completedPages);
+        };
+        if (ocrPipeline && pageNumber <= this.ocrConfig.maxPages && visibleCharacters < this.ocrConfig.minTextCharacters) {
+          await ocrPipeline.submit(async () => ({ ...await ocrRenderer!.renderPage(pageNumber), source: `pdf-page:${pageNumber}` }), async (text) => {
+            elements.push({
+              id: `p${pageNumber}-ocr-image`, type: "image", order: 0, text: normalizeExtractedText(text),
+              bbox: [0, 0, viewport.width, viewport.height], source_type: "document",
+              caption: `Trang scan ${pageNumber}`, media_ref: `pdf-page-${pageNumber}`,
+              media_type: "image/jpeg", ocr_applied: true,
+            });
+            await finishPage();
+          });
+        } else await finishPage();
+        return "";
       }
-    });
+    }); } finally { try { await ocrPipeline?.drain(); } finally { await ocrRenderer?.close(); } }
 
     const blocks = pages.map((text, index) => ({ 
       content: normalizeExtractedText(text), 
@@ -277,11 +281,11 @@ export class PdfTextExtractor implements TextExtractor {
 }
 export class DocxTextExtractor implements TextExtractor {
   constructor(private readonly ocr?: OcrProvider, private readonly maxOcrImageBytes = 5 * 1024 * 1024) {}
-  async extract(document: DocumentRecord, content: Buffer): Promise<ExtractedDocument> { 
+  async extract(document: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress): Promise<ExtractedDocument> {
     const sourceParagraphs = await extractDocxParagraphFormatting(content);
     const sourceImages = await extractDocxImages(content);
     const sourceImageByHash = new Map(sourceImages.map((image) => [crypto.createHash("sha256").update(image.content).digest("hex"), image]));
-    const ocrByRef = new Map<string, string>();
+    const pendingOcr = new Map<string, { image: ExtractedDocumentImage; elements: StructuredElement[] }>();
     let sourceParagraphIndex = 0;
     const result = await mammoth.convertToHtml({ buffer: content });
     let html = result.value;
@@ -303,23 +307,22 @@ export class DocxTextExtractor implements TextExtractor {
     
     const elements: import("./types").StructuredElement[] = [];
     let order = 1;
-    const appendImages = async (blockHtml: string) => {
+    const appendImages = (blockHtml: string) => {
       for (const htmlImage of inlineImagesFromHtml(blockHtml)) {
         const hash = crypto.createHash("sha256").update(htmlImage.content).digest("hex");
         const sourceImage = sourceImageByHash.get(hash);
         if (!sourceImage) continue;
-        let ocrText = ocrByRef.get(sourceImage.ref);
-        const shouldOcr = Boolean(this.ocr && sourceImage.content.length <= this.maxOcrImageBytes);
-        if (ocrText === undefined) {
-          ocrText = shouldOcr ? normalizeExtractedText(await this.ocr!.recognize({ content: sourceImage.content, mimeType: sourceImage.mimeType, source: sourceImage.path })) : "";
-          ocrByRef.set(sourceImage.ref, ocrText);
-        }
-        elements.push({
-          id: `p1-e${order++}`, type: "image", order: order - 1, text: ocrText,
+        const element: StructuredElement = {
+          id: `p1-e${order++}`, type: "image", order: order - 1, text: "",
           bbox: [0, 0, 800, 1000], source_type: "document", media_ref: sourceImage.ref,
-          media_type: sourceImage.mimeType, ocr_applied: shouldOcr,
+          media_type: sourceImage.mimeType, ocr_applied: false,
           ...(htmlImage.alt ? { caption: htmlImage.alt } : {}),
-        });
+        };
+        elements.push(element);
+        if (!this.ocr || sourceImage.content.length > this.maxOcrImageBytes) continue;
+        const existing = pendingOcr.get(sourceImage.ref);
+        if (existing) existing.elements.push(element);
+        else pendingOcr.set(sourceImage.ref, { image: sourceImage, elements: [element] });
       }
     };
     
@@ -409,10 +412,10 @@ export class DocxTextExtractor implements TextExtractor {
                bbox: [0, 0, 800, 1000]
             });
          }
-         await appendImages(inner);
+         appendImages(inner);
       } else {
          const text = structuredTextFromHtml(inner);
-         if (!text) { await appendImages(inner); continue; }
+         if (!text) { appendImages(inner); continue; }
          const explicitLevel = tag.startsWith("h") ? Number(tag.slice(1)) : undefined;
          const heading = likelyHeading(text, { explicitLevel });
          const marker = tag === "block_li" ? (listMarker(text) || "-") : undefined;
@@ -435,14 +438,37 @@ export class DocxTextExtractor implements TextExtractor {
             ...(heading ? { heading_level: heading.level, heading_number: heading.number, heading_title: heading.title } : {}),
             ...(marker ? { list_level: 1, list_marker: marker } : {})
          });
-         await appendImages(inner);
+         appendImages(inner);
+      }
+    }
+
+    let completedImages = 0;
+    let failedImages = 0;
+    const errorCodes = new Set<string>();
+    let documentOcrError: OcrProviderError | undefined;
+    if (this.ocr) {
+      for (const { image, elements: placements } of pendingOcr.values()) {
+        try {
+          const text = normalizeExtractedText(await this.ocr.recognize({ content: image.content, mimeType: image.mimeType, source: image.path }));
+          for (const placement of placements) {
+            placement.text = text;
+            placement.ocr_applied = true;
+          }
+        } catch (error) {
+          failedImages += 1;
+          errorCodes.add(error instanceof OcrProviderError ? error.code : "OCR_IMAGE_FAILED");
+          if (error instanceof OcrProviderError && error.stopDocumentOcr) documentOcrError = error;
+        }
+        completedImages += 1;
+        await onProgress?.(completedImages, pendingOcr.size);
+        if (documentOcrError) break;
       }
     }
 
     const structured_document: import("./types").StructuredDocument = {
       documentId: document.id,
       type: "structured_document",
-      parserVersion: "2.3.0-ocr-media",
+      parserVersion: "2.3.1-ocr-media",
       pages: [{
         pageNumber: 1,
         width: 800,
@@ -454,6 +480,14 @@ export class DocxTextExtractor implements TextExtractor {
     // For raw text and blocks, we can just use the HTML text content
     const raw = elements.map(e => e.type === "table" ? (e.rows?.map(r => r.join("\t")).join("\n") || "") : e.text).join("\n\n");
     const paragraphs = raw.replace(/\r\n?/g, "\n").split(/\n{2,}/).map(normalizeExtractedText).filter(meaningful); 
+    if (failedImages && !paragraphs.length) {
+      throw new ProcessingError(
+        documentOcrError?.code ?? "OCR_NO_TEXT",
+        documentOcrError?.code === "OCR_RATE_LIMITED"
+          ? "Dịch vụ OCR đã chạm giới hạn. Hãy thử xử lý lại sau."
+          : "Không đọc được chữ từ ảnh nhúng và tài liệu không có văn bản để lập chỉ mục.",
+      );
+    }
     
     let headingPath: string[] = []; 
     const blocks: ExtractedBlock[] = paragraphs.map((paragraph, index) => { 
@@ -462,7 +496,10 @@ export class DocxTextExtractor implements TextExtractor {
       return { content: paragraph, source_location: `paragraph:${index + 1}`, heading_path: [...headingPath] }; 
     }); 
 
-    return { raw_text: raw, blocks, structured_document }; 
+    return {
+      raw_text: raw, blocks, structured_document,
+      ...(failedImages ? { ocrIssues: { failedImages, skippedImages: pendingOcr.size - completedImages, errorCodes: [...errorCodes] } } : {}),
+    };
   } 
 }
 
@@ -639,4 +676,4 @@ export class XlsxTextExtractor implements TextExtractor {
   } 
 }
 
-export class DefaultTextExtractor implements TextExtractor { constructor(private readonly pdf = new PdfTextExtractor(), private readonly docx = new DocxTextExtractor(), private readonly doc = new DocTextExtractor(), private readonly xlsx = new XlsxTextExtractor()) {} extract(document: DocumentRecord, content: Buffer) { if (document.file_type === "PDF") return this.pdf.extract(document, content); if (document.file_type === "DOCX") return this.docx.extract(document, content); if (document.file_type === "DOC") return this.doc.extract(document, content); if (document.file_type === "XLS" || document.file_type === "XLSX") return this.xlsx.extract(document, content); throw new Error(`Unsupported file type: ${document.file_type}`); } }
+export class DefaultTextExtractor implements TextExtractor { constructor(private readonly pdf = new PdfTextExtractor(), private readonly docx = new DocxTextExtractor(), private readonly doc = new DocTextExtractor(), private readonly xlsx = new XlsxTextExtractor()) {} extract(document: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress) { if (document.file_type === "PDF") return this.pdf.extract(document, content, onProgress); if (document.file_type === "DOCX") return this.docx.extract(document, content, onProgress); if (document.file_type === "DOC") return this.doc.extract(document, content); if (document.file_type === "XLS" || document.file_type === "XLSX") return this.xlsx.extract(document, content); throw new Error(`Unsupported file type: ${document.file_type}`); } }

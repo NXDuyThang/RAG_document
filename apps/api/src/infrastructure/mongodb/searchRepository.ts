@@ -117,6 +117,11 @@ export class MongoSearchRepository implements SearchRepository {
     return chunks.map((chunk) => this.chunkCandidate(chunk, chunk.score));
   }
 
+  async readDocumentChunks(documentId: string, offset: number, limit: number): Promise<SearchCandidate[]> {
+    const chunks = await this.chunks.find({ document_id: new ObjectId(documentId) }).sort({ chunk_index: 1, _id: 1 }).skip(offset).limit(limit).toArray();
+    return chunks.map((chunk) => this.chunkCandidate(chunk, 1));
+  }
+
   async countIdentifierOccurrences(query: string, documentIds: string[]): Promise<number> {
     const pattern = identifierTerms(query).map(escapeRegex).join("|");
     if (!pattern || documentIds.length === 0) return 0;

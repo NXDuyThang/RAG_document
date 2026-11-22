@@ -1,0 +1,30 @@
+{
+  "description": "Send a single Antigravity review back to Codex after a source change.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/antigravity-review.mjs\"",
+            "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& node (Join-Path (git rev-parse --show-toplevel) '.codex/hooks/antigravity-review.mjs')\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/antigravity-review.mjs\"",
+            "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"& node (Join-Path (git rev-parse --show-toplevel) '.codex/hooks/antigravity-review.mjs')\"",
+            "statusMessage": "Checking changes for Antigravity review",
+            "timeout": 175
+          }
+        ]
+      }
+    ]
+  }
+}

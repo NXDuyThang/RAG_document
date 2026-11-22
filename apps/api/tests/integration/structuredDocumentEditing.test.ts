@@ -182,9 +182,18 @@ describe("Content re-indexing", () => {
   });
 
   it("rejects a duplicate re-index request", async () => {
-    const { app, adminToken } = fixture();
+    const { app, adminToken, processingQueue } = fixture();
     expect((await request(app).post(`/api/v1/documents/${documentId}/process/reindex`).set("authorization", `Bearer ${adminToken}`)).status).toBe(202);
     expect((await request(app).post(`/api/v1/documents/${documentId}/process/reindex`).set("authorization", `Bearer ${adminToken}`)).status).toBe(409);
+    expect(processingQueue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not enqueue re-indexing when retained document content is missing", async () => {
+    const { app, adminToken, processingRepository, processingQueue } = fixture();
+    processingRepository.document = null;
+    const response = await request(app).post(`/api/v1/documents/${documentId}/process/reindex`).set("authorization", `Bearer ${adminToken}`);
+    expect(response.status).toBe(404);
+    expect(processingQueue.enqueue).not.toHaveBeenCalled();
   });
 });
 

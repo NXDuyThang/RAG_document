@@ -1,6 +1,8 @@
 "use client";
 
 import AnimatedIcon from "../../../components/AnimatedIcon";
+import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
+import type { ProcessingProgressDto } from "@document-rag/contracts";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
 import DocumentViewToggle from "../../../components/DocumentViewToggle";
@@ -12,9 +14,10 @@ import { documentFileTypePresentation } from "../../../components/documentPresen
 import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
 import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 import { notifyDocumentsChanged } from "../../../components/documentEvents";
+import { requestDocumentUpload } from "../../../components/documentUpload";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { id: string; title: string; status: string; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string }
+interface Document { id: string; title: string; status: string; processing_progress?: ProcessingProgressDto | null; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 
 function MultiSelect({ name, options, disabled }: { name: string, options: {id: string, label: string}[], disabled: boolean }) {
@@ -90,6 +93,7 @@ export default function AdminDocumentsPage() {
   const [viewMode, setViewMode] = useState<DocumentViewMode>("grid");
   const [users, setUsers] = useState<{id: string, display_name: string, username: string}[]>([]);
   const [error, setError] = useState(""); 
+  const [uploadError, setUploadError] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [filters, setFilters] = useState<DocumentListFilterValues>(emptyDocumentListFilters);
@@ -153,69 +157,24 @@ export default function AdminDocumentsPage() {
     return () => clearInterval(interval);
   }, [documentListPath, documents, filters.personalView, request]);
 
-  function uploadWithProgress(path: string, form: FormData): Promise<any> {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", `${apiBase}${path}`);
-      xhr.setRequestHeader("authorization", `Bearer ${token}`);
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) setUploadProgress(Math.round((e.loaded / e.total) * 100));
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(JSON.parse(xhr.responseText));
-        } else {
-          try {
-            const err = JSON.parse(xhr.responseText);
-            reject(new Error(err.error?.message || `Lỗi tải lên (Status ${xhr.status})`));
-          } catch {
-            let errorMsg = `Upload failed (Status ${xhr.status})`;
-            if (xhr.status === 413) errorMsg = "File vượt quá giới hạn dung lượng của máy chủ (Vercel giới hạn 4.5MB, Express giới hạn 25MB).";
-            else if (xhr.status === 504) errorMsg = "Thời gian tải lên vượt quá giới hạn của máy chủ (Gateway Timeout).";
-            else if (xhr.status === 404) errorMsg = "Không tìm thấy API. Hãy kiểm tra lại biến môi trường NEXT_PUBLIC_API_BASE_URL trên Vercel.";
-            else if (xhr.status === 0) errorMsg = "Bị chặn bởi trình duyệt (CORS hoặc Mixed Content). Vui lòng cấu hình HTTPS cho API hoặc thêm URL vào WEB_ORIGIN.";
-            reject(new Error(errorMsg));
-          }
-        }
-      };
-      xhr.onerror = () => reject(new Error("Lỗi mạng: Không thể kết nối tới API (có thể do CORS hoặc Mixed Content)."));
-      xhr.send(form);
-    });
-  }
-
   async function upload(event: FormEvent<HTMLFormElement>) { 
     event.preventDefault(); 
-    setError(""); 
+    setUploadError("");
     setUploadProgress(0);
     const formTarget = event.currentTarget; 
     const form = new FormData(formTarget); 
     
-    const deptName = form.get("department_name") as string;
-    if (deptName) {
-      const d = departments.find(x => `${x.code} — ${x.name}` === deptName);
-      if (d) { form.set("department_id", d.id); } else { form.set("department_id", deptName); }
-      form.delete("department_name");
-    }
-    
-    const catName = form.get("category_name") as string;
-    if (catName) {
-      const c = categories.find(x => `${x.code} — ${x.name}` === catName);
-      if (c) { form.set("category_id", c.id); } else { form.set("category_id", catName); }
-      form.delete("category_name");
-    }
-
     try { 
-      await uploadWithProgress("/documents", form); 
+      await requestDocumentUpload(`${apiBase}/documents`, token, form, setUploadProgress);
       formTarget.reset();
       setAccessLevel("PUBLIC");
       setIsUploadOpen(false); // Close modal on success
       notifyDocumentsChanged();
+      await loadDocuments();
     } catch (e: any) { 
-      console.warn("Upload error:", e); 
-      setError(e.message || "Tải lên thất bại"); 
+      setUploadError(e.message || "Tải lên thất bại");
     } finally { 
       setUploadProgress(null);
-      await loadDocuments();
     } 
   }
 
@@ -250,7 +209,7 @@ export default function AdminDocumentsPage() {
       count={filters.personalView ? undefined : meta.total}
       activePath="/admin/documents"
       sidebarAction={
-        <button className="primary-btn" onClick={() => setIsUploadOpen(true)}>
+        <button className="primary-btn" onClick={() => { setUploadError(""); setIsUploadOpen(true); }}>
           <AnimatedIcon name="upload" size={20} />
           Upload File
         </button>
@@ -284,7 +243,7 @@ export default function AdminDocumentsPage() {
               <a href={`/admin/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <div className="card-meta">
                 <span>{item.document_code || "Không có mã"}</span>
-                <span>{item.status}</span>
+                <DocumentProcessingStatus status={item.status} progress={item.processing_progress} />
               </div>
             </div>
           );
@@ -300,7 +259,7 @@ export default function AdminDocumentsPage() {
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
               <td>{formatDocumentFileSize(item.file_size)}</td>
               <td>{formatDocumentDate(item.updated_at)}</td>
-              <td><span className={`badge ${item.status === "READY" ? "active" : item.status === "FAILED" ? "locked" : "inactive"}`}>{item.status}</span></td>
+              <td><DocumentProcessingStatus status={item.status} progress={item.processing_progress} /></td>
               <td><div className="document-list-actions">
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 {item.status === "FAILED" && <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại" aria-label={`Xử lý lại ${item.title}`}><AnimatedIcon name="reload" size={20} /></button>}
@@ -317,10 +276,11 @@ export default function AdminDocumentsPage() {
         <div className="modal-overlay">
           <form className="modal" onSubmit={upload}>
             <h3>Upload File Mới</h3>
-            {error && <p style={{ color: "#ef4444", marginBottom: "16px" }}>{error}</p>}
+            {uploadError && <p className="error" role="alert">{uploadError}</p>}
+            {error && <p className="error" role="alert">{error}</p>}
             
             <label>Tệp đính kèm
-              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xlsx" required disabled={uploadProgress !== null} />
+              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx" required disabled={uploadProgress !== null} />
             </label>
             
             <label>Tiêu đề tài liệu
@@ -332,26 +292,25 @@ export default function AdminDocumentsPage() {
             </label>
             
             <label>Phòng ban quản lý
-              <input name="department_name" required list="department-suggestions" placeholder="Chọn phòng ban..." autoComplete="off" disabled={uploadProgress !== null} />
-              <datalist id="department-suggestions">
-                {departments.map((item) => <option key={item.id} value={`${item.code} — ${item.name}`} />)}
-              </datalist>
+              <select name="department_id" required defaultValue="" disabled={uploadProgress !== null}>
+                <option value="" disabled>Chọn phòng ban...</option>
+                {departments.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
+              </select>
             </label>
             
             <label>Danh mục tài liệu
-              <input name="category_name" required list="category-suggestions" placeholder="Chọn danh mục..." autoComplete="off" disabled={uploadProgress !== null} />
-              <datalist id="category-suggestions">
-                {categories.map((item) => <option key={item.id} value={`${item.code} — ${item.name}`} />)}
-              </datalist>
+              <select name="category_id" required defaultValue="" disabled={uploadProgress !== null}>
+                <option value="" disabled>Chọn danh mục...</option>
+                {categories.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
+              </select>
             </label>
             
             <label>Phạm vi truy cập
-              <input name="access_level" list="access-suggestions" placeholder="Chọn phạm vi truy cập..." autoComplete="off" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} disabled={uploadProgress !== null} />
-              <datalist id="access-suggestions">
+              <select name="access_level" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} disabled={uploadProgress !== null}>
                 <option value="PUBLIC">PUBLIC (Công khai)</option>
                 <option value="DEPARTMENT">DEPARTMENT (Nội bộ phòng ban)</option>
                 <option value="RESTRICTED">RESTRICTED (Hạn chế / Tùy chỉnh)</option>
-              </datalist>
+              </select>
             </label>
             
             {accessLevel === "RESTRICTED" && (
@@ -370,12 +329,11 @@ export default function AdminDocumentsPage() {
             {uploadProgress !== null ? (
               <div style={{ marginTop: "24px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.85rem", color: "var(--ws-text, #cbd5e1)" }}>
-                  <span>Đang tải lên...</span>
+                  <span>{uploadProgress === 100 ? "Đang lưu tệp trên máy chủ…" : "Đang tải lên…"}</span>
                   <span>{uploadProgress}%</span>
                 </div>
-                <div style={{ width: "100%", height: "8px", background: "var(--ws-raised, #334155)", borderRadius: "4px", overflow: "hidden" }}>
-                  <div style={{ height: "100%", width: `${uploadProgress}%`, background: "#3b82f6", transition: "width 0.2s" }} />
-                </div>
+                <progress className="document-upload-progress" max={100} value={uploadProgress} aria-label="Tiến độ tải tệp lên" />
+                <p className="document-processing-note">Sau khi máy chủ nhận tệp, phân tích sẽ chạy nền. Bạn có thể rời trang hoặc đăng nhập lại để xem tiến độ.</p>
               </div>
             ) : (
               <div className="modal-actions">

@@ -8,6 +8,7 @@ import { ACCOUNT_PROFILE_STORAGE_KEY } from "../../components/AccountIdentity";
 import { postLoginDestination } from "../../components/authNavigation";
 import { AUTH_SERVICE_MESSAGE, AUTH_TIMEOUT_MESSAGE, loginErrorMessage } from "../loginError";
 import { LoginRequestTimeoutError, requestLogin } from "../loginRequest";
+import { restoreQuestionDraft, takeSessionNotice } from "../../components/sessionRecovery";
 
 const SAVED_USERNAME_KEY = "document.login.usernames";
 const LEGACY_SAVED_USERNAME_KEY = "document.login.username";
@@ -32,6 +33,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [sessionNotice, setSessionNotice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [rememberUsername, setRememberUsername] = useState(false);
@@ -43,6 +45,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
   const accountsDropdown = useRef<HTMLDetailsElement>(null);
   const errorAlert = useRef<HTMLDivElement>(null);
   const selectedProfile = savedProfiles[username.trim().toLowerCase()];
+  useEffect(() => { if (takeSessionNotice(sessionStorage)) setSessionNotice(true); }, []);
 
   useEffect(() => {
     if (!error) return;
@@ -101,6 +104,8 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
         } catch { /* Remembering the account is best effort only. */ }
       }
       sessionStorage.setItem("access_token", body.data.access_token);
+      // Discard an expired account's draft if a different account signs in.
+      restoreQuestionDraft(sessionStorage, "", body.data.user.id);
       sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
       window.location.href = postLoginDestination(searchParams?.returnTo, body.data.user.role);
     } catch (caught) { setError(caught instanceof LoginRequestTimeoutError ? AUTH_TIMEOUT_MESSAGE : AUTH_SERVICE_MESSAGE); } finally { setBusy(false); }
@@ -175,6 +180,7 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
     <main className="login-wrapper"><div className="login-layout">
       <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><div><h2 id="login-title">Đăng nhập hệ thống</h2><p>Sử dụng tài khoản của bạn để tiếp tục</p></div><a className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</a></div>
         <form onSubmit={login}>
+          {sessionNotice && <p role="status">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục. Bản nháp câu hỏi được giữ trong tab này tối đa 15 phút.</p>}
           {error && <div className="error-message" role="alert" aria-live="assertive" tabIndex={-1} ref={errorAlert}><AnimatedIcon name="warning" size={20} /><span>{error}</span></div>}
           {rememberedAccounts.length > 0 && <div className="account-selection">
             {usingSavedAccount && <div className="account-greeting">

@@ -1,5 +1,11 @@
 # Vai trò AI trong hệ thống
 
+Ngoại lệ xã giao do người dùng yêu cầu 2026-11-08: lời chào/cảm ơn/tạm biệt/hỏi khả năng hỗ trợ thuần túy được backend trả bằng mẫu tĩnh với status CONVERSATION, không gọi AI/retrieval hoặc đòi nguồn tài liệu. Đây là phản hồi giao diện hội thoại, không phải kiến thức do LLM tạo và không mở rộng quyền/phạm vi chat chung. Câu hỏi tài liệu pha lời chào vẫn giữ toàn bộ quy tắc nguồn và quyền bên dưới.
+
+Cập nhật Agent 2026-11-08 / ADR-036: Hỏi đáp có Agent chỉ đọc tự chọn công cụ tìm kiếm, đọc nội dung/metadata và quan hệ nội bộ chính thức, có thể tìm bổ sung hoặc phối hợp nhiều tài liệu để tổng hợp/so sánh. Backend giữ toàn bộ quyền, READY và filter, không giao quyết định quyền cho model. Bốn công cụ không sửa nghiệp vụ, không tự tạo liên kết, không gọi Internet; câu trả lời phải có nguồn với loại CHUNK/METADATA/RELATION rõ ràng. Nhánh metadata/danh mục đơn giản vẫn xác định, không gọi Agent. Không có tác vụ tự chạy nền hoặc workflow quản trị; chi tiết tại `features/F07-read-only-agent.md`.
+
+Cập nhật ADR-035 và ADR-038: embedding, Summary và RAG dùng Ollama. Riêng OCR cơ bản có thể dùng Gemini hoặc Ollama theo `OCR_PROVIDER`; không tự đổi provider khi gặp lỗi. Audio/TTS giữ provider riêng. Vector Gemini cũ cần reindex bằng Ollama.
+
 ## 1. Tuyên bố vai trò
 
 AI là lớp hỗ trợ người dùng **đọc được, tìm được, hiểu nhanh và hỏi có nguồn** trên tài liệu nội bộ mà họ đã có quyền truy cập. AI không phải nguồn sự thật, không thay thế tài liệu gốc và không được quyết định quyền, trạng thái tài khoản, metadata nghiệp vụ hoặc liên kết chính thức.

@@ -92,7 +92,7 @@ export function StructuredDocumentTable({ element, htmlForText }: TableProps) {
   const role = classifyStructuredTable(presentationRows.map((row) => row.cells.map((cell) => cell.text)));
   const isKeyValue = role === "key-value";
 
-  return <div data-table-role={role} data-source-page={element.__pageNumber} data-source-element-ids={element.__sourceElementIds.join(" ")} style={{ margin: "18px 0", overflowX: "auto" }}>
+  return <div className="document-reading-table" role="region" tabIndex={0} aria-label="Bảng nội dung, có thể cuộn ngang" data-table-role={role} data-source-page={element.__pageNumber} data-source-element-ids={element.__sourceElementIds.join(" ")} style={{ margin: "18px 0", overflowX: "auto" }}>
     <table className={isKeyValue ? "structured-key-value-table" : "structured-data-table"} style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
       <tbody>
         {presentationRows.map((row) => <tr key={row.id} data-source-page={row.page} className={row.type === "group_header" ? "structured-table-group-row" : undefined}>
@@ -114,9 +114,10 @@ export function StructuredDocumentTable({ element, htmlForText }: TableProps) {
               zIndex: headerCell ? 1 : undefined,
               ...sourceElementStyle(cell.style),
             };
-            return <td key={`${cell.column}-${columnIndex}`} rowSpan={cell.rowspan} colSpan={cell.colspan} style={style}>
+            const Cell = headerCell ? "th" : "td";
+            return <Cell key={`${cell.column}-${columnIndex}`} scope={headerCell ? "col" : undefined} rowSpan={cell.rowspan} colSpan={cell.colspan} style={style}>
               <span dangerouslySetInnerHTML={{ __html: htmlForText(cell.text) }} />
-            </td>;
+            </Cell>;
           })}
         </tr>)}
       </tbody>

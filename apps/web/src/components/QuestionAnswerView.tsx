@@ -1,12 +1,15 @@
 "use client";
 
 import AnimatedIcon from "./AnimatedIcon";
+import AnswerContent from "./AnswerContent";
 
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse } from "@document-rag/contracts";
+import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse, RagProgressStage } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
-import { buildRagQuestionRequest } from "./questionAnswerRequest";
+import { buildRagQuestionRequest, type RagQuestionRequest } from "./questionAnswerRequest";
+import { RagRequestError, ragStageLabels, readRagResponse } from "./ragTransport";
+import { SESSION_EXPIRING_EVENT, clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, tokenOwner } from "./sessionRecovery";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 const sampleQuestions = ["Hệ thống có bao nhiêu loại tài liệu?", "Liệt kê các phòng ban trong hệ thống", "Tôi có thể xem bao nhiêu tài liệu?", "Liệt kê danh sách tài liệu tôi có thể xem"];
@@ -23,11 +26,15 @@ interface ChatTurn {
   question: string;
   response?: RagResponse["data"];
   error?: string;
+  stage?: RagProgressStage;
+  retryRequest?: RagQuestionRequest;
+  retryAt?: number;
 }
 
 const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], string> = {
   COMPLETED: "Có nguồn",
   CATALOG: "Danh mục",
+  CONVERSATION: "Trò chuyện",
   NO_CONTEXT: "Không đủ nguồn",
   FAILED: "Không thành công",
 };
@@ -44,6 +51,11 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const [sessionId, setSessionId] = useState<string>();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [asking, setAsking] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const pendingQuestion = useRef("");
+  const sending = useRef(false);
+  const requestController = useRef<AbortController>();
   const [feedbackMode, setFeedbackMode] = useState(false);
   const [reason, setReason] = useState<FeedbackReason>("WRONG_SOURCE");
   const [comment, setComment] = useState("");
@@ -52,11 +64,27 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+
+  useEffect(() => {
+    const restored = token ? restoreQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token)) : "";
+    if (restored) setQuestion(restored);
+    const save = () => saveQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token), questionRef.current?.value || pendingQuestion.current);
+    window.addEventListener(SESSION_EXPIRING_EVENT, save);
+    return () => { window.removeEventListener(SESSION_EXPIRING_EVENT, save); requestController.current?.abort(); };
+  }, [token]);
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const timer = setInterval(() => { const timestamp = Date.now(); setNow(timestamp); if (timestamp >= cooldownUntil) clearInterval(timer); }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
 
   const loadHistory = useCallback(async () => {
+    if (!token) { setHistoryLoading(false); expireSession(); return; }
     setHistoryLoading(true); setHistoryError("");
     try {
       const response = await fetch(`${apiBase}/chats?page=${page}&limit=20`, { headers: { authorization: `Bearer ${token}` } });
+      if (response.status === 401) { expireSession(); return; }
       if (!response.ok) throw new Error();
       const body = await response.json() as ChatListResponse;
       setChats(body.data); setTotalPages(Math.max(body.meta.total_pages, 1));
@@ -66,6 +94,12 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
 
   useEffect(() => { if (!documentScope) void loadHistory(); }, [documentScope, loadHistory]);
   useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns]);
+  useEffect(() => {
+    const textarea = questionRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+  }, [question]);
 
   async function openChat(id: string) {
     if (asking || openingHistory) return;
@@ -73,6 +107,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     setHistoryError(""); setFeedbackMode(false); setFeedbackMessage("");
     try {
       const response = await fetch(`${apiBase}/chats/${id}`, { headers: { authorization: `Bearer ${token}` } });
+      if (response.status === 401) { expireSession(); return; }
       if (!response.ok) throw new Error();
       const chat = (await response.json() as { data: ChatDto }).data;
       setSelected(chat); setTurns([]); setSessionId(chat.session_id);
@@ -80,45 +115,57 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     finally { setOpeningHistory(false); }
   }
 
-  async function sendQuestion(normalizedQuestion: string) {
-    if (!normalizedQuestion || asking || openingHistory) return;
+  async function sendQuestion(normalizedQuestion: string, retryRequest?: RagQuestionRequest) {
+    if (!normalizedQuestion || sending.current || openingHistory || Date.now() < cooldownUntil) return;
+    pendingQuestion.current = normalizedQuestion;
+    saveQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token), normalizedQuestion);
+    if (!token) { expireSession(); return; }
+    sending.current = true;
     const turnId = nextTurnId.current++;
     const contextChat = selected;
     setSelected(undefined); setFeedbackMode(false); setFeedbackMessage(""); setQuestion("");
-    setTurns((current) => [...current, { id: turnId, question: normalizedQuestion }]);
+    const payload = retryRequest ?? buildRagQuestionRequest(normalizedQuestion, {
+      ...(contextChat ? { sessionId: contextChat.session_id, contextChatId: contextChat.id } : sessionId ? { sessionId } : {}),
+      ...(documentScope ? { documentId: documentScope.id } : {}),
+    });
+    setTurns((current) => [...current, { id: turnId, question: normalizedQuestion, stage: "finding" }]);
     setAsking(true);
     try {
+      requestController.current = new AbortController();
       const response = await fetch(`${apiBase}/rag/query`, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify(buildRagQuestionRequest(normalizedQuestion, {
-          ...(contextChat ? { sessionId: contextChat.session_id, contextChatId: contextChat.id } : sessionId ? { sessionId } : {}),
-          ...(documentScope ? { documentId: documentScope.id } : {}),
-        })),
+        headers: { "content-type": "application/json", accept: "text/event-stream", authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload), signal: requestController.current.signal,
       });
-      if (!response.ok) {
-        const error = response.status === 401 ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
-          : response.status === 429 ? "Bạn đang hỏi quá nhanh hoặc hệ thống đang bận. Vui lòng thử lại sau."
-            : response.status === 400 ? "Câu hỏi hoặc bộ lọc chưa hợp lệ. Vui lòng kiểm tra và gửi lại."
-              : response.status === 404 ? "Lượt hỏi đáp tham chiếu không còn khả dụng. Vui lòng bắt đầu câu hỏi mới."
-                : "Dịch vụ hỏi đáp đang tạm thời không khả dụng. Vui lòng thử lại sau.";
-        setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error } : turn));
-        return;
-      }
-      const body = await response.json() as RagResponse;
+      const body = await readRagResponse(response, (stage) => setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, stage } : turn)));
       setSessionId(body.data.session_id);
       setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, response: body.data } : turn));
+      pendingQuestion.current = ""; clearQuestionDraft(sessionStorage);
       if (!documentScope) {
         if (page !== 1) setPage(1); else await loadHistory();
       }
-    } catch {
-      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error: "Không thể trả lời lúc này. Vui lòng thử lại sau." } : turn));
-    } finally { setAsking(false); }
+    } catch (caught) {
+      if (requestController.current?.signal.aborted) return;
+      const status = caught instanceof RagRequestError ? caught.status : 0;
+      if (status === 401) { expireSession(); return; }
+      const wait = caught instanceof RagRequestError ? caught.retryAfterSeconds : undefined;
+      const retryAt = Date.now() + (wait ?? (status === 429 ? 5 : 0)) * 1000;
+      if (status === 404) setSessionId(undefined);
+      if (status === 429 || wait) { setNow(Date.now()); setCooldownUntil(retryAt); }
+      const error = status === 403 ? "Tài khoản không còn quyền thực hiện yêu cầu. Vui lòng kiểm tra lại quyền truy cập."
+        : status === 429 ? "Hệ thống đang bận hoặc bạn đã đạt giới hạn lượt hỏi. Câu hỏi đã được giữ lại."
+          : status === 400 ? "Câu hỏi hoặc bộ lọc chưa hợp lệ. Vui lòng kiểm tra và gửi lại."
+            : status === 404 ? "Lượt hỏi đáp tham chiếu không còn khả dụng. Hãy gửi lại như câu hỏi mới."
+              : "Chưa nhận được câu trả lời hoàn tất. Câu hỏi đã được giữ lại; bạn có thể gửi lại hoặc kiểm tra lịch sử trước khi thử lại.";
+      setQuestion(normalizedQuestion);
+      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error, retryRequest: status === 403 ? undefined : status === 404 ? buildRagQuestionRequest(normalizedQuestion, documentScope ? { documentId: documentScope.id } : {}) : payload, retryAt } : turn));
+    } finally { sending.current = false; setAsking(false); }
   }
 
   function startNewConversation() {
     if (asking || openingHistory) return;
     setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]);
+    pendingQuestion.current = ""; clearQuestionDraft(sessionStorage);
     setFeedbackMode(false); setFeedbackMessage(""); questionRef.current?.focus();
   }
 
@@ -131,6 +178,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify({ chat_id: selected.id, rating, ...(rating === "NOT_HELPFUL" ? { reason, ...(comment.trim() ? { comment: comment.trim() } : {}) } : {}) }),
       });
+      if (response.status === 401) { expireSession(); return; }
       if (!response.ok) throw new Error();
       setFeedbackMessage("Đã lưu phản hồi của bạn."); setFeedbackMode(false); setComment("");
     } catch { setFeedbackMessage("Không thể lưu phản hồi. Vui lòng kiểm tra lý do và thử lại."); }
@@ -167,10 +215,39 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
             {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
             {feedbackMessage && <p aria-live="polite">{feedbackMessage}</p>}
           </div>}
-          {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} />)}
+          {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} retryDisabled={asking || openingHistory || cooldownSeconds > 0} retrySeconds={Math.max(0, Math.ceil(((turn.retryAt ?? 0) - now) / 1000))} onRetry={() => void sendQuestion(turn.question, turn.retryRequest)} />)}
           <div ref={conversationEndRef} />
         </div>
-        <form className="rag-composer qa-composer" onSubmit={submit}><label className="sr-only" htmlFor={documentScope ? "document-qa-question" : "qa-question"}>Nhập câu hỏi</label><div className="rag-composer-field"><textarea ref={questionRef} id={documentScope ? "document-qa-question" : "qa-question"} value={question} maxLength={3000} rows={2} placeholder={documentScope ? "Hỏi về tài liệu này…" : "Nhập câu hỏi về tài liệu…"} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleQuestionKeyDown} disabled={asking || openingHistory} /><button type="submit" className="rag-send-button" disabled={asking || openingHistory || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi"><AnimatedIcon name="arrow" size={20} direction="up" /></button></div><div className="rag-composer-hint"><span>Enter để gửi · Shift+Enter để xuống dòng</span><span>{question.length}/3000</span></div></form>
+        <form className="rag-composer qa-composer" onSubmit={submit}>
+          <label className="sr-only" htmlFor={documentScope ? "document-qa-question" : "qa-question"}>Nhập câu hỏi</label>
+          <div className="rag-composer-field">
+            <textarea
+              ref={questionRef}
+              id={documentScope ? "document-qa-question" : "qa-question"}
+              aria-describedby={documentScope ? "document-qa-question-hint" : "qa-question-hint"}
+              value={question}
+              maxLength={3000}
+              rows={1}
+              placeholder={documentScope ? "Hỏi về tài liệu này…" : "Nhập câu hỏi về tài liệu…"}
+              onChange={(event) => { setQuestion(event.target.value); pendingQuestion.current = event.target.value; saveQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token), event.target.value); }}
+              onKeyDown={handleQuestionKeyDown}
+              disabled={asking || openingHistory}
+            />
+            <button
+              type="submit"
+              className="rag-send-button"
+              disabled={asking || openingHistory || cooldownSeconds > 0 || !question.trim()}
+              aria-label="Gửi câu hỏi"
+              title="Gửi câu hỏi"
+            >
+              <AnimatedIcon name="arrow" size={20} direction="up" />
+            </button>
+          </div>
+          <div className="rag-composer-hint" id={documentScope ? "document-qa-question-hint" : "qa-question-hint"}>
+            <span>{cooldownSeconds > 0 ? `Có thể thử gửi lại sau ${cooldownSeconds} giây. Không tự động gửi lại.` : "Enter để gửi · Shift+Enter để xuống dòng"}</span>
+            <span>{question.length}/3000</span>
+          </div>
+        </form>
       </section>
     </div>;
   if (documentScope) return content;
@@ -179,14 +256,14 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
 
 function CitationList({ citations, documentBasePath }: { citations: RagCitationDto[]; documentBasePath: string }) {
   if (citations.length === 0) return null;
-  return <details className="rag-citations"><summary>Nguồn trích dẫn ({citations.length})</summary>{citations.map((citation, index) => <article key={`${citation.chunk_id}:${index}`}><a href={`${documentBasePath}/${citation.document_id}`}>{citation.document_title}</a><div>{citation.document_code && <span>Mã {citation.document_code}</span>}{citation.version && <span>Phiên bản {citation.version}</span>}{citation.page_number && <span>Trang {citation.page_number}</span>}</div><p>{citation.excerpt}</p></article>)}</details>;
+  return <details className="rag-citations"><summary>Nguồn trích dẫn ({citations.length})</summary>{citations.map((citation, index) => <article key={`${citation.chunk_id ?? citation.relation_id ?? citation.document_id}:${index}`}><a href={`${documentBasePath}/${citation.document_id}`}>{citation.document_title}</a><div>{citation.source_kind === "METADATA" && <span>Thông tin quản lý</span>}{citation.source_kind === "RELATION" && <span>Quan hệ đã xác nhận</span>}{citation.document_code && <span>Mã {citation.document_code}</span>}{citation.version && <span>Phiên bản {citation.version}</span>}{citation.page_number && <span>Trang {citation.page_number}</span>}</div><p>{citation.excerpt}</p></article>)}</details>;
 }
 
 function HistoricalAnswer({ chat, documentBasePath }: { chat: ChatDto; documentBasePath: string }) {
   const answer = chat.answer ?? "Không có câu trả lời.";
-  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[chat.status]}</span></div><p className="rag-answer-text">{answer}</p>{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
+  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[chat.status]}</span></div><AnswerContent content={answer} />{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
 }
 
-function LiveTurn({ turn, documentBasePath }: { turn: ChatTurn; documentBasePath: string }) {
-  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[turn.response.status]}</span></div><p className="rag-answer-text">{turn.response.answer}</p>{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p></div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="sr-only">Đang tìm nguồn và soạn câu trả lời</span></p></div>}</div>;
+function LiveTurn({ turn, documentBasePath, onRetry, retryDisabled, retrySeconds }: { turn: ChatTurn; documentBasePath: string; onRetry: () => void; retryDisabled: boolean; retrySeconds: number }) {
+  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[turn.response.status]}</span></div><AnswerContent content={turn.response.answer} />{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p>{turn.retryRequest && <button type="button" className="qa-retry-button" disabled={retryDisabled} onClick={onRetry}>{retrySeconds > 0 ? `Thử lại sau ${retrySeconds} giây` : "Gửi lại câu hỏi"}</button>}</div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span role="status">{ragStageLabels[turn.stage ?? "finding"]}…</span></p></div>}</div>;
 }

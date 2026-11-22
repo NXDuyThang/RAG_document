@@ -1,5 +1,9 @@
 # F03 — Quản lý vòng đời tài liệu
 
+Theo yêu cầu 2026-11-10 và F04/ADR-037, Admin thấy thanh tiến độ ước tính bên cạnh trạng thái ở danh sách/chi tiết. Upload byte progress riêng với processing progress; tác vụ sau tiếp nhận chạy nền không phụ thuộc JWT/trình duyệt. Retry FAILED giữ checkpoint canonical hợp lệ và reset recovery count; reextract/reindex mới bỏ checkpoint cũ. Tab Nội dung Admin/User tự dàn bản đọc dẫn xuất, không sửa tệp gốc/canonical.
+
+Yêu cầu mới nhất ngày 2026-11-08: gỡ nút `Tạo lại chỉ mục` cùng handler, trạng thái và thông báo riêng khỏi trang chi tiết tài liệu Admin sau khi người dùng xác nhận đã lập lại chỉ mục toàn bộ tài liệu. Giữ API reindex dành cho Admin, cơ chế tự cập nhật trạng thái xử lý/tóm tắt chung và toàn bộ dữ liệu/chỉ mục hiện có.
+
 ## 1. Mục tiêu
 
 Cho phép Admin tải lên, cập nhật metadata, theo dõi trạng thái, tải xuống, xóa mềm và yêu cầu xử lý lại tài liệu; User chỉ xem/tải tài liệu trong quyền.

@@ -1,6 +1,30 @@
 # F07 — RAG, trích dẫn và LLM provider
 
-> ADR-022 (2026-09-21) thay cấu hình runtime: Gemini tạo cả embedding truy vấn/chunk, sinh câu trả lời và OCR tùy chọn; các mô tả Ollama bên dưới chỉ còn ý nghĩa lịch sử. Cần reindex chunk cũ trước acceptance dữ liệu thật.
+## Chờ, đo thời gian và phục hồi phiên — 2026-11-11
+
+- Accept:text/event-stream trên POST /rag/query chọn SSE qua authenticated fetch POST, cùng body/schema/ACL/rate/concurrency với JSON. Mặc định không đổi JSON. Event progress chỉ có stage finding/building_context/generating/checking; result chứa RagResponse đã kiểm tra cuối và lưu lịch sử; failure chỉ có status/code. Không phát prompt, nguồn trung gian, planner text hoặc answer token chưa kiểm tra. Giữ stream:false giữa backend và Ollama. Mô tả “không stream” bên dưới được thay thế riêng cho transport trạng thái, chưa cho phép token streaming.
+- Lỗi trước header dùng HTTP JSON 4xx/5xx. Sau mở stream dùng failure event, HTTP 200; client không coi 200/EOF là thành công khi chưa có result. Heartbeat comment 15s, no-store/no-transform và X-Accel-Buffering:no. Mất stream không tự gửi lại POST; server đã nhận có thể tiếp tục hoàn tất/lưu lịch sử trong budget cũ.
+- Log rag_timing theo request_id/route/total_ms và các bước đã chạy: access_ms, keyword_ms, embedding_ms, vector_ms, context_ms, model_ms. Agent thêm agent_ms/planner_ms/tools_ms. Duration tích lũy qua retry/vòng planner. model_ms bao gồm chờ provider/network/queue/retry; agent_ms bao pipeline, không cộng chồng với thành phần con. Native Ollama trả thêm ollama_load_ms/ollama_prompt_ms/ollama_generate_ms nếu hợp lệ; allowlist số hữu hạn, đổi ns→ms, không response thô.
+- UI dùng aria status cho stage thật. HTTP 429 đọc Retry-After qua CORS, đếm thời gian chờ tối thiểu rồi mở nút Gửi lại; không cam kết server rảnh khi về 0. Concurrency gợi ý chờ 5s; rate window dùng header limiter. Mạng/503 nhắc kiểm tra lịch sử trước retry để tránh trùng. Retry giữ scope/session/context gốc; 404 anchor gửi lại như câu hỏi mới. Không auto retry trong browser.
+- Hết phiên dùng handler điều hướng một lần, không alert/lỗi history/chat chồng nhau; một notice ở login. Giữ returnTo qua bộ lọc hiện có. Nháp chỉ có question/owner/path/thời điểm trong sessionStorage, tối đa 3000 ký tự/15 phút; không answer/citation/context/JWT trong record. Khôi phục cùng account/path; anonymous draft được dùng sau đăng nhập cùng tab. Đổi account, thành công, Hỏi mới hoặc logout xóa nháp. Chưa có token không gọi history API.
+- Không đổi DB/model/embedding/index/dependency. Deploy web/API/contracts cùng phiên bản. Tổng latency cũ 84–107s không đủ kết luận nút thắt; cần chạy lại câu hỏi trên runtime mới và đối chiếu request_id, cold/warm.
+
+## Phân luồng nội dung — 2026-11-11
+
+Theo xác nhận mới nhất, bật Agent không còn đưa mọi câu hỏi nội dung vào planner. Câu hỏi đơn giản dùng fixed hybrid RAG; Agent chỉ nhận dạng so sánh, tổng hợp nhiều tài liệu và quan hệ/tham chiếu như `F07-read-only-agent.md`. Nhánh quản lý/danh mục/xã giao giữ nguyên. Generation hợp lệ chỉ cần một lần gọi complete; retry sửa schema/citation tối đa một lần có kiểm tra lại quyền nguồn. Fixed RAG kiểm tra lại tài khoản ACTIVE/token version trước retrieval, trước/sau model và quyền mọi nguồn sau generation. Không nới ACL/filter/READY, không fallback cloud hoặc đổi API/model/index.
+
+## Trình bày phản hồi — 2026-11-10
+
+- Hỏi đáp Admin/User, tab hỏi đáp tài liệu và lịch sử cùng dùng bộ nhận diện định dạng phản hồi: đoạn văn, tiêu đề, danh sách, chữ đậm/nghiêng, inline code, code block, quote và bảng Markdown.
+- Bảng có hàng tiêu đề, nền xen kẽ, căn cột theo separator, khung cuộn ngang có focus bàn phím và màu theo theme. Không làm bảng rộng tràn khỏi khung câu trả lời.
+- Không suy diễn hoặc sửa nội dung câu trả lời; bảng sai cấu trúc giữ phần lỗi dưới dạng text để không mất dữ liệu. Raw HTML và link do model viết chỉ hiển thị text; nguồn trích dẫn cấp toàn tài liệu vẫn dùng thành phần hiện có sau kiểm tra backend.
+- Không đổi provider, prompt, API/schema, ACL hoặc dependency.
+
+Nhánh hội thoại xã giao 2026-11-08: trước retrieval/Agent, các câu chào/cảm ơn/tạm biệt/hỏi khả năng trợ lý thuần túy được trả bằng mẫu cố định với status CONVERSATION, citations rỗng. Không hiển thị “Không đủ nguồn” cho lượt này. Các tin nhắn trộn câu hỏi tài liệu không được nhận diện chỉ bằng tiền tố chào; vẫn kiểm tra quyền và trích dẫn như bên dưới. Anchor tự động bỏ qua CONVERSATION; context_chat_id được chỉ định vẫn kiểm tra owner/session/expiry như cũ.
+
+Yêu cầu mới 2026-11-08: `docs/features/F07-read-only-agent.md` / ADR-036 bổ sung Agent chỉ đọc vào API Hỏi đáp hiện có. Khi bật, câu hỏi nội dung/phức hợp dùng native tool calling rồi tổng hợp JSON có nguồn; các mô tả fixed RAG bên dưới tiếp tục áp dụng khi tắt Agent và làm baseline bảo mật. Citation có thêm METADATA/RELATION cấp tài liệu với chunk_id null; không nới ACL, scope, trạng thái READY hoặc quyền ghi.
+
+> ADR-035 (2026-11-08) thay thế ADR-022: runtime chỉ dùng Ollama cho embedding truy vấn/chunk, RAG, Summary và OCR. `RAG_LLM_PROVIDER=ollama`, `OLLAMA_CHAT_MODEL` chọn model generation; `OLLAMA_EMBEDDING_MODEL` chọn model truy vấn và tài liệu. Vector Gemini cũ phải reindex trước acceptance dữ liệu thật; không có fallback Gemini.
 
 ## 1. Mục tiêu
 

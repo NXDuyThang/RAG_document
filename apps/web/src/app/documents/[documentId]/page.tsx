@@ -4,7 +4,8 @@ import AnimatedIcon from "../../../components/AnimatedIcon";
 import { useEffect, useMemo, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
-import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, hasAdjacentPreviousTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
+import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
+import { buildReadingElements } from "../../../components/documentReadingLayout";
 import StructuredDocumentSheetView from "../../../components/StructuredDocumentSheetView";
 import OriginalDocumentViewer from "../../../components/OriginalDocumentViewer";
 import DocumentContentSearch from "../../../components/DocumentContentSearch";
@@ -275,64 +276,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     };
 
     const renderPages = (pages: any[]) => {
-    const allElements: any[] = [];
-    pages.forEach((page: any) => {
-      allElements.push(...page.elements.map((element: any) => ({ ...element, __pageNumber: page.pageNumber, __sourceElementIds: [element.id] })));
-    });
-
-    const mergedElements: any[] = [];
-    let lastTableIndex = -1;
-
-    for (const el of allElements) {
-       let clonedEl = { ...el, rows: el.rows ? [...el.rows] : undefined };
-
-       if (clonedEl.type === "table" && clonedEl.rows && clonedEl.rows.length > 0) {
-           if (searchNavigation.activeItem) {
-               mergedElements.push(clonedEl);
-               lastTableIndex = mergedElements.length - 1;
-               continue;
-           }
-           if (hasAdjacentPreviousTable(lastTableIndex, mergedElements.length)) {
-               const prevTable = mergedElements[lastTableIndex];
-               const prevCols = prevTable.rows[0].length;
-               const currCols = clonedEl.rows[0].length;
-               
-               if (prevCols === currCols) {
-                   let canMerge = true;
-                   for (let i = lastTableIndex + 1; i < mergedElements.length; i++) {
-                       const midEl = mergedElements[i];
-                       if (midEl.type === "table") { canMerge = false; break; }
-                       if ((midEl.text || "").length > 150) { canMerge = false; break; } 
-                   }
-                   
-                   if (canMerge) {
-                       const header1 = prevTable.rows[0];
-                       const header2 = clonedEl.rows[0];
-                       
-                       let isDuplicateHeader = true;
-                       for (let c = 0; c < prevCols; c++) {
-                           const h1 = (header1[c] || "").trim().toLowerCase().replace(/\s+/g, '');
-                           const h2 = (header2[c] || "").trim().toLowerCase().replace(/\s+/g, '');
-                           if (h1 !== h2) {
-                               isDuplicateHeader = false;
-                               break;
-                           }
-                       }
-                       
-                       if (isDuplicateHeader) {
-                           prevTable.rows.push(...clonedEl.rows.slice(1));
-                           prevTable.__sourceElementIds.push(...clonedEl.__sourceElementIds);
-                           continue;
-                       }
-                   }
-               }
-           }
-           mergedElements.push(clonedEl);
-           lastTableIndex = mergedElements.length - 1;
-       } else {
-           mergedElements.push(clonedEl);
-       }
-    }
+    const mergedElements = buildReadingElements(pages);
 
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
@@ -349,7 +293,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} data-block-type={el.type} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
@@ -357,6 +301,8 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     };
 
     return <StructuredDocumentSheetView
+      reflow
+      expandAll={Boolean(activeHighlight)}
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
       containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, textAlign: "left" }}
@@ -382,7 +328,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
           <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
         </div>}
       </div>
-      {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
       <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -421,7 +367,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                 {renderRelations()}
               </section>
             </div> : viewMode === "AUDIO" ? (
-              <div role="tabpanel"><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} /></div>
+              <div role="tabpanel"><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} token={token} /></div>
             ) : viewMode === "SUMMARY" ? (
               <div role="tabpanel"><DocumentAiSummary document={doc} /></div>
             ) : viewMode === "QA" ? (

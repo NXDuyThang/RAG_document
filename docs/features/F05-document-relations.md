@@ -16,6 +16,7 @@ F03. Dùng collection `document_relations`, quyền F02 và API relation trong O
 - Đích relation là đúng một trong `target_document_id` hoặc `target_url` HTTP(S); hệ thống không tải hay lập chỉ mục nội dung URL.
 - Admin tạo/xóa; mọi User đã xác thực có thể đọc quan hệ mà cả hai đầu đều nằm trong quyền.
 - Trang chi tiết hiển thị các nhóm “Tài liệu tham chiếu”, “Biểu mẫu/đính kèm”, “Thay thế” và “Liên quan”.
+- Trong chế độ văn bản của trang chi tiết Admin, nút “Thêm liên kết” mở popup có chọn tài liệu nội bộ hoặc URL Internet, loại liên kết và ghi chú tùy chọn. Popup giữ focus bàn phím; đóng bằng nút đóng, Hủy, Escape hoặc nền ngoài. Khi đang lưu, khóa thao tác gửi/đóng để tránh gửi lặp; khi API lỗi, giữ dữ liệu và báo lỗi trong popup; khi thành công, đóng popup và tải lại danh sách liên kết.
 
 Ngoài phạm vi: đánh dấu câu/đoạn/điều khoản, tự phát hiện trích dẫn, tự tạo liên kết chính thức, crawler nội dung URL hoặc đồng bộ API bên ngoài.
 
@@ -33,6 +34,8 @@ Không tự suy diễn quan hệ ngược cho ba loại có hướng. UI có th�
 ## 5. Validation
 
 - Source và target khác nhau, tồn tại, chưa soft-delete và đang `READY` tại thời điểm tạo relation.
+- Popup chỉ gợi ý tài liệu đích `READY`, khác tài liệu nguồn; khi submit phải tìm trong cùng tập hợp lệ, kể cả khi người dùng gõ tay. Nhãn tài liệu là tên kèm mã nếu có, không thêm khoảng trắng cuối khi mã rỗng/null; bỏ khoảng trắng đầu/cuối của giá trị nhập trước khi so khớp. Backend vẫn kiểm tra lại trạng thái và quyền tại thời điểm tạo.
+- Khi mở lại ô tài liệu đích hoặc từ khóa, danh sách hiển thị đủ mục gợi ý để chọn trực tiếp giá trị thay thế. Khi gõ, danh sách lọc theo nội dung nhập. Loại liên kết có thể đổi trực tiếp trong danh sách một lựa chọn.
 - Với đích ngoài: source phải tồn tại và `READY`; URL tối đa 2.000 ký tự, chỉ nhận `http`/`https`, và không được gửi đồng thời với `target_document_id`.
 - `source + target + type` unique; với `RELATED`, cặp chuẩn hóa unique.
 - Với đích ngoài, `source + target_url + type` unique; backend chuẩn hóa URL bằng bộ phân tích URL chuẩn trước khi lưu.

@@ -39,6 +39,7 @@ Không thay bằng Python/FastAPI, cơ sở dữ liệu quan hệ hoặc vector 
 - Không đổi API hoặc mô hình dữ liệu mà không cập nhật tài liệu tương ứng.
 - Không hard-code bí mật, model Ollama, Top K, giới hạn tệp hoặc chuỗi kết nối.
 - Không tự commit hoặc push trừ khi người dùng yêu cầu.
+- Sau khi kiểm thử, dừng các server, watcher, trình duyệt kiểm thử và tiến trình nền do AI khởi động; xác nhận các cổng đã dùng được giải phóng. Không để dịch vụ chạy nền sau bàn giao, trừ khi người dùng yêu cầu rõ ràng. Không dừng dịch vụ không liên quan.
 
 ## 5. Quy tắc validation và bảo mật
 

@@ -24,7 +24,11 @@ function validEnvironment(): NodeJS.ProcessEnv {
     PROCESSING_STALE_MINUTES: "30",
     EMBEDDING_DIMENSIONS: "768",
     AI_SUMMARY_ENABLED: "true",
-    AI_SUMMARY_PROVIDER: "gemini",
+    AI_SUMMARY_PROVIDER: "ollama",
+    OLLAMA_BASE_URL: "http://127.0.0.1:11434",
+    OLLAMA_CHAT_MODEL: "test-chat",
+    OLLAMA_EMBEDDING_MODEL: "test-embed",
+    OLLAMA_OCR_MODEL: "test-vision",
     AI_SUMMARY_TIMEOUT_MS: "60000",
     AI_SUMMARY_MAX_INPUT_CHARS: "24000",
     AI_SUMMARY_MAX_OUTPUT_CHARS: "2000",
@@ -42,7 +46,7 @@ function validEnvironment(): NodeJS.ProcessEnv {
     RAG_TOP_K: "6",
     RAG_MAX_CONTEXT_TOKENS: "6000",
     RAG_MIN_VECTOR_SCORE: "0.55",
-    RAG_LLM_PROVIDER: "gemini",
+    RAG_LLM_PROVIDER: "ollama",
     RAG_LLM_TIMEOUT_MS: "60000",
     RAG_MAX_CONCURRENT_REQUESTS: "4",
     RAG_MAX_ANSWER_CHARS: "4000",
@@ -57,7 +61,55 @@ function validEnvironment(): NodeJS.ProcessEnv {
   };
 }
 
+test.each(["PROCESSING_CONCURRENCY", "PROCESSING_EMBEDDING_BATCH_SIZE", "PROCESSING_SWEEP_INTERVAL_MS", "PDF_TABLE_EXTRACTION_TIMEOUT_MS"])("rejects nonpositive worker setting %s", (key) => {
+  expect(() => validateEnv({ ...validEnvironment(), [key]: "0" })).toThrow();
+});
+
+test("accepts bounded-recovery settings independently from JWT duration", () => {
+  const config = validateEnv({ ...validEnvironment(), PROCESSING_CONCURRENCY: "2", PROCESSING_EMBEDDING_BATCH_SIZE: "16", PROCESSING_MAX_RECOVERIES: "0", PROCESSING_SWEEP_INTERVAL_MS: "10000", JWT_ACCESS_TTL: "1m" });
+  expect(config.PROCESSING_MAX_RECOVERIES).toBe(0);
+  expect(config.PROCESSING_CONCURRENCY).toBe(2);
+  expect(config.PROCESSING_EMBEDDING_BATCH_SIZE).toBe(16);
+});
+
+test.each([
+  { OCR_PREFETCH_PAGES: "0" }, { OCR_PREFETCH_PAGES: "9" },
+  { OCR_MAX_CONCURRENT_REQUESTS: "0" }, { OCR_MAX_CONCURRENT_REQUESTS: "5" },
+  { OCR_CONTEXT_LENGTH: "100" }, { OCR_NUM_THREADS: "-1" },
+  { OCR_GPU_LAYERS: "-2" }, { OCR_GPU_LAYERS: "1.5" }, { OCR_KEEP_ALIVE_SECONDS: "0" },
+])("rejects invalid OCR pipeline/runtime setting %j", (settings) => {
+  expect(() => validateEnv({ ...validEnvironment(), ...settings })).toThrow();
+});
+
+test("supports automatic CPU/GPU offload or explicit CPU mode without changing the RAG context", () => {
+  const auto = validateEnv({ ...validEnvironment(), OCR_CONTEXT_LENGTH: "4096", OCR_GPU_LAYERS: "-1", OCR_NUM_THREADS: "6" });
+  expect(auto.OCR_CONTEXT_LENGTH).toBe(4096);
+  expect(auto.OCR_NUM_THREADS).toBe(6);
+  const cpu = validateEnv({ ...validEnvironment(), OCR_GPU_LAYERS: "0", OCR_CONTEXT_LENGTH: "0" });
+  expect(cpu.OCR_GPU_LAYERS).toBe("0");
+  expect(cpu.OCR_CONTEXT_LENGTH).toBe(0);
+});
+
 describe("environment configuration", () => {
+  it("enables the read-only Agent by default and supports an explicit fixed-RAG fallback", () => {
+    expect(validateEnv(validEnvironment()).RAG_AGENT_ENABLED).toBe(true);
+    expect(validateEnv({ ...validEnvironment(), RAG_AGENT_ENABLED: "false" }).RAG_AGENT_ENABLED).toBe(false);
+  });
+  it.each([
+    { RAG_AGENT_MAX_STEPS: "0" }, { RAG_AGENT_MAX_STEPS: "21" }, { RAG_AGENT_MAX_TOOL_CALLS: "51" },
+    { RAG_AGENT_MAX_EVIDENCE: "101" }, { RAG_AGENT_TIMEOUT_MS: "900001" },
+    { RAG_AGENT_MAX_TOOL_RESULT_CHARS: "511" }, { RAG_AGENT_MAX_TOOL_RESULT_CHARS: "999999" },
+  ])("rejects unbounded or unusable Agent settings %j", (settings) => {
+    expect(() => validateEnv({ ...validEnvironment(), RAG_AGENT_ENABLED: "true", ...settings })).toThrow("RAG_AGENT");
+  });
+  const vieneu = { VIENEU_TTS_ENABLED: "true", VIENEU_PYTHON: "/runtime/python", VIENEU_SCRIPT: "/runtime/runner.py", VIENEU_MODEL_DIR: "/models/nano", VIENEU_MODEL_ID: "nano-v1", VIENEU_VOICE_ID: "vi-nano", VIENEU_VOICE_NAME: "VieNeu", VIENEU_PRESET: "Minh Quân" };
+  it("enables VieNeu independently and leaves it disabled by default", () => {
+    expect(validateEnv(validEnvironment()).VIENEU_TTS_ENABLED).toBe(false);
+    expect(validateEnv({ ...validEnvironment(), ...vieneu }).VIENEU_TTS_ENABLED).toBe(true);
+  });
+  it.each([{ VIENEU_PYTHON: "" }, { VIENEU_MODEL_ID: "" }, { VIENEU_PRESET: "" }, { VIENEU_VOICE_ID: "bad voice" }, { VIENEU_THREADS: "13" }, { VIENEU_STEPS: "33" }, { VIENEU_THREADS: "0" }, { DOCUMENT_AUDIO_LEASE_MS: "120000" }])("rejects invalid VieNeu settings %j", (settings) => {
+    expect(() => validateEnv({ ...validEnvironment(), ...vieneu, ...settings })).toThrow("Invalid environment variables");
+  });
   it("enables ElevenLabs independently from Piper", () => {
     expect(validateEnv({ ...validEnvironment(), ELEVENLABS_TTS_ENABLED: "true", ELEVENLABS_API_KEY: "test-key", ELEVENLABS_VOICE_ID: "test-voice" }).ELEVENLABS_TTS_ENABLED).toBe(true);
   });
@@ -122,7 +174,7 @@ describe("environment configuration", () => {
     const source = validEnvironment();
     source.GEMINI_API_KEY = "";
     expect(validateEnv(source).GEMINI_API_KEY).toBe("");
-    expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("gemini");
+    expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("ollama");
   });
 
   it("requires a configured local engine when Audio Version generation is enabled, without ElevenLabs keys", () => {
@@ -158,13 +210,21 @@ describe("environment configuration", () => {
     expect(() => parsePiperVoices("vi-default", "Mặc định", "/models/default.onnx", configured)).toThrow("PIPER_VOICES");
   });
 
-  it("rejects Ollama as the active AI provider", () => {
+  it("rejects Gemini for Summary and RAG", () => {
     const source = validEnvironment();
-    source.RAG_LLM_PROVIDER = "ollama";
-    expect(() => validateEnv(source)).toThrow("Invalid environment variables: RAG_LLM_PROVIDER");
     source.RAG_LLM_PROVIDER = "gemini";
-    source.AI_SUMMARY_PROVIDER = "ollama";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: RAG_LLM_PROVIDER");
+    source.RAG_LLM_PROVIDER = "ollama";
+    source.AI_SUMMARY_PROVIDER = "gemini";
     expect(() => validateEnv(source)).toThrow("Invalid environment variables: AI_SUMMARY_PROVIDER");
+  });
+
+  it.each(["OLLAMA_CHAT_MODEL", "OLLAMA_EMBEDDING_MODEL", "OLLAMA_OCR_MODEL"])("rejects an empty required model %s", (name) => {
+    expect(() => validateEnv({ ...validEnvironment(), [name]: "  " })).toThrow(name);
+  });
+
+  it.each([{ OLLAMA_BASE_URL: "invalid" }, { OLLAMA_TIMEOUT_MS: "0" }, { OLLAMA_CONTEXT_LENGTH: "0" }])("rejects invalid Ollama settings %j", (settings) => {
+    expect(() => validateEnv({ ...validEnvironment(), ...settings })).toThrow("Invalid environment variables");
   });
 
   it("rejects an invalid MongoDB DNS server", () => {
@@ -187,8 +247,28 @@ describe("environment configuration", () => {
 
   it("requires an OCR model when OCR is enabled", () => {
     const source = validEnvironment();
-    source.GEMINI_OCR_MODEL = "";
-    expect(() => validateEnv(source)).toThrow("Invalid environment variables: GEMINI_OCR_MODEL");
+    source.OLLAMA_OCR_MODEL = "";
+    expect(() => validateEnv(source)).toThrow("Invalid environment variables: OLLAMA_OCR_MODEL");
+  });
+
+  it("accepts Gemini for OCR without an Ollama vision model", () => {
+    const validated = validateEnv({ ...validEnvironment(), OCR_PROVIDER: "gemini", OLLAMA_OCR_MODEL: "", GEMINI_API_KEY: "test-key" });
+    expect(validated.OCR_PROVIDER).toBe("gemini");
+    expect(validated.GEMINI_OCR_MODEL).toBe("gemini-3.5-flash-lite");
+    expect(validated.RAG_LLM_PROVIDER).toBe("ollama");
+  });
+
+  it.each([
+    [{ OCR_PROVIDER: "unknown" }, "OCR_PROVIDER"],
+    [{ GEMINI_API_KEY: " " }, "GEMINI_API_KEY"],
+    [{ GEMINI_OCR_MODEL: " " }, "GEMINI_OCR_MODEL"],
+    [{ GEMINI_API_BASE_URL: "http://example.test/v1beta/" }, "GEMINI_API_BASE_URL"],
+  ])("rejects invalid enabled Gemini OCR configuration %j", (settings, field) => {
+    expect(() => validateEnv({ ...validEnvironment(), OCR_PROVIDER: "gemini", GEMINI_API_KEY: "test-key", ...settings })).toThrow(field);
+  });
+
+  it("allows a disabled Gemini OCR configuration without a key", () => {
+    expect(validateEnv({ ...validEnvironment(), OCR_ENABLED: "false", OCR_PROVIDER: "gemini", GEMINI_API_KEY: "" }).OCR_ENABLED).toBe(false);
   });
 
   it("accepts PDF rendition configuration", () => {

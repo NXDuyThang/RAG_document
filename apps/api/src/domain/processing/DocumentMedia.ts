@@ -54,7 +54,26 @@ export async function renderPdfPageData(page: any, scale = 1.5): Promise<{ conte
   const canvas = createCanvas(Math.max(1, Math.ceil(viewport.width)), Math.max(1, Math.ceil(viewport.height)));
   const context = canvas.getContext("2d");
   await page.render({ canvasContext: context, viewport, canvas }).promise;
-  return { content: canvas.toBuffer("image/jpeg", 82), mimeType: "image/jpeg" };
+  // Native async encoding runs on the CPU thread pool instead of blocking Node's event loop.
+  return { content: await canvas.encode("jpeg", 82), mimeType: "image/jpeg" };
+}
+
+/** Lazily opens the existing server PDF.js renderer once; legacy pdf-parse needs browser Image for JPEGs. */
+export function createPdfOcrRenderer(content: Buffer) {
+  let opened: Promise<import("pdfjs-dist/types/src/display/api").PDFDocumentProxy> | undefined;
+  return {
+    async renderPage(pageNumber: number) {
+      opened ??= (async () => {
+        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        return pdfjs.getDocument({ data: new Uint8Array(content), useSystemFonts: true }).promise;
+      })();
+      const pdf = await opened;
+      const page = await pdf.getPage(pageNumber);
+      try { return await renderPdfPageData(page); }
+      finally { page.cleanup(); }
+    },
+    async close() { if (opened) await opened.then((pdf) => pdf.destroy(), () => undefined); },
+  };
 }
 
 export async function readDocumentMedia(fileType: string, content: Buffer, mediaRef: string): Promise<{ content: Buffer; mimeType: string } | null> {

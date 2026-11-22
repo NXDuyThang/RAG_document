@@ -24,6 +24,87 @@ export function audioFixture() {
 }
 
 describe("stored document audio", () => {
+  it("persists section progress across service recreation, exposes it only to Admin and ends it on READY", async () => {
+    const f = audioFixture(); const original = f.provider.synthesize.getMockImplementation()!;
+    let releaseFirst!: () => void; let releaseSecond!: () => void; let enteredSecond!: () => void;
+    const first = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const second = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    const entered = new Promise<void>((resolve) => { enteredSecond = resolve; });
+    f.provider.synthesize.mockImplementationOnce(async (...args) => { await first; return original(...args); })
+      .mockImplementationOnce(async (...args) => { enteredSecond(); await second; return original(...args); });
+    const accepted = await f.service.generate(f.document.id, admin, {});
+    try {
+      expect(accepted.generation_progress).toEqual({ completed_sections: 0, total_sections: 2 });
+      expect((await f.service.status(f.document.id, user)).audio).not.toHaveProperty("generation_progress");
+      releaseFirst(); await entered;
+      const recreated = new DocumentAudioService(f.repo, f.documents, f.processing, f.storage, undefined, { maxInputChars: 100, maxSections: 50, maxAudioBytes: 100, leaseMs: 10000 });
+      const state = await recreated.status(f.document.id, admin);
+      expect(state.audio).toMatchObject({ status: "PROCESSING", sections: [], generation_progress: { completed_sections: 1, total_sections: 2 } });
+      expect(JSON.stringify(state)).not.toContain("private-");
+      expect(f.provider.synthesize).toHaveBeenCalledTimes(2);
+    } finally { releaseFirst(); releaseSecond(); await f.service.drain(); }
+    expect((await f.service.status(f.document.id, admin)).audio).toMatchObject({ status: "READY" });
+    expect((await f.service.status(f.document.id, admin)).audio).not.toHaveProperty("generation_progress");
+    const retry = await f.service.generate(f.document.id, admin, { regenerate: true });
+    expect(retry.generation_progress).toEqual({ completed_sections: 0, total_sections: 2 });
+    await f.service.drain();
+  });
+  it("omits unknown legacy totals and expired generation progress", async () => {
+    const f = audioFixture(); await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    const record = f.repo.records.get(f.document.id)!;
+    record.status = "PROCESSING"; delete record.total_sections;
+    expect((await f.service.status(f.document.id, admin)).audio).not.toHaveProperty("generation_progress");
+    record.total_sections = 2; record.lease_expires_at = new Date(0);
+    const state = await f.service.status(f.document.id, admin);
+    expect(state.audio?.status).toBe("FAILED"); expect(state.audio).not.toHaveProperty("generation_progress");
+  });
+  it("publishes the generated prefix after ElevenLabs runs out of quota, retaining it on retry", async () => {
+    const f = audioFixture();
+    const original = f.provider.synthesize.getMockImplementation()!;
+    f.provider.synthesize.mockImplementationOnce(original).mockRejectedValueOnce(new ElevenLabsSpeechError("quota_exceeded"));
+    const partial = await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    const state = await f.service.status(f.document.id, user);
+    expect(state.audio).toMatchObject({ status: "READY", is_partial: true, duration_seconds: 2, error: expect.stringContaining("Hạn mức") });
+    expect(state.audio?.sections).toHaveLength(1);
+    expect(JSON.stringify(state)).not.toContain("private-");
+    await expect(f.service.section(f.document.id, partial.id, 0, user)).resolves.toMatchObject({ contentType: "audio/mpeg" });
+    await expect(f.service.section(f.document.id, partial.id, 1, user)).rejects.toMatchObject({ statusCode: 404 });
+    expect(await f.service.sharedAudio(f.document.id, 1, f.document.title)).toMatchObject({ id: partial.id, is_partial: true });
+    const retry = await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    expect(retry.id).not.toBe(partial.id);
+    const regenerated = await f.service.status(f.document.id, admin);
+    expect(regenerated.versions.map((version) => version.id)).toEqual([retry.id, partial.id]);
+    expect(regenerated.versions[0]?.is_partial).toBeUndefined();
+    expect(regenerated.versions[1]?.is_partial).toBe(true);
+    await f.service.removeVersion(f.document.id, retry.id, admin);
+    expect((await f.service.status(f.document.id, user)).audio).toMatchObject({ id: partial.id, is_partial: true });
+    await f.service.remove(f.document.id, admin); expect(f.files.size).toBe(0);
+  });
+  it.each(["provider", "storage", "invalid audio"])("keeps only persisted sections on a later %s failure", async (failure) => {
+    const f = audioFixture(); const original = f.provider.synthesize.getMockImplementation()!;
+    if (failure === "provider") f.provider.synthesize.mockImplementationOnce(original).mockRejectedValueOnce(new Error("secret-key"));
+    if (failure === "storage") f.storage.save.mockImplementationOnce(f.storage.save.getMockImplementation()!).mockRejectedValueOnce(new Error("secret-key"));
+    if (failure === "invalid audio") f.provider.synthesize.mockImplementationOnce(original).mockResolvedValueOnce({ audioBase64: "", contentType: "audio/mpeg", alignment: { characters: [], character_start_times_seconds: [], character_end_times_seconds: [] } });
+    await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    const state = await f.service.status(f.document.id, user);
+    expect(state.audio).toMatchObject({ status: "READY", is_partial: true, duration_seconds: 2 });
+    expect(state.audio?.sections).toHaveLength(1); expect(f.files.size).toBe(1);
+    expect(JSON.stringify(state)).not.toContain("secret-key");
+  });
+  it.each(["revision", "canonical", "access", "lease"])("does not publish partial audio after losing %s validity", async (failure) => {
+    const f = audioFixture(); const original = f.provider.synthesize.getMockImplementation()!;
+    f.provider.synthesize.mockImplementationOnce(original).mockImplementationOnce(async () => {
+      if (failure === "revision") f.document.content_revision += 1;
+      if (failure === "canonical") f.structured.pages[0]!.elements[0]!.text = "Nội dung thay đổi";
+      if (failure === "access") (f.documents.get as jest.Mock).mockRejectedValue(new NotFoundError());
+      if (failure === "lease") f.repo.records.get(f.document.id)!.lease_expires_at = new Date(0);
+      throw new ElevenLabsSpeechError("quota_exceeded");
+    });
+    const accepted = await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    expect(await f.service.sharedAudio(f.document.id, 1, f.document.title)).toBeNull();
+    await expect(f.service.sharedSection(f.document.id, 1, accepted.id, 0, f.document.title)).rejects.toMatchObject({ statusCode: 404 });
+    expect((await f.repo.find(f.document.id))?.status).not.toBe("READY");
+  });
   it("persists a safe actionable quota error and keeps the old playlist playable", async () => {
     const f = audioFixture();
     const old = await f.service.generate(f.document.id, admin, {}); await f.service.drain();

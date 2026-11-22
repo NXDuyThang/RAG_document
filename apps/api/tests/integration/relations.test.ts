@@ -42,6 +42,11 @@ describe("Document Relations Integration", () => {
   let userId = "64a000000000000000000002";
   let doc1Id = "64b000000000000000000001";
   let doc2Id = "64b000000000000000000002";
+  const nonReadyTargets = [
+    { id: "64b000000000000000000003", status: "PENDING" },
+    { id: "64b000000000000000000004", status: "PROCESSING" },
+    { id: "64b000000000000000000005", status: "FAILED" },
+  ];
   let relationsRepo: InMemoryRelations;
 
   beforeAll(async () => {
@@ -54,6 +59,8 @@ describe("Document Relations Integration", () => {
         if (id === doc1Id || id === doc2Id) {
           return { id, status: "READY", access_level: "PUBLIC" };
         }
+        const nonReadyTarget = nonReadyTargets.find(document => document.id === id);
+        if (nonReadyTarget) return { ...nonReadyTarget, access_level: "PUBLIC" };
         return null;
       },
       ensureIndexes: async () => {}
@@ -78,6 +85,16 @@ describe("Document Relations Integration", () => {
 
   let relationId: string;
   let externalRelationId: string;
+
+  test.each(nonReadyTargets)("rejects a $status target even when its ID is submitted directly", async (target) => {
+    const before = relationsRepo.relations.length;
+    const res = await request(app)
+      .post(`/api/v1/documents/${doc1Id}/relations`)
+      .set("authorization", `Bearer ${adminToken}`)
+      .send({ target_document_id: target.id, relation_type: "REFERENCES" });
+    expect(res.status).toBe(400);
+    expect(relationsRepo.relations).toHaveLength(before);
+  });
 
   test("rejects unauthenticated relation creation", async () => {
     const res = await request(app)

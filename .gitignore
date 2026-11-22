@@ -19,3 +19,6 @@ spdk.md
 TTDN_NguyenXuanDuyThang_2224801030385_so1 (1).pdf
 KE_HOACH_THUC_TAP_01-08_DEN_31-10.txt
 output/
+.runtime/
+__pycache__/
+outputs/

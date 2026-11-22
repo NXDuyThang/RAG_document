@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import AnimatedIcon, { type AnimatedIconName } from "./AnimatedIcon";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
-import { buildLoginUrl } from "./authNavigation";
+import { clearQuestionDraft, expireSession } from "./sessionRecovery";
 import ThemeControl from "./ThemeControl";
 
 export interface WorkspaceLayoutProps {
@@ -36,16 +36,11 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     const originalFetch = window.fetch;
-    let isRedirecting = false;
     window.fetch = async (...args) => {
       const response = await originalFetch(...args);
-      if (response.status === 401 && !isRedirecting) {
-        isRedirecting = true;
-        alert("Hết phiên làm việc. Vui lòng đăng nhập lại!");
-        sessionStorage.removeItem("access_token");
-        clearAccountProfile();
-        window.location.href = buildLoginUrl(window.location);
-      }
+      const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+      if (response.status === 401 && url.startsWith(`${apiBase}/`)) expireSession();
       return response;
     };
     return () => { window.fetch = originalFetch; };
@@ -70,7 +65,7 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
           </Link>)}
         </nav>
         <div className="workspace-sidebar-footer">
-          <button type="button" className="workspace-logout" onClick={() => { sessionStorage.removeItem("access_token"); clearAccountProfile(); window.location.href = "/"; }}><AnimatedIcon name="logout" size={18} />Đăng xuất</button>
+          <button type="button" className="workspace-logout" onClick={() => { clearQuestionDraft(sessionStorage); sessionStorage.removeItem("access_token"); clearAccountProfile(); window.location.href = "/"; }}><AnimatedIcon name="logout" size={18} />Đăng xuất</button>
         </div>
       </div>
     </aside>

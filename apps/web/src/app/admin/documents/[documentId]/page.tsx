@@ -1,10 +1,13 @@
 "use client";
 
 import AnimatedIcon from "../../../../components/AnimatedIcon";
-import { useEffect, useState, FormEvent, useMemo } from "react";
+import DocumentProcessingStatus from "../../../../components/DocumentProcessingStatus";
+import type { ProcessingProgressDto } from "@document-rag/contracts";
+import { useCallback, useEffect, useState, FormEvent, useMemo, useRef } from "react";
 import AdminLayout from "../../../../components/AdminLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../../components/SearchDocumentNavigation";
-import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, hasAdjacentPreviousTable, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../../components/StructuredDocumentPresentation";
+import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../../components/StructuredDocumentPresentation";
+import { buildReadingElements } from "../../../../components/documentReadingLayout";
 import StructuredDocumentSheetView from "../../../../components/StructuredDocumentSheetView";
 import StructuredDocumentEditor, { StructuredDocument } from "../../../../components/StructuredDocumentEditor";
 import OriginalDocumentViewer from "../../../../components/OriginalDocumentViewer";
@@ -18,6 +21,7 @@ import { buildLoginUrl } from "../../../../components/authNavigation";
 import DocumentShareDialog from "../../../../components/DocumentShareDialog";
 import DocumentAudioPlayer from "../../../../components/DocumentAudioPlayer";
 import QuestionAnswerView from "../../../../components/QuestionAnswerView";
+import SuggestionInput from "../../../../components/SuggestionInput";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
@@ -29,6 +33,7 @@ interface Document {
   document_code: string | null;
   description: string | null;
   status: string;
+  processing_progress?: ProcessingProgressDto | null;
   access_level: string;
   original_file_name: string;
   file_type: string;
@@ -40,6 +45,10 @@ interface Document {
   ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
 }
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
+
+function relationTargetLabel(document: Document) {
+  return `${document.title}${document.document_code ? ` (${document.document_code})` : ""}`.trim();
+}
 
 const accessLevelLabels: Record<string, string> = {
   PUBLIC: "Công khai nội bộ",
@@ -93,6 +102,9 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [documentHighlight, setDocumentHighlight] = useState("");
   const [linkMode, setLinkMode] = useState<"INTERNAL" | "EXTERNAL">("INTERNAL");
   const [showRelationForm, setShowRelationForm] = useState(false);
+  const [relationError, setRelationError] = useState("");
+  const relationDialogRef = useRef<HTMLDialogElement>(null);
+  const relationSubmitting = useRef(false);
   const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc) && !isEditing);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
@@ -107,8 +119,27 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   }, [rawText]);
 
   const [allDocs, setAllDocs] = useState<Document[]>([]);
+  const relationTargets = useMemo(() => allDocs.filter(document => document.id !== documentId && document.status === "READY"), [allDocs, documentId]);
+  const relationTargetOptions = useMemo(() => relationTargets.map(relationTargetLabel), [relationTargets]);
 
-  async function load() {
+  useEffect(() => {
+    const dialog = relationDialogRef.current;
+    if (!showRelationForm || viewMode !== "TEXT" || !dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>("[name=target_document_name], [name=target_url]")?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      if (dialog.open) dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showRelationForm, viewMode]);
+
+  function closeRelationForm() {
+    if (!relationSubmitting.current) setShowRelationForm(false);
+  }
+
+  const load = useCallback(async () => {
     if (!token) {
       window.location.replace(buildLoginUrl(window.location));
       return;
@@ -152,10 +183,9 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     } catch (e: any) {
       setError(e.message || "Lỗi tải dữ liệu");
     }
-  }
+  }, [documentId, token]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(); }, [documentId]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     const waitingForSummary = doc?.status === "PENDING" || doc?.status === "PROCESSING" || doc?.ai_summary_status === "PENDING";
     if (!waitingForSummary) return;
@@ -164,12 +194,15 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
         .then(async (response) => {
           if (!response.ok) return;
           const body = await response.json();
-          if (body.data) setDoc(body.data as Document);
+          if (body.data) {
+            setDoc(body.data as Document);
+            if (body.data.status === "READY" && (doc?.status === "PENDING" || doc?.status === "PROCESSING")) await load();
+          }
         })
         .catch(() => undefined);
     }, 3_000);
     return () => window.clearInterval(interval);
-  }, [doc?.ai_summary_status, doc?.status, documentId, token]);
+  }, [doc?.ai_summary_status, doc?.status, documentId, token, load]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
   useEffect(() => {
     const openAudio = (event: Event) => { if ((event as CustomEvent<string>).detail === documentId) setViewMode("AUDIO"); };
@@ -198,7 +231,9 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   async function createRelation(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError("");
+    if (relationSubmitting.current || busy) return;
+    relationSubmitting.current = true;
+    setRelationError("");
     setBusy(true);
     const formEl = e.currentTarget;
     const form = new FormData(formEl);
@@ -206,11 +241,12 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     let targetDocumentId: string | null = null;
     let targetUrl: string | null = null;
     if (linkMode === "INTERNAL") {
-      const targetDocumentName = form.get("target_document_name") as string;
-      const targetDocument = allDocs.find(d => `${d.title} ${d.document_code ? `(${d.document_code})` : ""}` === targetDocumentName);
+      const targetDocumentName = String(form.get("target_document_name") ?? "").trim();
+      const targetDocument = relationTargets.find(document => relationTargetLabel(document) === targetDocumentName);
       if (!targetDocument) {
-        setError("Không tìm thấy tài liệu nội bộ. Vui lòng chọn từ danh sách.");
+        setRelationError("Không tìm thấy tài liệu nội bộ. Vui lòng chọn từ danh sách.");
         setBusy(false);
+        relationSubmitting.current = false;
         return;
       }
       targetDocumentId = targetDocument.id;
@@ -219,11 +255,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       targetUrl = /^https?:\/\//i.test(inputUrl) ? inputUrl : `https://${inputUrl}`;
     }
 
-    let relation_type = form.get("relation_type_name") as string;
-    if (relation_type === "Tham chiếu (REFERENCES)") relation_type = "REFERENCES";
-    else if (relation_type === "Thay thế (REPLACES)") relation_type = "REPLACES";
-    else if (relation_type === "Đính kèm/Biểu mẫu (ATTACHMENT)") relation_type = "ATTACHMENT";
-    else if (relation_type === "Liên quan (RELATED)") relation_type = "RELATED";
+    const relation_type = form.get("relation_type");
 
     const note = form.get("note") as string;
     
@@ -240,10 +272,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       formEl.reset();
       setShowRelationForm(false);
       await load();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setRelationError(err instanceof Error ? err.message : "Tạo liên kết thất bại");
     } finally {
       setBusy(false);
+      relationSubmitting.current = false;
     }
   }
 
@@ -356,64 +389,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
 
     const renderPages = (pages: StructuredDocument["pages"]) => {
-    const allElements: any[] = [];
-    pages.forEach((page) => {
-      allElements.push(...page.elements.map((element) => ({ ...element, __pageNumber: page.pageNumber, __sourceElementIds: [element.id] })));
-    });
-
-    const mergedElements: any[] = [];
-    let lastTableIndex = -1;
-
-    for (const el of allElements) {
-       let clonedEl = { ...el, rows: el.rows ? [...el.rows] : undefined };
-
-       if (clonedEl.type === "table" && clonedEl.rows && clonedEl.rows.length > 0) {
-           if (searchNavigation.activeItem) {
-               mergedElements.push(clonedEl);
-               lastTableIndex = mergedElements.length - 1;
-               continue;
-           }
-           if (hasAdjacentPreviousTable(lastTableIndex, mergedElements.length)) {
-               const prevTable = mergedElements[lastTableIndex];
-               const prevCols = prevTable.rows[0].length;
-               const currCols = clonedEl.rows[0].length;
-               
-               if (prevCols === currCols) {
-                   let canMerge = true;
-                   for (let i = lastTableIndex + 1; i < mergedElements.length; i++) {
-                       const midEl = mergedElements[i];
-                       if (midEl.type === "table") { canMerge = false; break; }
-                       if ((midEl.text || "").length > 150) { canMerge = false; break; } 
-                   }
-                   
-                   if (canMerge) {
-                       const header1 = prevTable.rows[0];
-                       const header2 = clonedEl.rows[0];
-                       
-                       let isDuplicateHeader = true;
-                       for (let c = 0; c < prevCols; c++) {
-                           const h1 = (header1[c] || "").trim().toLowerCase().replace(/\s+/g, '');
-                           const h2 = (header2[c] || "").trim().toLowerCase().replace(/\s+/g, '');
-                           if (h1 !== h2) {
-                               isDuplicateHeader = false;
-                               break;
-                           }
-                       }
-                       
-                       if (isDuplicateHeader) {
-                           prevTable.rows.push(...clonedEl.rows.slice(1));
-                           prevTable.__sourceElementIds.push(...clonedEl.__sourceElementIds);
-                           continue;
-                       }
-                   }
-               }
-           }
-           mergedElements.push(clonedEl);
-           lastTableIndex = mergedElements.length - 1;
-       } else {
-           mergedElements.push(clonedEl);
-       }
-    }
+    const mergedElements = buildReadingElements(pages);
 
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
@@ -430,7 +406,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} data-block-type={el.type} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
@@ -438,6 +414,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     };
 
     return <StructuredDocumentSheetView
+      reflow
+      expandAll={Boolean(activeHighlight)}
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
       containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, textAlign: "left" }}
@@ -456,10 +434,10 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   return (
     <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
       <div className="document-detail-toolbar"><a href="/admin/documents"><AnimatedIcon name="arrow" direction="left" size={20} /> Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} /><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
-      {error && <p style={{ padding: "12px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", borderRadius: "8px", border: "1px solid #ef4444", marginBottom: "24px" }}>{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
-      <div style={{ display: "grid", gridTemplateColumns: isEditing || viewMode !== "ORIGINAL" ? "minmax(0, 1fr)" : "minmax(0, 1fr) 400px", gap: "24px", alignItems: "start" }}>
+      <div className={`admin-document-layout${!isEditing && viewMode === "ORIGINAL" ? " admin-document-layout--split" : ""}`}>
         
         {/* Cột trái: Thông tin chung & Nội dung */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -470,6 +448,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
               <div>
                 <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "var(--ws-text, white)" }}>{doc.title}</strong>
                 <span style={{ color: "var(--ws-muted, #94a3b8)" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
+                <div className="document-detail-processing"><DocumentProcessingStatus status={doc.status} progress={doc.processing_progress} /></div>
               </div>
 
               <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
@@ -517,7 +496,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                   {doc.description && <div style={{ marginTop: "16px", padding: "16px", border: "1px solid var(--ws-line, #334155)", borderRadius: "10px", color: "var(--ws-text, #cbd5e1)", background: "var(--ws-canvas, #0f172a)" }}><strong style={{ display: "block", marginBottom: "6px", color: "var(--ws-text, #f8fafc)" }}>Mô tả</strong>{doc.description}</div>}
                 </div>
               ) : viewMode === "AUDIO" ? (
-                 <DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} text={rawText} structuredDocument={structuredDoc} token={token} />
+                 <DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} token={token} />
               ) : viewMode === "SUMMARY" ? (
                  <DocumentAiSummary document={doc} />
               ) : viewMode === "QA" ? (
@@ -541,63 +520,69 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
         {/* Cột phải: Thêm & Xem liên kết */}
         <div style={{ display: isEditing || viewMode === "AUDIO" || viewMode === "QA" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
-          {viewMode === "TEXT" && !showRelationForm && (
+          {viewMode === "TEXT" && (
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" className="btn-action" aria-expanded="false" aria-controls="add-document-relation-form" onClick={() => { setError(""); setShowRelationForm(true); }}>Thêm liên kết</button>
+              <button type="button" className="btn-action" disabled={busy} aria-haspopup="dialog" aria-expanded={showRelationForm} aria-controls="add-document-relation-dialog" onClick={() => { setRelationError(""); setShowRelationForm(true); }}>Thêm liên kết</button>
             </div>
           )}
 
-          {viewMode === "TEXT" && showRelationForm && <form id="add-document-relation-form" className="card" onSubmit={createRelation} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", marginBottom: "16px" }}>
-              <h2 style={{ fontSize: "1.2rem", margin: 0 }}>Thêm liên kết</h2>
-              <button type="button" className="btn-secondary" style={{ width: "auto", margin: 0 }} onClick={() => { setError(""); setShowRelationForm(false); }}>Đóng</button>
+          {viewMode === "TEXT" && <dialog id="add-document-relation-dialog" ref={relationDialogRef} className="document-relation-dialog" aria-labelledby="relation-dialog-title" aria-describedby="relation-dialog-description" onCancel={(event) => { event.preventDefault(); closeRelationForm(); }} onClose={() => { setShowRelationForm(false); setRelationError(""); relationDialogRef.current?.querySelector("form")?.reset(); }} onClick={(event) => {
+            if (event.target !== event.currentTarget) return;
+            const bounds = event.currentTarget.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeRelationForm();
+          }} onKeyDown={(event) => {
+            if (event.key !== "Tab") return;
+            const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled, textarea:enabled, select:enabled, [tabindex='0']"));
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+              event.preventDefault();
+              (event.shiftKey ? last : first)?.focus();
+            }
+          }}>
+          <form id="add-document-relation-form" className="document-relation-form" onSubmit={createRelation} aria-busy={busy}>
+            <div className="document-relation-dialog-heading">
+              <div><h2 id="relation-dialog-title">Thêm liên kết</h2><p id="relation-dialog-description">Liên kết tài liệu này với tài liệu nội bộ hoặc URL công khai.</p></div>
+              <button type="button" className="document-relation-dialog-close" disabled={busy} onClick={closeRelationForm} aria-label="Đóng cửa sổ thêm liên kết"><AnimatedIcon name="close" size={20} /></button>
             </div>
-            
-            <div style={{ display: "flex", gap: "12px" }}>
-              <label><input type="radio" checked={linkMode === "INTERNAL"} onChange={() => setLinkMode("INTERNAL")} /> Tài liệu hệ thống</label>
-              <label><input type="radio" checked={linkMode === "EXTERNAL"} onChange={() => setLinkMode("EXTERNAL")} /> URL Internet</label>
-            </div>
+            {relationError && <p className="error" role="alert">{relationError}</p>}
+            <fieldset className="document-relation-fields" disabled={busy}>
+            <fieldset className="document-relation-mode">
+              <legend>Đích liên kết</legend>
+              <label><input type="radio" name="relation_target_mode" checked={linkMode === "INTERNAL"} onChange={() => setLinkMode("INTERNAL")} /> Tài liệu hệ thống</label>
+              <label><input type="radio" name="relation_target_mode" checked={linkMode === "EXTERNAL"} onChange={() => setLinkMode("EXTERNAL")} /> URL Internet</label>
+            </fieldset>
 
             {linkMode === "INTERNAL" ? (
               <div>
-                <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>Tài liệu đích (Tìm kiếm theo tên hoặc mã)</label>
-                <input style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="target_document_name" required list="target-docs-suggestions" placeholder="Gõ để tìm kiếm tài liệu..." autoComplete="off" />
-                <datalist id="target-docs-suggestions">
-                  {(allDocs || []).filter(d => d.id !== documentId).map(d => (
-                    <option key={d.id} value={`${d.title} ${d.document_code ? `(${d.document_code})` : ""}`} />
-                  ))}
-                </datalist>
+                <label id="relation-target-document-label" htmlFor="relation-target-document">Tài liệu đích (Tìm kiếm theo tên hoặc mã)</label>
+                <SuggestionInput id="relation-target-document" name="target_document_name" required options={relationTargetOptions} placeholder="Gõ để tìm kiếm tài liệu..." />
               </div>
             ) : (
               <div>
-                <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>URL tài liệu công khai</label>
-                <input type="url" style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="target_url" required placeholder="https://example.com/document.pdf" autoComplete="off" />
+                <label htmlFor="relation-target-url">URL tài liệu công khai</label>
+                <input id="relation-target-url" type="url" name="target_url" required placeholder="https://example.com/document.pdf" autoComplete="off" />
               </div>
             )}
             
             <div>
-              <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>Loại liên kết</label>
-              <input style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="relation_type_name" required list="relation-suggestions" placeholder="Chọn loại liên kết..." autoComplete="off" />
-              <datalist id="relation-suggestions">
-                <option value="Tham chiếu (REFERENCES)" />
-                <option value="Thay thế (REPLACES)" />
-                <option value="Đính kèm/Biểu mẫu (ATTACHMENT)" />
-                <option value="Liên quan (RELATED)" />
-              </datalist>
+              <label htmlFor="relation-type">Loại liên kết</label>
+              <select id="relation-type" name="relation_type" required defaultValue="">
+                <option value="" disabled>Chọn loại liên kết...</option>
+                <option value="REFERENCES">Tham chiếu (REFERENCES)</option>
+                <option value="REPLACES">Thay thế (REPLACES)</option>
+                <option value="ATTACHMENT">Đính kèm/Biểu mẫu (ATTACHMENT)</option>
+                <option value="RELATED">Liên quan (RELATED)</option>
+              </select>
             </div>
             
             <div>
-              <label style={{ display: "block", marginBottom: "8px", color: "var(--ws-text, #cbd5e1)", fontSize: "0.9rem" }}>Từ khóa (Hệ thống đề xuất tự động)</label>
-              <input style={{ width: "100%", padding: "10px", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", color: "var(--ws-text, white)", borderRadius: "6px" }} name="note" list="keyword-suggestions" maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
-              <datalist id="keyword-suggestions">
-                {extractedKeywords.map((kw, idx) => (
-                  <option key={idx} value={kw} />
-                ))}
-              </datalist>
+              <label id="relation-note-label" htmlFor="relation-note">Từ khóa trong tài liệu (không bắt buộc)</label>
+              <SuggestionInput id="relation-note" name="note" options={extractedKeywords} maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
             </div>
-            
-            <button className="btn-action" disabled={busy} style={{ marginTop: "8px" }}>Tạo liên kết</button>
-          </form>}
+            </fieldset>
+            <div className="document-relation-dialog-actions"><button type="button" className="btn-secondary" disabled={busy} onClick={closeRelationForm}>Hủy</button><button type="submit" className="btn-action" disabled={busy}>{busy ? "Đang tạo…" : "Tạo liên kết"}</button></div>
+          </form></dialog>}
           
           <div className="card">
             <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết hiện có</h2>
