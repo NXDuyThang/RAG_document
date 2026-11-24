@@ -1,6 +1,6 @@
 import { Collection, Db, ObjectId } from "mongodb";
 import type { ChatRecordInput, ChatRepository } from "../../domain/rag/types";
-import type { ChatHistoryRepository, ChatListQuery, StoredChatRecord } from "../../domain/history/types";
+import type { ChatHistoryRepository, ChatListQuery, ChatSessionRecord, StoredChatRecord } from "../../domain/history/types";
 
 interface ChatDb extends Omit<ChatRecordInput, "user_id" | "retrieved_chunk_ids" | "citations" | "answer_document_ids"> {
   _id: ObjectId;
@@ -43,15 +43,35 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
     return chat ? this.fromDb(chat) : null;
   }
 
+  async findRecentBySession(userId: string, sessionId: string, limit: number) {
+    const rows = await this.chats.find({ user_id: new ObjectId(userId), session_id: sessionId, expires_at: { $gt: new Date() }, status: { $in: ["COMPLETED", "CATALOG", "CONVERSATION"] } }).sort({ created_at: -1, _id: -1 }).limit(limit).toArray();
+    return rows.map((row) => this.fromDb(row));
+  }
+
   async list(query: ChatListQuery & { owner_user_id?: string }): Promise<{ chats: StoredChatRecord[]; total: number }> {
     const filter: Record<string, unknown> = {};
     if (query.owner_user_id) filter.user_id = new ObjectId(query.owner_user_id);
     if (query.session_id) filter.session_id = query.session_id;
+    if (query.session_id) filter.expires_at = { $gt: new Date() };
     const [chats, total] = await Promise.all([
       this.chats.find(filter).sort({ created_at: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).toArray(),
       this.chats.countDocuments(filter),
     ]);
     return { chats: chats.map((chat) => this.fromDb(chat)), total };
+  }
+
+  async listSessions(query: ChatListQuery & { owner_user_id: string }): Promise<{ sessions: ChatSessionRecord[]; total: number }> {
+    const result = await this.chats.aggregate<{ sessions: ChatSessionRecord[]; total: Array<{ count: number }> }>([
+      { $match: { user_id: new ObjectId(query.owner_user_id), ...(query.session_id ? { session_id: query.session_id } : {}), expires_at: { $gt: new Date() } } },
+      { $sort: { created_at: 1, _id: 1 } },
+      { $group: { _id: "$session_id", title: { $first: "$question" }, created_at: { $first: "$created_at" }, updated_at: { $last: "$created_at" }, turn_count: { $sum: 1 } } },
+      { $sort: { updated_at: -1, _id: 1 } },
+      { $facet: {
+        sessions: [{ $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, { $project: { _id: 0, session_id: "$_id", title: 1, created_at: 1, updated_at: 1, turn_count: 1 } }],
+        total: [{ $count: "count" }],
+      } },
+    ]).toArray();
+    return { sessions: result[0]?.sessions ?? [], total: result[0]?.total[0]?.count ?? 0 };
   }
 
   async findById(id: string): Promise<StoredChatRecord | null> {

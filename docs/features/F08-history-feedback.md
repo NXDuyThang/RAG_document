@@ -1,5 +1,7 @@
 # F08 — Lịch sử, phản hồi và số liệu
 
+Ngày 2026-11-24, thanh lịch sử Hỏi đáp hiển thị một mục cho mỗi `session_id` của tài khoản hiện tại. GET `/chat-sessions` gom các lượt còn TTL trước phân trang và dùng câu hỏi đầu tiên còn lưu làm tiêu đề. Hỏi tiếp cập nhật số lượt và thời gian của mục đó. Khi mở lại, giao diện tải các lượt cùng phiên qua GET `/chats?session_id=...`, hiển thị theo thứ tự thời gian và cho tải thêm các lượt cũ. Gửi tiếp giữ transcript đang mở. Hỏi mới tạo phiên mới từ lần gửi đầu tiên. Client cấp session ID trước POST để lỗi/thử lại không tự tách phiên. Mỗi lượt vẫn lưu riêng cho context, kiểm tra nguồn và feedback.
+
 ## 1. Mục tiêu
 
 Cho người dùng xem lại lượt hỏi của mình, đánh giá câu trả lời và cung cấp số liệu tối thiểu cho Admin mà không biến lịch sử thành cách vượt quyền tài liệu.

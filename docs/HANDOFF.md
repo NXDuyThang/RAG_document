@@ -8,6 +8,10 @@
 
 ## Review tự động bằng Antigravity CLI
 
+Lịch sử Hỏi đáp gom theo phiên qua GET `/chat-sessions`. Cần triển khai backend và frontend cùng phiên bản. Lịch sử cũ tự gom theo session ID hiện có. Transcript mở tối đa 100 lượt gần nhất mỗi trang, có nút tải lượt cũ. Hỏi mới bắt đầu phiên khác khi gửi câu đầu.
+
+Hỏi đáp tiếp nối dùng context lưu trong chat, không cần migration hay reindex. `RAG_HISTORY_MAX_TURNS=6` và `RAG_HISTORY_MAX_CHARS=6000` giới hạn lịch sử dùng để diễn giải. Sau cập nhật backend, thử đếm một danh mục → “liệt kê chúng ra” → “cái thứ hai nói về gì?” → “tài liệu đó đã chia sẻ ra ngoài chưa?”. Cuộc trò chuyện mới có session mới. Thiếu nguồn, nguồn bị thu hồi hoặc tham chiếu không rõ sẽ hỏi lại.
+
 Trong Codex CLI mở từ repo NKS, mở `/hooks` và review/trust hai hook của dự án. Nếu phiên đang chạy chưa thấy cấu hình, mở lại phiên bằng `codex resume` trong thư mục repo. Antigravity cần có một hội thoại CLI đã đăng nhập cho chính thư mục checkout này, vì hook tiếp tục hội thoại được ghi gần nhất cho thư mục đó. [Tài liệu về trust hook của Codex](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
 - Sau mỗi lượt có sửa mã thuộc phạm vi, hook gửi diff của lượt sang Antigravity ở chế độ plan. Sau khi nhận báo cáo, Codex tiếp tục trong cùng lượt để đối chiếu, sửa phát hiện hợp lệ và kiểm thử lại. Mỗi lượt có tối đa một lần gửi, và lỗi Antigravity được báo trong phiên Codex.

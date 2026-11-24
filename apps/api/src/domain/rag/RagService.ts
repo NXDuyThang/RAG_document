@@ -4,13 +4,14 @@ import { AppError, NotFoundError } from "../../common/errors/AppError";
 import { answerDocumentIds as resolveAnswerDocumentIds } from "./answerSources";
 import { AgentLimitError, AgentSourcesChangedError, type ReadOnlyDocumentAgent } from "./ReadOnlyDocumentAgent";
 import { socialReply } from "./socialReplies";
+import { resolveConversation } from "./conversationContext";
 import { RagTrace } from "./RagTrace";
 import type { RagProgressStage } from "@document-rag/contracts";
 import type { EmbeddingProvider } from "../../infrastructure/ollama/EmbeddingProvider";
 import type { LlmProvider } from "../../infrastructure/ollama/LlmProvider";
 import type { UserRecord } from "../auth/types";
 import type { SearchCandidate, SearchDocument, SearchRepository } from "../search/types";
-import type { ChatRecordInput, ChatRepository, RagCitation, RagInput, RagResult } from "./types";
+import type { ChatRecordInput, ChatRepository, ConversationContext, RagCitation, RagInput, RagResult } from "./types";
 import { asksDocumentContent, documentSubject, documentSubjects, isDocumentReference, loadDocumentMetadata, matchesMetadata, metadataAnswer, normalizeMetadata, parseDocumentCategoryCount, parseSystemCatalogQuestion, parseMetadataQuestion, type DocumentMetadata, type SystemCatalogQuestion, type MetadataQuestion, type MetadataSources } from "./metadataQuestions";
 
 const NO_CONTEXT_ANSWER = "Không tìm thấy đủ thông tin trong các tài liệu bạn được phép truy cập.";
@@ -30,6 +31,8 @@ Trả duy nhất JSON theo dạng {"status":"COMPLETED|NO_CONTEXT","answer":"...
 Mỗi câu trả lời COMPLETED phải có ít nhất một citation key thuộc CONTEXT.`;
 
 interface RagConfig {
+  historyMaxTurns?: number;
+  historyMaxChars?: number;
   keywordCandidates: number;
   vectorCandidates: number;
   rrfK: number;
@@ -49,6 +52,10 @@ interface RagConfig {
 
 interface ContextChunk { candidate: SearchCandidate; document: SearchDocument; key: string; content: string }
 interface ModelResult { status: "COMPLETED" | "NO_CONTEXT"; answer: string; citation_keys: string[] }
+interface ExecutionInput extends RagInput {
+  original_question?: string;
+  conversation_context?: ConversationContext;
+}
 
 export class RagService {
   private activeRequests = 0;
@@ -66,7 +73,7 @@ export class RagService {
     private readonly agent?: ReadOnlyDocumentAgent,
   ) {}
 
-  async query(input: RagInput, user: UserRecord, progress?: (stage: RagProgressStage) => void, requestId?: string): Promise<RagResult> {
+  async query(input: ExecutionInput, user: UserRecord, progress?: (stage: RagProgressStage) => void, requestId?: string): Promise<RagResult> {
     // Keep the authenticated token version stable while repositories refresh the actor.
     user = { ...user };
     if (user.status !== "ACTIVE") throw new ForbiddenError();
@@ -85,7 +92,7 @@ export class RagService {
     finally { this.activeRequests -= 1; this.log(trace.report()); }
   }
 
-  private async execute(input: RagInput, user: UserRecord, trace: RagTrace): Promise<RagResult> {
+  private async execute(input: ExecutionInput, user: UserRecord, trace: RagTrace): Promise<RagResult> {
     const startedAt = Date.now();
     const sessionId = input.session_id ?? crypto.randomUUID();
     const retrievalConfig = this.retrievalConfig();
@@ -95,6 +102,30 @@ export class RagService {
     if (greeting) {
       trace.selectRoute("conversation");
       return this.conversation(input, user, sessionId, startedAt, retrievalConfig, greeting);
+    }
+    const actor = await this.currentActor(user);
+    const resolved = await trace.measure("conversation_ms", () => resolveConversation(input, actor, anchor ?? null, this.chats, this.repository, this.llm, {
+      turns: this.config.historyMaxTurns ?? 6,
+      chars: this.config.historyMaxChars ?? 6000,
+      timeoutMs: Math.min(this.config.llmTimeoutMs, GENERAL_ANSWER_TIMEOUT_MS),
+    }));
+    if (resolved.clarification) return { ...await this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, resolved.clarification), documents: [] };
+    input = {
+      ...input, original_question: input.question, question: resolved.question,
+      conversation_context: resolved.context,
+      ...(resolved.context ? { filters: { ...resolved.context.filters, ...(resolved.context.document_ids?.length ? { document_ids: resolved.context.document_ids } : {}), ...input.filters } } : {}),
+    };
+    if (input.filters?.document_ids?.length === 1 && /^(?:co phai )?(?:tai lieu (?:nay|do)|no) (?:da |dang |duoc |co )*chia se(?: (?:ra )?(?:ben ngoai|ngoai|cong khai))?(?: (?:hay )?(?:chua|khong))?[?.!]*$/u.test(normalizeMetadata(input.question))) {
+      if (!this.metadataSources?.publicShares) throw new DependencyUnavailableError("Không thể đọc dữ liệu chia sẻ tài liệu");
+      const documents = await this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters);
+      if (documents.length !== 1) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
+      const shares = await this.metadataSources.publicShares.findActiveByDocumentIds(documents.map((document) => document.id));
+      const active = shares.some((share) => share.document_id === documents[0]!.id && share.active && !share.revoked_at && (!share.expires_at || share.expires_at.getTime() > Date.now()));
+      if (!(await this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters)).length) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
+      const answer = active ? "Tài liệu này đang được chia sẻ ra bên ngoài bằng liên kết còn hiệu lực." : "Tài liệu này hiện không có liên kết chia sẻ ra bên ngoài còn hiệu lực.";
+      const latencyMs = Date.now() - startedAt;
+      const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã kiểm tra trạng thái chia sẻ tài liệu.", status: "CATALOG", answer_document_ids: documents.map((document) => document.id), conversation_context: { query: input.question, filters: input.filters, document_ids: documents.map((document) => document.id), listed_document_ids: input.conversation_context?.listed_document_ids }, retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+      return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], latency_ms: latencyMs };
     }
     if (/^(?:(?:hay|vui long|giup toi|toi muon|lam on)\s+)?(?:xoa|khoa (?:tai khoan|tai lieu)|cap quyen|doi quyen|tao tai khoan)\b/u.test(normalizeMetadata(input.question)) && !asksDocumentContent(input.question)) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Hỏi đáp chỉ tra cứu thông tin. Bạn hãy thực hiện thao tác quản lý ở chức năng tương ứng theo quyền được cấp.");
     const accountQuestion = normalizeMetadata(input.question);
@@ -111,7 +142,7 @@ export class RagService {
       if ((await this.currentActor(user)).role !== "ADMIN") throw new ForbiddenError("Chỉ Admin được xem thống kê tài khoản hệ thống");
       const answer = `Hệ thống có ${result.total} tài khoản${role === "ADMIN" ? " Admin" : role === "USER" ? " người dùng thông thường" : ""}${status === "ACTIVE" ? " đang hoạt động" : status === "LOCKED" ? " bị khóa" : ""}.`;
       const latencyMs = Date.now() - startedAt;
-      const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer: "Đã trả thống kê tài khoản hệ thống cho Admin.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+      const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả thống kê tài khoản hệ thống cho Admin.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
       return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], latency_ms: latencyMs };
     }
     const sharedCount = /\b(?:bao nhieu|may|so luong|tong so|dem)(?: cac)? (?:tai lieu|van ban|ho so) (?:dang |da |duoc )*chia se (?:ra )?(?:ben ngoai|ngoai|cong khai|public)[?.!]*$/u.test(normalizeMetadata(input.question));
@@ -133,7 +164,7 @@ export class RagService {
         const intent = { kind: "count" as const, subject: "", category: category?.name ?? null };
         trace.progress("finding");
         if (!category || (input.filters?.category_id && input.filters.category_id.toLowerCase() !== category.id.toLowerCase())) {
-          return this.catalog(input, user, sessionId, startedAt, retrievalConfig, [], intent);
+          return this.catalog({ ...input, filters: { ...input.filters, document_ids: [] } }, user, sessionId, startedAt, retrievalConfig, [], intent);
         }
         const scoped = { ...input, filters: { ...input.filters, category_id: category.id } };
         const documents = await trace.measure("access_ms", async () => this.repository.findAuthorizedDocuments(await this.currentActor(user), scoped.filters));
@@ -260,12 +291,12 @@ export class RagService {
     const latencyMs = Date.now() - startedAt;
     const prefixRows = asksMetadataAlongsideContent ? await loadDocumentMetadata(finalDocuments.filter((document) => answerDocumentIds.includes(document.id)), this.metadataSources) : [];
     const answer = asksMetadataAlongsideContent && contentMetadata && prefixRows.length ? `${metadataAnswer(prefixRows, { ...contentMetadata, kind: "detail" })}\n\n${modelResult.answer}` : modelResult.answer;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer, status: "COMPLETED", answer_document_ids: answerDocumentIds, retrieved_chunk_ids: context.map((item) => item.candidate.key), citations, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "COMPLETED", conversation_context: { query: input.question, filters: input.filters, document_ids: answerDocumentIds, listed_document_ids: input.conversation_context?.listed_document_ids }, answer_document_ids: answerDocumentIds, retrieved_chunk_ids: context.map((item) => item.candidate.key), citations, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
     this.log({ event: "rag_completed", status: "COMPLETED", latency_ms: latencyMs, retrieved_chunk_count: context.length, citation_count: citations.length });
     return { chat_id: record.id, session_id: sessionId, status: "COMPLETED", answer, citations, latency_ms: latencyMs };
   }
 
-  private async agentQuery(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], trace: RagTrace): Promise<RagResult> {
+  private async agentQuery(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], trace: RagTrace): Promise<RagResult> {
     if (!(await this.repository.findAuthorizedDocuments(user, input.filters ?? {})).length) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
     if (Date.now() < this.circuitOpenUntil) {
       await this.saveFailed(input, user, sessionId, startedAt, "LLM_CIRCUIT_OPEN", retrievalConfig);
@@ -284,12 +315,13 @@ export class RagService {
     }
     if (result.status !== "COMPLETED") return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, result.status === "NEEDS_CLARIFICATION" ? "Bạn vui lòng nêu rõ tên hoặc mã tài liệu và nội dung cần tra cứu." : NO_CONTEXT_ANSWER);
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, status: "COMPLETED", answer: result.answer, citations: result.citations, answer_document_ids: result.sourceDocumentIds, retrieved_chunk_ids: result.retrievedChunkIds, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, status: "COMPLETED", answer: result.answer, conversation_context: { query: input.question, filters: input.filters, document_ids: result.sourceDocumentIds, listed_document_ids: input.conversation_context?.listed_document_ids }, citations: result.citations, answer_document_ids: result.sourceDocumentIds, retrieved_chunk_ids: result.retrievedChunkIds, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
     this.log({ event: "document_agent_completed", status: "COMPLETED", citation_count: result.citations.length, latency_ms: latencyMs });
     return { chat_id: record.id, session_id: sessionId, status: "COMPLETED", answer: result.answer, citations: result.citations, latency_ms: latencyMs };
   }
 
-  private async catalog(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], documents: SearchDocument[], catalog: { kind: "count" | "list"; subject: string; category?: string | null; shared?: boolean }): Promise<RagResult> {
+  private async catalog(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], documents: SearchDocument[], catalog: { kind: "count" | "list"; subject: string; category?: string | null; shared?: boolean }): Promise<RagResult> {
+    catalog = { ...catalog, shared: catalog.shared || input.conversation_context?.shared_only };
     const matches = documents.filter((document) => matchesCatalogSubject(document, catalog.subject));
     // Recheck the exact document set before exposing even a title or a count.
     const latest = matches.length ? await this.repository.findAuthorizedDocuments(user, { ...input.filters, document_ids: matches.map((document) => document.id) }) : [];
@@ -309,7 +341,7 @@ export class RagService {
     }
     const total = visible.length;
     const shown = catalog.kind === "list" ? visible.slice(0, 30).map((document) => ({ document_id: document.id, document_title: document.title, ...(document.document_code ? { document_code: document.document_code } : {}), ...(document.version ? { version: document.version } : {}) })) : [];
-    const answer = catalog.shared
+    const answer = catalog.shared && catalog.kind === "count"
       ? `Có ${total} tài liệu ${sharedRole === "ADMIN" ? "trong phạm vi bạn được phép xem" : "do bạn chia sẻ"} đang được chia sẻ ra bên ngoài bằng liên kết còn hiệu lực.`
       : catalog.category !== undefined
       ? `Có ${total} tài liệu ${total && catalog.category ? `thuộc danh mục “${catalog.category}”` : "phù hợp"} bạn được phép xem.`
@@ -318,11 +350,11 @@ export class RagService {
       : `Tìm thấy ${total} tài liệu${catalog.subject ? ` phù hợp với “${catalog.subject}”` : ""}.${shown.length < total ? ` Hiển thị ${shown.length} tài liệu đầu tiên.` : ""}`;
     const latencyMs = Date.now() - startedAt;
     // A catalog snapshot must not retain titles or counts after access is revoked.
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer: "Đã trả kết quả danh mục tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", ...(shown.length === 1 ? { answer_document_ids: shown.map((document) => document.document_id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả kết quả danh mục tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", conversation_context: { query: input.question, filters: input.filters, shared_only: catalog.shared, listed_document_ids: catalog.kind === "list" ? shown.map((document) => document.document_id) : undefined, document_ids: input.filters?.document_ids }, ...(shown.length === 1 ? { answer_document_ids: shown.map((document) => document.document_id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], documents: shown, total_documents: total, latency_ms: latencyMs };
   }
 
-  private async metadata(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], documents: SearchDocument[], intent: MetadataQuestion): Promise<RagResult> {
+  private async metadata(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], documents: SearchDocument[], intent: MetadataQuestion): Promise<RagResult> {
     if (intent.kind === "detail" && !intent.subject && documentSubjects(input.question).length < 2 && !Object.keys(intent.criteria).length && !input.filters?.document_ids?.length && documents.length > 1) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn vui lòng nêu tên hoặc mã tài liệu cần hỏi để mình trả lời đúng tài liệu.");
     const matches = (await loadDocumentMetadata(documents, this.metadataSources)).filter((row) => matchesMetadata(row, intent, user));
     const latest = matches.length ? await this.repository.findAuthorizedDocuments(user, { ...input.filters, document_ids: matches.map((row) => row.document.id) }) : [];
@@ -334,11 +366,11 @@ export class RagService {
     const answer = metadataAnswer(visible, intent);
     const shown = intent.kind === "count" || intent.kind === "values" ? [] : visible.slice(0, 30).map(({ document }) => ({ document_id: document.id, document_title: document.title, ...(document.document_code ? { document_code: document.document_code } : {}), ...(document.version ? { version: document.version } : {}) }));
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer: "Đã trả thông tin quản lý tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", ...(intent.kind === "detail" || shown.length === 1 ? { answer_document_ids: visible.map((row) => row.document.id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả thông tin quản lý tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", conversation_context: { query: input.question, filters: input.filters, listed_document_ids: intent.kind === "list" ? shown.map((document) => document.document_id) : input.conversation_context?.listed_document_ids, document_ids: intent.kind === "detail" ? visible.map((row) => row.document.id) : undefined }, ...(intent.kind === "detail" || shown.length === 1 ? { answer_document_ids: visible.map((row) => row.document.id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], documents: shown, total_documents: visible.length, latency_ms: latencyMs };
   }
 
-  private async systemCatalog(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], intent: SystemCatalogQuestion): Promise<RagResult> {
+  private async systemCatalog(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], intent: SystemCatalogQuestion): Promise<RagResult> {
     // Match the existing category API: USER sees ACTIVE entries; ADMIN sees all.
     if (intent.status === "INACTIVE" && user.role !== "ADMIN") return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn chỉ được phép xem danh mục đang hoạt động.");
     const status = user.role === "ADMIN" ? intent.status : "ACTIVE";
@@ -353,7 +385,7 @@ export class RagService {
     const names = entries.map((entry) => `${entry.name} (${entry.code})${entry.status === "INACTIVE" ? " — ngừng hoạt động" : ""}`);
     const answer = `Hệ thống có ${entries.length} ${intent.entity === "category" ? "loại tài liệu" : "phòng ban"}${scope}.${intent.kind === "list" && names.length ? `\n${names.map((name) => `- ${name}`).join("\n")}` : ""}`;
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer: "Đã trả danh mục loại tài liệu của hệ thống theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả danh mục loại tài liệu của hệ thống theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     // total_documents describes documents, so omit it for category counts.
     return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], documents: [], latency_ms: latencyMs };
   }
@@ -393,9 +425,9 @@ export class RagService {
     }
   }
 
-  private async conversation(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], answer: string): Promise<RagResult> {
+  private async conversation(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], answer: string): Promise<RagResult> {
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer, status: "CONVERSATION", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "CONVERSATION", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     return { chat_id: record.id, session_id: sessionId, status: "CONVERSATION", answer, citations: [], latency_ms: latencyMs };
   }
 
@@ -422,15 +454,15 @@ export class RagService {
     throw new Error("Invalid RAG model output");
   }
 
-  private async noContext(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, context: ContextChunk[], retrievalConfig: ChatRecordInput["retrieval_config"], answer = NO_CONTEXT_ANSWER): Promise<RagResult> {
+  private async noContext(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, context: ContextChunk[], retrievalConfig: ChatRecordInput["retrieval_config"], answer = NO_CONTEXT_ANSWER): Promise<RagResult> {
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, answer, status: "NO_CONTEXT", retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "NO_CONTEXT", retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     this.log({ event: "rag_completed", status: "NO_CONTEXT", latency_ms: latencyMs, retrieved_chunk_count: context.length, citation_count: 0 });
     return { chat_id: record.id, session_id: sessionId, status: "NO_CONTEXT", answer, citations: [], latency_ms: latencyMs };
   }
 
-  private async saveFailed(input: RagInput, user: UserRecord, sessionId: string, startedAt: number, errorCode: string, retrievalConfig: ChatRecordInput["retrieval_config"], context: ContextChunk[] = []): Promise<void> {
-    try { await this.persist({ session_id: sessionId, user_id: user.id, question: input.question, status: "FAILED", retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: Date.now() - startedAt, error_code: errorCode, created_at: new Date() }); }
+  private async saveFailed(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, errorCode: string, retrievalConfig: ChatRecordInput["retrieval_config"], context: ContextChunk[] = []): Promise<void> {
+    try { await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, status: "FAILED", retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: Date.now() - startedAt, error_code: errorCode, created_at: new Date() }); }
     catch { this.log({ event: "rag_failure_persistence_failed", error_code: errorCode }); }
   }
 

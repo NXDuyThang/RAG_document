@@ -9,11 +9,18 @@ import { schemas, validate } from "./validation";
 export function createHistoryRouter(auth: AuthService, service: HistoryService): Router {
   const router = Router();
   const logged = authenticate(auth);
+  router.get("/chat-sessions", logged, validate("query", schemas.listChats), async (req, res, next) => {
+    try {
+      const query = req.validated as ChatListQuery;
+      const result = await service.listSessions(query, req.currentUser!, getRequestId(req));
+      res.set("Cache-Control", "no-store").json({ data: result.sessions, meta: { page: query.page, limit: query.limit, total: result.total, total_pages: Math.ceil(result.total / query.limit) } });
+    } catch (error) { next(error); }
+  });
   router.get("/chats", logged, validate("query", schemas.listChats), async (req, res, next) => {
     try {
       const query = req.validated as ChatListQuery;
       const result = await service.list(query, req.currentUser!, getRequestId(req));
-      res.json({ data: result.chats, meta: { page: query.page, limit: query.limit, total: result.total, total_pages: Math.ceil(result.total / query.limit) } });
+      res.set("Cache-Control", "no-store").json({ data: result.chats, meta: { page: query.page, limit: query.limit, total: result.total, total_pages: Math.ceil(result.total / query.limit) } });
     } catch (error) { next(error); }
   });
   router.get("/chats/:chatId", logged, validate("params", schemas.chatId), async (req, res, next) => {

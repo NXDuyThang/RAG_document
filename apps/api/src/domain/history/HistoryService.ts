@@ -1,4 +1,4 @@
-import { ForbiddenError } from "../../common/errors/httpErrors";
+import { DependencyUnavailableError, ForbiddenError } from "../../common/errors/httpErrors";
 import { NotFoundError } from "../../common/errors/AppError";
 import type { AuditRepository, UserRecord } from "../auth/types";
 import type { SearchRepository } from "../search/types";
@@ -13,6 +13,14 @@ export class HistoryService {
     private readonly search: SearchRepository,
     private readonly audits: AuditRepository,
   ) {}
+
+  async listSessions(query: ChatListQuery, actor: UserRecord, requestId: string) {
+    if (query.user_id) throw new ForbiddenError();
+    if (!this.chats.listSessions) throw new DependencyUnavailableError("Không thể tải danh sách cuộc trò chuyện");
+    const result = await this.chats.listSessions({ ...query, owner_user_id: actor.id });
+    if (actor.role === "ADMIN") await this.auditAdminRead(actor, actor.id, requestId, "CHAT_HISTORY_LIST_VIEWED");
+    return { sessions: result.sessions.map((session) => ({ ...session, created_at: session.created_at.toISOString(), updated_at: session.updated_at.toISOString() })), total: result.total };
+  }
 
   async list(query: ChatListQuery, actor: UserRecord, requestId: string): Promise<{ chats: ChatDto[]; total: number }> {
     if (query.user_id) throw new ForbiddenError();

@@ -433,6 +433,19 @@ export interface ChatListResponse {
   meta: { page: number; limit: number; total: number; total_pages: number };
 }
 
+export interface ChatSessionDto {
+  session_id: string;
+  title: string;
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatSessionListResponse {
+  data: ChatSessionDto[];
+  meta: ChatListResponse["meta"];
+}
+
 export type FeedbackRating = "HELPFUL" | "NOT_HELPFUL";
 export type FeedbackReason = "WRONG_SOURCE" | "MISSING_INFORMATION" | "IRRELEVANT" | "OTHER";
 

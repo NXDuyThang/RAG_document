@@ -1,5 +1,7 @@
 # Phạm vi Demo 1
 
+Yêu cầu ngày 2026-11-24: hỗ trợ hỏi tiếp trong cùng hội thoại bằng ngữ cảnh có cấu trúc, thứ tự danh sách đã trả, tài liệu đang chọn và bộ lọc. Câu tiếp nối rõ ràng dùng lại ngữ cảnh đã kiểm tra quyền. Câu khó diễn giải dùng Ollama với số lượt/ký tự lịch sử có giới hạn; thiếu ngữ cảnh phải hỏi lại. Mỗi lượt vẫn thực hiện JWT, owner/session, TTL, ACL và READY. Lịch sử giữ nguyên câu hỏi người dùng.
+
 Yêu cầu ngày 2026-11-23: phân biệt hỏi đáp thông thường và tra cứu tài liệu. Câu xã giao thuần dùng mẫu tĩnh. Câu hỏi phổ thông trong màn Hỏi đáp chung được thử trả lời bằng Ollama riêng, với đầu vào chỉ có câu hỏi. Nếu chưa trả lời được thì thử RAG. Câu hỏi rõ về tài liệu, danh mục, tham chiếu hoặc có bộ lọc đi trực tiếp vào luồng tài liệu. Trả lời thông thường có trạng thái CONVERSATION và không có nguồn trích dẫn.
 
 Yêu cầu tiếp ngày 2026-11-11: cải thiện trải nghiệm chờ Hỏi đáp và phục hồi khi bận/hết phiên. Đo thời gian tìm nguồn/embedding/dựng context/model bằng số liệu không chứa nội dung. Cho phép SSE theo Accept trên POST /rag/query để phát trạng thái thật và kết quả cuối đã kiểm tra quyền/citation; không phát token/answer chưa kiểm tra. Giữ JSON mặc định, không thêm job/queue hoặc tự gửi lại POST. UI có stage, Retry-After khi 429, nút gửi lại và nháp sessionStorage cùng tab/account/path, TTL 15 phút. Hết phiên dùng một điều hướng và một thông báo tại login. Giữ JWT/ACL/READY và provider hiện có.

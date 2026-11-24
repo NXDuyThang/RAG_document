@@ -22,6 +22,17 @@ class Chats implements ChatHistoryRepository {
   records = [makeChat("64f000000000000000000001", userAId, new Date("2026-09-20T10:00:00Z"), docA), makeChat("64f000000000000000000002", userAId, new Date("2026-09-20T10:00:00Z"), docB), makeChat("64f000000000000000000003", userBId, new Date("2026-09-19T10:00:00Z"), docB), makeChat("64f000000000000000000004", adminId, new Date("2026-09-21T10:00:00Z"), docA)];
   async list(query: ChatListQuery & { owner_user_id?: string }) { const matches = this.records.filter((chat) => (!query.owner_user_id || chat.user_id === query.owner_user_id) && (!query.session_id || chat.session_id === query.session_id)).sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || b.id.localeCompare(a.id)); return { chats: matches.slice((query.page - 1) * query.limit, query.page * query.limit), total: matches.length }; }
   async findById(id: string) { return this.records.find((chat) => chat.id === id) ?? null; }
+  async listSessions(query: ChatListQuery & { owner_user_id: string }) {
+    const owned = this.records.filter((chat) => chat.user_id === query.owner_user_id && chat.expires_at > new Date() && (!query.session_id || chat.session_id === query.session_id)).sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.id.localeCompare(b.id));
+    const grouped = new Map<string, { session_id: string; title: string; turn_count: number; created_at: Date; updated_at: Date }>();
+    for (const chat of owned) {
+      const group = grouped.get(chat.session_id);
+      if (group) { group.turn_count += 1; group.updated_at = chat.created_at; }
+      else grouped.set(chat.session_id, { session_id: chat.session_id, title: chat.question, turn_count: 1, created_at: chat.created_at, updated_at: chat.created_at });
+    }
+    const sessions = [...grouped.values()].sort((a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.session_id.localeCompare(b.session_id));
+    return { sessions: sessions.slice((query.page - 1) * query.limit, query.page * query.limit), total: sessions.length };
+  }
 }
 class Feedbacks implements FeedbackRepository {
   records: FeedbackRecord[] = [];
@@ -51,6 +62,39 @@ async function fixture() {
 }
 
 test("history endpoints require authentication", async () => { const { app } = await fixture(); expect((await request(app).get("/api/v1/chats")).status).toBe(401); expect((await request(app).get("/api/v1/chats/64f000000000000000000001")).status).toBe(401); });
+
+test("groups history into owner-scoped sessions before pagination and keeps the original title after replies", async () => {
+  const { app, chats, userAToken, adminToken } = await fixture();
+  const now = new Date();
+  for (const row of chats.records) row.expires_at = new Date(now.getTime() + 86400000);
+  chats.records[2]!.session_id = "session-a";
+  const get = () => request(app).get("/api/v1/chat-sessions?limit=1").set("authorization", `Bearer ${userAToken}`);
+  const first = await get();
+  expect(first.body.meta).toMatchObject({ total: 1, total_pages: 1 });
+  expect(first.body.data).toEqual([expect.objectContaining({ session_id: "session-a", title: "Câu hỏi 1", turn_count: 2 })]);
+  const reply = makeChat("64f000000000000000000005", userAId, now, docA);
+  chats.records.push(reply);
+  const second = await get();
+  expect(second.body.meta.total).toBe(1);
+  expect(second.body.data[0]).toMatchObject({ title: "Câu hỏi 1", turn_count: 3 });
+  const newChat = { ...reply, id: "64f000000000000000000006", session_id: "new-session", question: "Cuộc trò chuyện mới" };
+  chats.records.push(newChat);
+  expect((await get()).body.meta).toMatchObject({ total: 2, total_pages: 2 });
+  const detail = await request(app).get("/api/v1/chats?session_id=session-a").set("authorization", `Bearer ${userAToken}`);
+  expect(detail.body.data).toHaveLength(3);
+  expect(detail.body.data.every((chat: { session_id: string }) => chat.session_id === "session-a")).toBe(true);
+  expect((await request(app).get("/api/v1/chat-sessions").set("authorization", `Bearer ${adminToken}`)).body.meta.total).toBe(1);
+});
+
+test("session summaries enforce authentication and query validation and exclude expired sessions", async () => {
+  const { app, chats, userAToken } = await fixture();
+  expect((await request(app).get("/api/v1/chat-sessions")).status).toBe(401);
+  expect((await request(app).get("/api/v1/chat-sessions?page=0").set("authorization", `Bearer ${userAToken}`)).status).toBe(400);
+  expect((await request(app).get(`/api/v1/chat-sessions?user_id=${userBId}`).set("authorization", `Bearer ${userAToken}`)).status).toBe(403);
+  for (const row of chats.records) row.expires_at = new Date(0);
+  expect((await request(app).get("/api/v1/chat-sessions").set("authorization", `Bearer ${userAToken}`)).body.data).toEqual([]);
+  expect((await request(app).get("/api/v1/chat-sessions?session_id=missing").set("authorization", `Bearer ${userAToken}`)).body.data).toEqual([]);
+});
 
 test("User sees only own stable history and revoked citations are hidden", async () => {
   const { app, userAToken } = await fixture();

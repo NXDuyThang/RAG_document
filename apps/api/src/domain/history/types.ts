@@ -14,8 +14,17 @@ export interface ChatListQuery {
 }
 
 export interface ChatHistoryRepository {
+  listSessions?(query: ChatListQuery & { owner_user_id: string }): Promise<{ sessions: ChatSessionRecord[]; total: number }>;
   list(query: ChatListQuery & { owner_user_id?: string }): Promise<{ chats: StoredChatRecord[]; total: number }>;
   findById(id: string): Promise<StoredChatRecord | null>;
+}
+
+export interface ChatSessionRecord {
+  session_id: string;
+  title: string;
+  turn_count: number;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export type FeedbackRating = "HELPFUL" | "NOT_HELPFUL";

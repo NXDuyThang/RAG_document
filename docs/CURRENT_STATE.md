@@ -1,5 +1,17 @@
 # Current State
 
+## F08 — Lịch sử theo cuộc trò chuyện — 2026-11-24
+
+- Danh sách lịch sử gom theo phiên từ database trước khi phân trang. Hỏi tiếp cập nhật cùng mục và giữ tiêu đề câu đầu. Giao diện mở các lượt cùng phiên theo thời gian, giữ transcript khi gửi tiếp và cho tải lượt cũ.
+- Client tạo session ID trước lần gửi đầu để giữ cùng phiên khi thử lại. Mỗi lượt vẫn có record, context, kiểm tra nguồn và feedback riêng.
+- Lint, typecheck, 768 unit tests, 260 integration tests và build qua. Kiểm thử trình duyệt bằng API giả lập xác nhận một mục cho cùng phiên, Hỏi mới tạo mục khác, mở lại/tiếp tục không mất transcript, thử lại không tách phiên và tải đủ 102 lượt qua các trang. Đồng hồ thử lại được cập nhật ngay khi lỗi để tránh thời gian chờ hiển thị sai.
+
+## F07 — Ngữ cảnh hội thoại nhiều lượt — 2026-11-24
+
+- Bổ sung context theo từng lượt chat gồm bộ lọc, thứ tự tài liệu đã liệt kê và nguồn đang chọn. Câu tiếp nối rõ dùng context trực tiếp; câu mơ hồ diễn giải qua Ollama với lịch sử giới hạn đã kiểm tra quyền. Câu hỏi gốc giữ nguyên trong lịch sử.
+- Câu hỏi trạng thái chia sẻ của tài liệu đang nhắc đọc liên kết còn hiệu lực từ database. Thiếu ngữ cảnh, nguồn bị thu hồi hoặc vị trí ngoài danh sách yêu cầu làm rõ.
+- Lint, typecheck, 767 unit tests, 258 integration tests và build qua. Một ca PDF cũ chạm timeout mặc định, toàn bộ unit suite qua khi chạy lại với timeout 15 giây. Kiểm tra riêng 93 ca ngữ cảnh/RAG sau khi giới hạn câu hỏi trạng thái chia sẻ cũng qua.
+
 ## F07 — Nguồn thống kê tài khoản — 2026-11-24
 
 - Câu đếm tài khoản hệ thống đọc database cho Admin và trả danh sách trích dẫn rỗng. Câu hỏi chính sách tài khoản và câu hỏi trong tài liệu dùng tra cứu nội dung theo quyền. Các bộ lọc thống kê chưa được hỗ trợ yêu cầu làm rõ. Quyền quản lý tài khoản được kiểm tra lại trước và sau truy vấn.

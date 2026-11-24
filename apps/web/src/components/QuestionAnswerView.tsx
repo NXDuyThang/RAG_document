@@ -4,10 +4,10 @@ import AnimatedIcon from "./AnimatedIcon";
 import AnswerContent from "./AnswerContent";
 
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { ChatDto, ChatListResponse, FeedbackReason, RagCitationDto, RagResponse, RagProgressStage } from "@document-rag/contracts";
+import type { ChatDto, ChatListResponse, ChatSessionDto, ChatSessionListResponse, FeedbackReason, RagCitationDto, RagResponse, RagProgressStage } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
-import { buildRagQuestionRequest, isRepeatedRagQuestion, type RagQuestionRequest } from "./questionAnswerRequest";
+import { buildRagQuestionRequest, createChatSessionId, isRepeatedRagQuestion, type RagQuestionRequest } from "./questionAnswerRequest";
 import { RagRequestError, ragStageLabels, readRagResponse } from "./ragTransport";
 import { SESSION_EXPIRING_EVENT, clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, tokenOwner } from "./sessionRecovery";
 
@@ -41,7 +41,10 @@ const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], str
 
 export default function QuestionAnswerView({ admin = false, documentScope }: { admin?: boolean; documentScope?: { id: string; title: string } }) {
   const [openingHistory, setOpeningHistory] = useState(false);
-  const [chats, setChats] = useState<ChatDto[]>([]);
+  const [chats, setChats] = useState<ChatSessionDto[]>([]);
+  const [historyTurns, setHistoryTurns] = useState<ChatDto[]>([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
   const [selected, setSelected] = useState<ChatDto>();
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -84,10 +87,10 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     if (!token) { setHistoryLoading(false); expireSession(); return; }
     setHistoryLoading(true); setHistoryError("");
     try {
-      const response = await fetch(`${apiBase}/chats?page=${page}&limit=20`, { headers: { authorization: `Bearer ${token}` } });
+      const response = await fetch(`${apiBase}/chat-sessions?page=${page}&limit=20`, { headers: { authorization: `Bearer ${token}` } });
       if (response.status === 401) { expireSession(); return; }
       if (!response.ok) throw new Error();
-      const body = await response.json() as ChatListResponse;
+      const body = await response.json() as ChatSessionListResponse;
       setChats(body.data); setTotalPages(Math.max(body.meta.total_pages, 1));
     } catch { setHistoryError("Không thể tải lịch sử hỏi đáp."); }
     finally { setHistoryLoading(false); }
@@ -102,17 +105,24 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }, [question]);
 
-  async function openChat(id: string) {
+  async function openChat(id: string, older = false) {
     if (asking || openingHistory) return;
     setOpeningHistory(true);
     setHistoryError(""); setFeedbackMode(false); setFeedbackMessage("");
     try {
-      const response = await fetch(`${apiBase}/chats/${id}`, { headers: { authorization: `Bearer ${token}` } });
+      const nextPage = older ? historyPage + 1 : 1;
+      const response = await fetch(`${apiBase}/chats?session_id=${encodeURIComponent(id)}&page=${nextPage}&limit=100`, { headers: { authorization: `Bearer ${token}` } });
       if (response.status === 401) { expireSession(); return; }
       if (!response.ok) throw new Error();
-      const chat = (await response.json() as { data: ChatDto }).data;
-      setSelected(chat); setTurns([]); setSessionId(chat.session_id); setConfirmRepeat(false);
-    } catch { setHistoryError("Không thể mở lượt hỏi đáp này."); }
+      const body = await response.json() as ChatListResponse;
+      if (!older && body.data.length === 0) throw new Error("Conversation unavailable");
+      const chronological = [...body.data].reverse();
+      setHistoryTurns((current) => older ? [...new Map([...chronological, ...current].map((chat) => [chat.id, chat])).values()] : chronological);
+      setHistoryPage(nextPage); setHistoryHasMore(nextPage < body.meta.total_pages);
+      if (!older) {
+        setSelected(body.data[0]); setTurns([]); setSessionId(id); setConfirmRepeat(false);
+      }
+    } catch { setHistoryError("Không thể mở cuộc trò chuyện này."); }
     finally { setOpeningHistory(false); }
   }
 
@@ -124,7 +134,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     if (!retryRequest && !repeatConfirmed && (
       turns.some((turn) => isRepeatedRagQuestion(normalizedQuestion, turn.question, turn.response?.status)) ||
       (selected && isRepeatedRagQuestion(normalizedQuestion, selected.question, selected.status)) ||
-      (sessionId && chats.some((chat) => chat.session_id === sessionId && isRepeatedRagQuestion(normalizedQuestion, chat.question, chat.status)))
+      historyTurns.some((chat) => isRepeatedRagQuestion(normalizedQuestion, chat.question, chat.status))
     )) {
       setConfirmRepeat(true);
       return;
@@ -133,9 +143,11 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     sending.current = true;
     const turnId = nextTurnId.current++;
     const contextChat = selected;
+    const activeSessionId = retryRequest?.session_id ?? contextChat?.session_id ?? sessionId ?? createChatSessionId();
+    setSessionId(activeSessionId);
     setSelected(undefined); setFeedbackMode(false); setFeedbackMessage(""); setQuestion("");
-    const payload = retryRequest ?? buildRagQuestionRequest(normalizedQuestion, {
-      ...(contextChat ? { sessionId: contextChat.session_id, contextChatId: contextChat.id } : sessionId ? { sessionId } : {}),
+    const payload = retryRequest ? { ...retryRequest, session_id: activeSessionId } : buildRagQuestionRequest(normalizedQuestion, {
+      sessionId: activeSessionId,
       ...(documentScope ? { documentId: documentScope.id } : {}),
     });
     setTurns((current) => [...current, { id: turnId, question: normalizedQuestion, stage: "understanding" }]);
@@ -159,9 +171,11 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       const status = caught instanceof RagRequestError ? caught.status : 0;
       if (status === 401) { expireSession(); return; }
       const wait = caught instanceof RagRequestError ? caught.retryAfterSeconds : undefined;
-      const retryAt = Date.now() + (wait ?? (status === 429 ? 5 : 0)) * 1000;
+      const timestamp = Date.now();
+      const retryAt = timestamp + (wait ?? (status === 429 ? 5 : 0)) * 1000;
+      setNow(timestamp);
       if (status === 404) setSessionId(undefined);
-      if (status === 429 || wait) { setNow(Date.now()); setCooldownUntil(retryAt); }
+      if (status === 429 || wait) setCooldownUntil(retryAt);
       const error = status === 403 ? "Tài khoản không còn quyền thực hiện yêu cầu. Vui lòng kiểm tra lại quyền truy cập."
         : status === 429 ? "Hệ thống đang bận hoặc bạn đã đạt giới hạn lượt hỏi. Câu hỏi đã được giữ lại."
           : status === 400 ? "Câu hỏi hoặc bộ lọc chưa hợp lệ. Vui lòng kiểm tra và gửi lại."
@@ -175,6 +189,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   function startNewConversation() {
     if (asking || openingHistory) return;
     setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]); setConfirmRepeat(false);
+    setHistoryTurns([]); setHistoryPage(1); setHistoryHasMore(false);
     pendingQuestion.current = ""; clearQuestionDraft(sessionStorage);
     setFeedbackMode(false); setFeedbackMessage(""); questionRef.current?.focus();
   }
@@ -206,12 +221,12 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const suggestions = documentScope ? documentSampleQuestions : sampleQuestions;
   const content = <div className={documentScope ? "qa-document-workspace" : "qa-workspace"}>
       {!documentScope && <section className="qa-history" aria-label="Lịch sử hỏi đáp">
-        <div className="qa-history-heading"><div><h3>Lịch sử</h3><p>Các câu hỏi gần đây của bạn</p></div><button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Hỏi mới</button></div>
+        <div className="qa-history-heading"><div><h3>Lịch sử</h3><p>Các cuộc trò chuyện của bạn</p></div><button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Hỏi mới</button></div>
         {historyError && <p className="qa-state qa-state-error" role="alert">{historyError}</p>}
         {historyLoading && <p className="qa-state">Đang tải lịch sử…</p>}
-        {!historyLoading && !historyError && chats.length === 0 && <p className="qa-state">Bạn chưa có lượt hỏi đáp nào.</p>}
-        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.id} disabled={asking || openingHistory} className={selected?.id === chat.id ? "active" : ""} onClick={() => void openChat(chat.id)}>
-          <strong>{chat.question}</strong><span>{new Date(chat.created_at).toLocaleString("vi-VN")}</span><small>{statusLabel[chat.status]}</small>
+        {!historyLoading && !historyError && chats.length === 0 && <p className="qa-state">Bạn chưa có cuộc trò chuyện nào.</p>}
+        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.session_id} disabled={asking || openingHistory} className={sessionId === chat.session_id ? "active" : ""} onClick={() => void openChat(chat.session_id)}>
+          <strong>{chat.title}</strong><span>{new Date(chat.updated_at).toLocaleString("vi-VN")}</span><small>{chat.turn_count} lượt hỏi</small>
         </button>)}</div>
         {chats.length > 0 && <div className="qa-pagination"><button type="button" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}>‹</button><span>{page}/{totalPages}</span><button type="button" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}>›</button></div>}
       </section>}
@@ -219,13 +234,14 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       <section className={`qa-conversation-panel${documentScope ? " qa-document-question-panel" : ""}`} aria-label={documentScope ? `Hỏi đáp về ${documentScope.title}` : "Hỏi đáp tài liệu"}>
         <header className="qa-conversation-heading"><div><h3>{documentScope ? "Hỏi đáp về tài liệu này" : "Hỏi đáp tài liệu"}</h3><p>{documentScope ? `Câu trả lời chỉ sử dụng nội dung của “${documentScope.title}”.` : "Bạn có thể hỏi kiến thức chung hoặc tra cứu tài liệu bạn được phép đọc."}</p></div>{(selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}>Cuộc trò chuyện mới</button>}</header>
         <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
-          {!selected && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>{documentScope ? "Đặt câu hỏi về nội dung tài liệu đang mở." : "Đặt câu hỏi về nội dung trong kho tài liệu của bạn."}</p><div className="rag-suggestions">{suggestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking || openingHistory}>{sample}</button>)}</div></div>}
-          {selected && <HistoricalAnswer chat={selected} documentBasePath={documentBasePath} />}
-          {selected && !admin && <div className="history-feedback"><h4>Câu trả lời này có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
+          {historyTurns.length === 0 && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>{documentScope ? "Đặt câu hỏi về nội dung tài liệu đang mở." : "Đặt câu hỏi về nội dung trong kho tài liệu của bạn."}</p><div className="rag-suggestions">{suggestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking || openingHistory}>{sample}</button>)}</div></div>}
+          {historyHasMore && sessionId && <button type="button" className="qa-retry-button" disabled={asking || openingHistory} onClick={() => void openChat(sessionId, true)}>Tải các lượt trước</button>}
+          {historyTurns.map((chat) => <div key={chat.id}><HistoricalAnswer chat={chat} documentBasePath={documentBasePath} />{!admin && selected?.id !== chat.id && <button type="button" className="qa-retry-button" disabled={asking || openingHistory} onClick={() => { setSelected(chat); setFeedbackMode(false); setFeedbackMessage(""); }}>Đánh giá câu trả lời</button>}</div>)}
+          {selected && !admin && <div className="history-feedback"><h4>Câu trả lời cho “{selected.question}” có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
             {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
             {feedbackMessage && <p aria-live="polite">{feedbackMessage}</p>}
           </div>}
-          {!selected && turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} retryDisabled={asking || openingHistory || cooldownSeconds > 0} retrySeconds={Math.max(0, Math.ceil(((turn.retryAt ?? 0) - now) / 1000))} onRetry={() => void sendQuestion(turn.question, turn.retryRequest)} />)}
+          {turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} retryDisabled={asking || openingHistory || cooldownSeconds > 0} retrySeconds={Math.max(0, Math.ceil(((turn.retryAt ?? 0) - now) / 1000))} onRetry={() => void sendQuestion(turn.question, turn.retryRequest)} />)}
           <div ref={conversationEndRef} />
         </div>
         <form className="rag-composer qa-composer" onSubmit={submit}>

@@ -1,5 +1,9 @@
 # Codebase Map
 
+- `GET /api/v1/chat-sessions` trong `historyRoutes.ts` và `MongoChatRepository.listSessions`: gom lịch sử theo phiên của owner trước phân trang. `QuestionAnswerView` mở transcript qua GET `/chats?session_id=...`.
+
+- `apps/api/src/domain/rag/conversationContext.ts`: diễn giải câu hỏi tiếp nối từ bộ lọc, danh sách có thứ tự và lịch sử giới hạn theo owner/session. Kiểm tra lại nguồn trước khi tham chiếu hoặc đưa lịch sử vào model.
+
 - `apps/api/src/infrastructure/createOcrProvider.ts`: chọn adapter OCR ảnh Gemini/Ollama theo cấu hình, dùng chung limiter và được PDF/DOCX dùng qua `OcrProvider`. `createOllamaProviders.ts` khởi tạo embedding và completion đến Ollama.
 
 - `.codex/hooks.json` và `.codex/hooks/antigravity-review.mjs` nối review Antigravity CLI vào cuối lượt Codex. Hook so sánh mã nguồn với đầu lượt và lưu báo cáo cục bộ. Kiểm thử hành vi bằng `node --test .codex/hooks/antigravity-review.test.mjs`.

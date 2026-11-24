@@ -1,4 +1,5 @@
 import { RagService } from "../../src/domain/rag/RagService";
+import type { LlmRequest } from "../../src/infrastructure/ollama/LlmProvider";
 import { parseCategoryCatalogQuestion, parseDocumentCategoryCount, parseMetadataQuestion } from "../../src/domain/rag/metadataQuestions";
 import type { ChatRecordInput, ChatRepository } from "../../src/domain/rag/types";
 import type { UserRecord } from "../../src/domain/auth/types";
@@ -50,6 +51,7 @@ class Chats implements ChatRepository {
   records: ChatRecordInput[] = [];
   async ensureIndexes() {}
   async create(input: ChatRecordInput) { this.records.push(input); return { id: `64f00000000000000000000${this.records.length}` }; }
+  async findRecentBySession(userId: string, sessionId: string, limit: number) { return [...this.records].reverse().filter((row) => row.user_id === userId && row.session_id === sessionId && ["COMPLETED", "CATALOG", "CONVERSATION"].includes(row.status)).slice(0, limit); }
 }
 
 test("returns source-free conversation without retrieval, embeddings or LLM and persists it in the session", async () => {
@@ -160,7 +162,7 @@ function fixture(options: { repository?: Repository; outputs?: string[]; config?
   const chats = new Chats();
   const embeddings = { embedBatch: jest.fn(async () => [Array(3).fill(0.1) as number[]]) };
   const outputs = [...(options.outputs ?? [JSON.stringify({ status: "COMPLETED", answer: "Thời hạn là năm ngày.", citation_keys: ["C1"] })])];
-  const llm = { complete: jest.fn(async () => outputs.shift() ?? "") };
+  const llm = { complete: jest.fn(async (_request: LlmRequest) => outputs.shift() ?? "") };
   const service = new RagService(repository, embeddings, llm, chats, { keywordCandidates: 10, vectorCandidates: 10, rrfK: 60, topK: 3, maxContextTokens: 100, minVectorScore: 0.5, dimensions: 3, embeddingModel: "embed", llmProvider: "gemini", llmModel: "gemini", llmTimeoutMs: 1000, maxConcurrentRequests: 2, maxAnswerChars: 1000, circuitFailureThreshold: 3, circuitOpenMs: 30000, ...options.config }, undefined, options.metadataSources);
   return { service, repository, chats, embeddings, llm };
 }
@@ -181,6 +183,40 @@ test.each(["active", "expired", "revoked", "other-owner", "missing"])("counts ex
 test("does not substitute the total readable document count when sharing data is unavailable", async () => {
   const { service } = fixture();
   await expect(service.query({ question: "Có bao nhiêu tài liệu chia sẻ ra ngoài?" }, user)).rejects.toMatchObject({ statusCode: 503 });
+});
+
+test("remembers the selected document for a follow-up sharing question without generation", async () => {
+  const masterData = { findCategoryById: jest.fn(), findDepartmentById: jest.fn(), listCategories: jest.fn(), listDepartments: jest.fn() };
+  const shares = { findActiveByDocumentIds: jest.fn(async () => []) };
+  const { service, llm } = fixture({ metadataSources: { masterData, users: { findById: jest.fn(async () => user) }, publicShares: shares } });
+  const session_id = "sharing-context";
+  await service.query({ question: "Liệt kê danh sách tài liệu", session_id }, user);
+  const selected = await service.query({ question: "Cái thứ nhất nói về gì?", session_id }, user);
+  expect(selected.status).toBe("COMPLETED");
+  const calls = llm.complete.mock.calls.length;
+  const shared = await service.query({ question: "Tài liệu đó đã chia sẻ ra bên ngoài chưa?", session_id }, user);
+  expect(shared).toMatchObject({ status: "CATALOG", answer: "Tài liệu này hiện không có liên kết chia sẻ ra bên ngoài còn hiệu lực.", citations: [] });
+  expect(shares.findActiveByDocumentIds).toHaveBeenCalledWith([document.id]);
+  expect(llm.complete).toHaveBeenCalledTimes(calls);
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "Nội dung chính.", citation_keys: ["C1"] }));
+  const mixed = await service.query({ question: "Tóm tắt tài liệu này và cho biết nội dung chia sẻ ra ngoài", session_id }, user);
+  expect(mixed.status).toBe("COMPLETED");
+  expect(shares.findActiveByDocumentIds).toHaveBeenCalledTimes(1);
+});
+
+test("uses a bounded rewrite for a general follow-up and preserves the original question", async () => {
+  const { service, chats, llm, embeddings } = fixture({ outputs: [
+    JSON.stringify({ status: "ANSWERED", answer: "Do tán xạ ánh sáng." }),
+    JSON.stringify({ question: "Giải thích kỹ hơn vì sao bầu trời có màu xanh." }),
+    JSON.stringify({ status: "ANSWERED", answer: "Ánh sáng xanh tán xạ mạnh." }),
+  ] });
+  const session_id = "general-context";
+  await service.query({ question: "Vì sao bầu trời có màu xanh?", session_id }, user);
+  const result = await service.query({ question: "Giải thích rõ hơn", session_id }, user);
+  expect(result.status).toBe("CONVERSATION");
+  expect(llm.complete.mock.calls[1]![0].userPrompt).toContain("Do tán xạ ánh sáng.");
+  expect(chats.records.at(-1)?.question).toBe("Giải thích rõ hơn");
+  expect(embeddings.embedBatch).not.toHaveBeenCalled();
 });
 
 test.each(["Làm thế nào khi tài khoản bị khóa?", "Quy định đặt mật khẩu tài khoản người dùng", "Chính sách cấp tài khoản email công ty", "Quy trình thu hồi tài khoản nhân viên nghỉ việc"])("retrieves policy evidence for account questions rather than restricting it to administrators: %s", async (question) => {

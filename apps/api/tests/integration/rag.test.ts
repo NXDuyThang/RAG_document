@@ -20,6 +20,7 @@ class Chats implements ChatRepository {
   async create(input: ChatRecordInput) { this.records.push(input); return { id: `64f00000000000000000000${this.records.length}` }; }
   async findLatestBySession(userId: string, sessionId: string) { return [...this.records].reverse().find((record) => record.user_id === userId && record.session_id === sessionId && record.status !== "CONVERSATION") ?? null; }
   async findById(id: string) { return this.records.find((_record, index) => id === `64f00000000000000000000${index + 1}`) ?? null; }
+  async findRecentBySession(userId: string, sessionId: string, limit: number) { return [...this.records].reverse().filter((record) => record.user_id === userId && record.session_id === sessionId && ["COMPLETED", "CATALOG", "CONVERSATION"].includes(record.status)).slice(0, limit); }
 }
 
 class RagRepository implements SearchRepository {
@@ -291,6 +292,40 @@ test("counts and lists only authorized READY documents without invoking the mode
   expect(forbiddenFilter.body.data).toMatchObject({ status: "CATALOG", total_documents: 0, documents: [] });
   expect(llm.complete).not.toHaveBeenCalled();
   expect(chats.records.at(-1)?.answer).not.toContain("Bí mật phòng B");
+});
+
+test("follows category counts through listing and an ordinal selection in the same session", async () => {
+  const { app, userBToken, repository, chats, llm } = await fixture();
+  const ask = (question: string) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userBToken}`).send({ question, session_id: "context-chain" });
+  expect((await ask("Có bao nhiêu tài liệu thuộc loại Quy trình?")).body.data.total_documents).toBe(2);
+  await ask("Cảm ơn");
+  const list = await ask("Liệt kê chúng ra");
+  expect(list.body.data.documents.map((document: { document_id: string }) => document.document_id)).toEqual(repository.documents.map((document) => document.id));
+  expect(llm.complete).not.toHaveBeenCalled();
+  const answer = await ask("Cái thứ hai nói về gì?");
+  expect(answer.body.data).toMatchObject({ status: "COMPLETED", citations: [expect.objectContaining({ document_id: repository.documents[1]!.id })] });
+  expect(chats.records.at(-1)?.question).toBe("Cái thứ hai nói về gì?");
+  expect(chats.records.at(-1)?.conversation_context?.document_ids).toEqual([repository.documents[1]!.id]);
+});
+
+test("asks for clarification without changing list order when a source is revoked", async () => {
+  const { app, userBToken, userAToken, repository, llm } = await fixture();
+  const ask = (token: string, question: string, session = "list-access") => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question, session_id: session });
+  await ask(userBToken, "Liệt kê danh sách tài liệu");
+  repository.documents[1]!.status = "FAILED";
+  expect((await ask(userBToken, "Cái thứ hai nói về gì?")).body.data).toMatchObject({ status: "NO_CONTEXT", citations: [] });
+  expect((await ask(userAToken, "Liệt kê chúng ra")).body.data.status).toBe("NO_CONTEXT");
+  expect((await ask(userBToken, "Cái thứ hai nói về gì?", "new-session")).body.data.status).toBe("NO_CONTEXT");
+  expect(llm.complete).not.toHaveBeenCalled();
+});
+
+test("retains uploader criteria for listing after a metadata count", async () => {
+  const { app, userBToken, llm } = await fixture();
+  const ask = (question: string) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userBToken}`).send({ question, session_id: "uploader-context" });
+  expect((await ask("Có bao nhiêu tài liệu do tôi đăng?")).body.data.total_documents).toBe(1);
+  const result = await ask("Liệt kê chúng ra");
+  expect(result.body.data).toMatchObject({ status: "CATALOG", documents: [expect.objectContaining({ document_code: "PB.02" })] });
+  expect(llm.complete).not.toHaveBeenCalled();
 });
 
 test("answers system account counts from user records without document citations", async () => {

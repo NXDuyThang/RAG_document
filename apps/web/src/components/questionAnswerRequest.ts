@@ -7,6 +7,11 @@ export interface RagQuestionRequest {
   filters?: { document_ids: string[] };
 }
 
+export function createChatSessionId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function isRepeatedRagQuestion(
   question: string,
   previousQuestion: string,
