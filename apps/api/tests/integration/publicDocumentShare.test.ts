@@ -30,6 +30,7 @@ class Documents implements DocumentRepository {
 }
 
 class PublicShares implements PublicDocumentShareRepository {
+  async findActiveByDocumentIds(documentIds: string[]) { return this.records.filter((share) => share.active && documentIds.includes(share.document_id)); }
   records: PublicDocumentShareRecord[] = [];
   async ensureIndexes() {}
   async findActiveByDocumentId(documentId: string) { return this.records.find((share) => share.document_id === documentId && share.active) ?? null; }

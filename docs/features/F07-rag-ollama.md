@@ -1,5 +1,15 @@
 # F07 — RAG, trích dẫn và LLM provider
 
+Ngày 2026-11-24, câu hỏi thống kê tài khoản hệ thống dùng dữ liệu users sau khi kiểm tra vai trò ADMIN trước và sau truy vấn. Hỗ trợ tổng số, ACTIVE, LOCKED và vai trò ADMIN/USER. Phản hồi CATALOG có citations rỗng, không gán total_documents cho số tài khoản và không gọi model hoặc truy hồi tài liệu. USER bị từ chối thống kê như quyền quản lý tài khoản hiện có. Câu hỏi chính sách tài khoản hoặc câu hỏi trong một tài liệu vẫn dùng tra cứu nội dung theo quyền. Lịch sử lưu thông báo chung thay vì lưu số liệu quản trị.
+
+Ngày 2026-11-24, câu đếm tài liệu chia sẻ ra bên ngoài đọc liên kết public còn hoạt động, chưa hết hạn hoặc bị thu hồi. Chỉ tính tài liệu READY đang được phép đọc theo bộ lọc. USER đếm liên kết do chính mình tạo như màn quản lý chia sẻ, ADMIN đếm trong phạm vi được phép xem. Mỗi tài liệu tính một lần, trả CATALOG và không gọi model. Nếu thiếu nguồn dữ liệu chia sẻ, trả lỗi phụ thuộc.
+
+Theo phản hồi ngày 2026-11-24, câu đếm tài liệu trong một danh mục được nhận diện trước khi suy ra tên tài liệu hoặc chọn model. Ví dụ “có bao nhiêu tài liệu nằm trong danh mục Biểu mẫu”, “có bao nhiêu tài liệu là biểu mẫu” và “danh mục BM.01 có bao nhiêu tài liệu”. Đối chiếu tên hoặc mã thật của danh mục rồi giới hạn truy vấn vào `category_id` cùng các bộ lọc đã có. Chỉ đếm tài liệu READY được phép đọc, trả `CATALOG`, không truy hồi đoạn hoặc gọi Ollama. Câu “có bao nhiêu loại tài liệu” tiếp tục đếm danh mục. Câu hỏi số biểu mẫu nằm trong nội dung một tài liệu tiếp tục dùng RAG.
+
+Theo yêu cầu ngày 2026-11-23, câu hỏi phổ thông ở màn Hỏi đáp chung được gửi riêng tới Ollama với câu hỏi và hướng dẫn trả lời ngắn, không gửi nội dung kho hay lượt chat khác. Kết quả `ANSWERED` hợp lệ dùng trạng thái `CONVERSATION` với danh sách nguồn rỗng. Thiếu thông tin, đầu ra không hợp lệ hoặc lỗi model đều chuyển sang luồng tài liệu. Câu hỏi nhận diện rõ là tra cứu tài liệu, câu có bộ lọc, tham chiếu tài liệu và danh mục dùng trực tiếp luồng liên quan. RAG tiếp tục kiểm tra tài khoản, ACL, READY và trích dẫn.
+
+Các câu về nghiệp vụ như nghỉ phép, công tác phí và làm việc từ xa ưu tiên kho tài liệu, kể cả sau một lượt trả lời thông thường. SSE bắt đầu bằng `understanding` và chuyển sang `finding` khi bắt đầu tra cứu. Lượt thử phổ thông dùng tối đa 30 giây trong giới hạn timeout đã cấu hình. Lỗi provider được tính vào circuit breaker dùng chung, còn lượt hết ngân sách thử phổ thông được tiếp tục bằng luồng tài liệu.
+
 ## Chờ, đo thời gian và phục hồi phiên — 2026-11-11
 
 - Accept:text/event-stream trên POST /rag/query chọn SSE qua authenticated fetch POST, cùng body/schema/ACL/rate/concurrency với JSON. Mặc định không đổi JSON. Event progress chỉ có stage finding/building_context/generating/checking; result chứa RagResponse đã kiểm tra cuối và lưu lịch sử; failure chỉ có status/code. Không phát prompt, nguồn trung gian, planner text hoặc answer token chưa kiểm tra. Giữ stream:false giữa backend và Ollama. Mô tả “không stream” bên dưới được thay thế riêng cho transport trạng thái, chưa cho phép token streaming.
@@ -48,7 +58,9 @@ F06. Dùng `LlmProvider`, `EmbeddingProvider`, `Search/RetrievalService`, `Docum
 Không stream trong Demo 1 vì OpenAPI chưa định nghĩa SSE/WebSocket.
 
 Workspace Hỏi đáp tại `/ask` và `/admin/ask` có câu hỏi mẫu tĩnh, hội thoại nhiều lượt trong cùng `session_id`, ô nhập cố định ở cuối và danh sách nguồn trích dẫn thu gọn mặc định. Câu hỏi ngoài phạm vi tài liệu trả `NO_CONTEXT`; câu hỏi nội dung vẫn phải có citation hợp lệ khi `COMPLETED`.
-User và Admin dùng cùng component nhưng nguồn mở trang tài liệu phù hợp với layout hiện tại. Backend tiếp tục áp quyền tài liệu cho từng vai trò. Nguồn trích dẫn hiển thị toàn bộ nội dung chunk đã kiểm tra quyền, giữ xuống dòng và không cắt tại giới hạn ký tự hiển thị cũ.
+User và Admin dùng cùng component, với mỗi tài liệu nguồn hiển thị một liên kết đến trang tài liệu tương ứng. Giao diện không hiển thị nội dung đoạn trích. Backend tiếp tục kiểm tra quyền và tính hợp lệ của trích dẫn.
+
+Khi người dùng nhập lại câu đã có câu trả lời trong cuộc trò chuyện hiện tại, giao diện hỏi xác nhận trước khi gửi yêu cầu mới. So khớp bỏ qua hoa/thường và khác biệt khoảng trắng hoặc biểu diễn Unicode. Lượt lỗi hoặc không đủ nguồn vẫn có thể gửi lại theo luồng thông thường.
 
 Trang chi tiết tài liệu User/Admin có thêm tab `Hỏi đáp` khi tài liệu ở trạng thái `READY`. Chế độ nhúng không tải danh sách lịch sử, dùng câu hỏi mẫu theo tài liệu và luôn gửi `filters.document_ids` chứa đúng ID tài liệu đang mở ở cả câu hỏi đầu tiên lẫn câu hỏi tiếp theo. Backend vẫn kiểm tra JWT, `READY` và ACL trước retrieval, trước context và trước khi trả citation; tab không cấp thêm quyền và không tự mở rộng sang tài liệu khác.
 

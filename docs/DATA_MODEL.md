@@ -1,5 +1,7 @@
 # Mô hình dữ liệu MongoDB
 
+F07 hỏi đáp thông thường 2026-11-23: câu trả lời kiến thức phổ thông cũng dùng `CONVERSATION`, với cùng các quy tắc lưu trữ, lịch sử và chọn anchor như hội thoại xã giao. Giữ schema và record hiện có.
+
 F07 timing/transport 2026-11-11: không thêm field/collection/index trong MongoDB. Duration theo bước chỉ là log vận hành allowlist, không ghi vào chats; SSE result tiếp tục dùng RagResponse/Chat hiện có. Nháp câu hỏi là trạng thái browser sessionStorage cùng tab/account/path với TTL 15 phút, không thuộc mô hình dữ liệu server và không chứa response/citation/context/JWT trong record nháp.
 
 Cập nhật hội thoại xã giao 2026-11-08: chats.status bổ sung `CONVERSATION` cho phản hồi tĩnh chào/cảm ơn/tạm biệt/hỏi khả năng trợ lý. Các lượt này không có nguồn tài liệu: citations/retrieved_chunk_ids rỗng, không lưu answer_document_ids hoặc llm provider/model. Được lưu trong phiên/lịch sử/TTL hiện có; không cần quyền tài liệu để hiển thị lại lời chào cố định. Truy vấn lấy anchor tài liệu gần nhất trong owner/session bỏ qua CONVERSATION để lời cảm ơn không làm mất tham chiếu tài liệu. Không rewrite hoặc migrate record cũ.

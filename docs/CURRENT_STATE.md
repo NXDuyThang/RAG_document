@@ -1,5 +1,45 @@
 # Current State
 
+## F07 — Nguồn thống kê tài khoản — 2026-11-24
+
+- Câu đếm tài khoản hệ thống đọc database cho Admin và trả danh sách trích dẫn rỗng. Câu hỏi chính sách tài khoản và câu hỏi trong tài liệu dùng tra cứu nội dung theo quyền. Các bộ lọc thống kê chưa được hỗ trợ yêu cầu làm rõ. Quyền quản lý tài khoản được kiểm tra lại trước và sau truy vấn.
+- Rà soát Antigravity bổ sung phân biệt câu hỏi thống kê với chính sách tài khoản và hỗ trợ lọc vai trò USER/nhân viên.
+- Lint, typecheck, 753 unit tests, 255 integration tests và build qua. Ca tích hợp kiểm tra tổng số, Admin, bị khóa, chưa xác thực, không đủ quyền và gửi lại câu hỏi.
+- Sau rà soát, lint, typecheck, 758 unit tests, 255 integration tests và build qua. Một ca PDF chạm timeout mặc định ở lượt đầu, toàn bộ unit suite qua khi chạy lại với timeout 15 giây.
+
+## F07 — Rút gọn lời đáp lập danh sách — 2026-11-24
+
+- Lời đáp danh sách dùng “Tìm thấy N tài liệu”, gồm trường hợp 0 kết quả. Bỏ cụm “bạn được phép xem” trong lời đáp này.
+- Lint, typecheck, 753 unit tests, 254 integration tests và build qua.
+
+## F07 — Đếm tài liệu chia sẻ ra ngoài — 2026-11-24
+
+- Câu hỏi đếm chia sẻ public kiểm tra bản ghi liên kết thật, thời hạn, thu hồi, người tạo và quyền đọc tài liệu. Phản hồi nêu rõ liên kết còn hiệu lực và phạm vi người hỏi.
+- Sau rà soát, lấy liên kết theo tập ID trong một truy vấn. Phạm vi lời đáp theo vai trò tài khoản được đọc lại. Mẫu câu đếm không nhận nhầm câu hỏi số quy định hoặc số trang trong tài liệu chia sẻ.
+- Lint, typecheck, 751 unit tests, 254 integration tests và build qua. Hai ca OCR chạm timeout ở lượt đầu và qua khi chạy lại toàn bộ unit suite.
+- Sau thay đổi truy vấn batch và mẫu câu, lint, typecheck, 753 unit tests, 254 integration tests và build đều qua.
+
+## F07 — Đếm tài liệu theo danh mục — 2026-11-24
+
+- Câu hỏi đếm tài liệu trong danh mục nhận diện tên hoặc mã trước luồng RAG và giới hạn truy vấn theo `category_id`, quyền truy cập, trạng thái READY và bộ lọc hiện có. Kết quả CATALOG không gọi embedding hay Ollama.
+- Kiểm thử các cách đặt câu, câu có lỗi gõ “nừm”, danh mục không tồn tại, tài liệu trùng tên danh mục, giới hạn theo tài khoản và tài liệu chưa sẵn sàng. Câu đếm số danh mục hoặc hỏi về nội dung tài liệu vẫn dùng luồng tương ứng.
+- Sau rà soát Antigravity, nhận diện cặp nháy Unicode và nhiều từ đệm cuối câu. Các câu đếm ghép vẫn đi qua cơ chế phân tuyến hiện có khi chúng không mô tả đúng một danh mục.
+- Rà soát tiếp bổ sung chuẩn hóa khoảng trắng sát dấu nháy, xử lý dấu nháy lẻ và giữ tên danh mục trùng từ đệm như “Tất cả”.
+- Lint, typecheck, 745 unit tests, 254 integration tests và build đều qua sau rà soát. Kiểm thử tích hợp bao gồm đối chiếu hoa/thường cho mã ID bộ lọc.
+
+## F07 — Hỏi đáp thông thường và chuyển sang RAG — 2026-11-23
+
+- Màn Hỏi đáp chung thử Ollama với câu hỏi phổ thông và không gửi nguồn nội bộ vào lượt thử. Kết quả hợp lệ hiện nhãn “Trả lời thông thường”. Khi không có câu trả lời hợp lệ, hệ thống tra cứu những tài liệu READY mà người dùng được phép đọc. Câu hỏi rõ về tài liệu, bộ lọc, tham chiếu và danh mục đi trực tiếp vào luồng tương ứng.
+- Thêm kiểm thử cho câu phổ thông, lỗi/malformed output, fallback có nguồn và thiếu nguồn, phạm vi tài liệu và xác thực. Ollama local với `qwen3.5:4b` trả `ANSWERED` cho câu hỏi bầu trời và `NEEDS_RAG` cho câu hỏi thời tiết hôm nay. Hai phép thử chỉ dùng câu hỏi tổng hợp.
+- Sau rà soát Antigravity, bổ sung nhận diện câu hỏi nghỉ phép, công tác phí và làm việc từ xa, kể cả khi nối tiếp lời chào. SSE dùng bước “Đang xử lý câu hỏi” trước khi tra cứu. Lượt thử phổ thông có trần 30 giây. Lỗi kết nối model được tính vào circuit breaker dùng chung. Kiểm thử bổ sung bao phủ các trường hợp này.
+- Lint, typecheck, 725 unit tests, 253 integration tests và build đều qua sau rà soát. Chưa triển khai lên VPS.
+
+## F07 — Xác nhận câu hỏi lặp và rút gọn nguồn trích dẫn — 2026-11-23
+
+- Giao diện Hỏi đáp yêu cầu xác nhận trước khi gửi lại câu đã có câu trả lời trong cuộc trò chuyện đang mở. So khớp câu hỏi sau chuẩn hóa chữ hoa/thường, khoảng trắng và Unicode. Lượt lỗi và lượt không đủ nguồn vẫn có thể thử lại.
+- Câu trả lời mới và lịch sử mở mỗi tài liệu nguồn bằng một liên kết, kể cả khi nhiều đoạn cùng dẫn đến tài liệu đó. Giao diện không hiển thị đoạn trích. Hợp đồng API và kiểm tra quyền nguồn giữ nguyên.
+- Lint, typecheck, 714 unit tests, 251 integration tests và build đều qua. Kiểm thử trình duyệt với API giả lập xác nhận câu hỏi lặp chỉ gửi sau khi người dùng đồng ý, tài liệu nguồn chỉ xuất hiện một lần và cuộc trò chuyện mới có thể hỏi lại.
+
 ## F04 — DOCX có nhiều ảnh không thất bại toàn bộ khi một ảnh OCR lỗi — 2026-11-22
 
 - `DocxTextExtractor` giữ ảnh gốc và thứ tự hiển thị, OCR một lần cho mỗi ảnh duy nhất và tiếp tục sau lỗi riêng một ảnh. Khi Gemini trả 429, lỗi cấu hình hoặc lỗi dịch vụ sau số lần thử giới hạn, ngừng gọi thêm cho DOCX đó. `ProcessingService` cập nhật phần trăm bóc tách theo ảnh và chỉ log mã lỗi/số lượng. Nếu lỗi OCR khiến tài liệu không còn chữ, tác vụ vẫn cho phép chạy lại với mã lỗi OCR cụ thể. PDF và hợp đồng API giữ nguyên.

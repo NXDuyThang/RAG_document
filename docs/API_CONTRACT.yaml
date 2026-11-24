@@ -1648,8 +1648,9 @@ paths:
     post:
       tags: [RAG]
       operationId: queryRag
-      summary: Hỏi đáp dựa trên tài liệu trong quyền
-      x-conversation-behavior: 'Lời chào/cảm ơn/tạm biệt/hỏi trợ lý có thể giúp gì thuần túy trả CONVERSATION bằng mẫu tĩnh không citation và không gọi model/retrieval. Tin nhắn trộn câu hỏi tài liệu vẫn dùng RAG/Agent. JWT, schema, owner/session, rate/concurrency limit vẫn áp dụng; conversation không thay anchor tài liệu tự động.'
+      summary: Hỏi đáp thông thường và tra cứu tài liệu trong quyền
+      x-conversation-behavior: 'Lời chào/cảm ơn/tạm biệt/hỏi khả năng thuần túy dùng mẫu tĩnh. Câu hỏi phổ thông được thử trả lời bằng Ollama chỉ với câu hỏi; khi không có đầu ra hợp lệ, chuyển sang luồng tài liệu. Câu hỏi có bộ lọc, tham chiếu hoặc dấu hiệu truy vấn tài liệu dùng trực tiếp luồng tài liệu. Trả lời thông thường dùng CONVERSATION và citations rỗng. JWT, owner/session và giới hạn request tiếp tục áp dụng.'
+      x-progress-stages: [understanding, finding, building_context, generating, checking]
       description: 'Câu hỏi nội dung đơn giản dùng fixed hybrid RAG; khi RAG_AGENT_ENABLED=true, các mẫu so sánh/tổng hợp nhiều tài liệu/quan hệ dùng Agent chỉ đọc. Giữ kiểm tra tài khoản, ACL, READY và filter trước/sau model. Accept text/event-stream chọn SSE progress/result/failure; mặc định vẫn JSON. Không stream token hoặc nội dung chưa kiểm tra. Sau khi mở stream, lỗi nghiệp vụ nằm trong event failure với status/code, HTTP vẫn 200; client phải kiểm tra event terminal. Stream đứt không đồng nghĩa tác vụ thất bại và không được tự gửi lại POST. Retry-After trên HTTP 429 là thời gian chờ tối thiểu, không phải cam kết tài nguyên rảnh.'
       parameters:
         - name: Accept

@@ -18,6 +18,7 @@ export interface PublicDocumentShareRecord {
 export interface PublicDocumentShareRepository {
   ensureIndexes(): Promise<void>;
   findActiveByDocumentId(documentId: string): Promise<PublicDocumentShareRecord | null>;
+  findActiveByDocumentIds(documentIds: string[]): Promise<PublicDocumentShareRecord[]>;
   findActiveByTokenHash(tokenHash: string): Promise<PublicDocumentShareRecord | null>;
   findByCodeOrTokenHash(code: string, tokenHash: string): Promise<PublicDocumentShareRecord | null>;
   listRecent(limit: number, createdBy?: string): Promise<PublicDocumentShareRecord[]>;

@@ -48,6 +48,11 @@ export class MongoPublicDocumentShareRepository implements PublicDocumentShareRe
     ]);
   }
   async findActiveByDocumentId(documentId: string) { const id = oid(documentId); if (!id) return null; const share = await this.shares.findOne({ document_id: id, active: true }); return share ? from(share) : null; }
+  async findActiveByDocumentIds(documentIds: string[]) {
+    const ids = documentIds.map(oid).filter((id): id is ObjectId => id !== null);
+    if (!ids.length) return [];
+    return (await this.shares.find({ document_id: { $in: ids }, active: true }).toArray()).map(from);
+  }
   async findActiveByTokenHash(tokenHash: string) { const share = await this.shares.findOne({ token_hash: tokenHash, active: true }); return share ? from(share) : null; }
   async findByCodeOrTokenHash(code: string, tokenHash: string) { const share = await this.shares.findOne({ $or: [{ short_code: code }, { token_hash: tokenHash }] }); return share ? from(share) : null; }
   async listRecent(limit: number, createdBy?: string) {

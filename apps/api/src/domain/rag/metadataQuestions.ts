@@ -1,10 +1,12 @@
 import type { MasterDataRepository } from "../masterData/types";
 import type { UserRecord, UserRepository } from "../auth/types";
 import type { SearchDocument } from "../search/types";
+import type { PublicDocumentShareRepository } from "../publicShares/types";
 
 export interface MetadataSources {
+  publicShares?: Pick<PublicDocumentShareRepository, "findActiveByDocumentIds">;
   masterData: Pick<MasterDataRepository, "findCategoryById" | "findDepartmentById" | "listCategories" | "listDepartments">;
-  users: Pick<UserRepository, "findById">;
+  users: Pick<UserRepository, "findById"> & Partial<Pick<UserRepository, "list">>;
 }
 
 type Field = "category" | "department" | "uploader" | "version" | "file_type";
@@ -53,6 +55,26 @@ export function asksDocumentContent(question: string): boolean {
   for (const subject of documentSubjects(question)) plain = plain.replace(subject, "");
   if (/\b(noi dung|tom tat|dieu kien|thu tuc|huong dan|thoi han|buoc|bieu mau|dieu khoan|tien phat|muc phat|chi phi|le phi|quyen loi|nghia vu|quy dinh (?:ve|cua)|quy trinh thuc hien|giai thich)\b/u.test(plain)) return true;
   return /\bso sanh\b/u.test(plain) && !/\b(loai tai lieu|phong ban|nguoi dang|phien ban|dinh dang)\b/u.test(plain);
+}
+
+/** Counts documents assigned to a category, which is distinct from counting categories. */
+export function parseDocumentCategoryCount(question: string): { category: string; explicit: boolean } | null {
+  const plain = normalizeMetadata(question).replace(/[?!.]+$/u, "").trimEnd();
+  const filler = /(?:\s+(?:hien tai|hien nay|vay|the|tat ca))+$/u;
+  const units = "(?:tai lieu|van ban|ho so)";
+  const count = "(?:(?:bao nhieu|may)|(?:so luong|tong so|dem)(?: cac)?)";
+  const marker = "(?:danh muc|nhom|loai)";
+  const afterCount = plain.match(new RegExp(`\\b${count} ${units} ((?:(?:(?:nam|num) )?(?:trong|thuoc|o) )?${marker}(?: ${units})?|la) (.+)$`, "u"));
+  const beforeCount = plain.replace(filler, "").match(new RegExp(`\\b${marker}(?: ${units})? (.+?)(?: hien tai| hien nay)? (?:co|chua|gom) (?:bao nhieu|may) ${units}$`, "u"));
+  const raw = afterCount?.[2]?.replace(filler, "") ?? beforeCount?.[1];
+  if (!raw) return null;
+  const prefix = plain.slice(0, (afterCount ?? beforeCount)?.index ?? 0);
+  if (/\b(tom tat|giai thich|phan tich|liet ke|so sanh|doi chieu|phong ban|don vi|nguoi dang|(?:trong|theo) (?:tai lieu|van ban|ho so))\b/u.test(prefix) || documentSubjects(prefix).length > 0 || isDocumentReference(prefix)) return null;
+  const quoted = raw.match(/^(?:"([^"]+)"|“([^“”]+)”|'([^']+)'|‘([^‘’]+)’)$/u)?.slice(1).find(Boolean);
+  // Leave mixed questions to the existing metadata and content routes.
+  if (!quoted && (/^["“”'‘’]|["“”'‘’]$/u.test(raw) || /[,;?]|\b(?:cua phong|phong ban|do ai|nguoi dang|dinh dang|(?:trong|theo) (?:tai lieu|van ban|ho so)|va (?:tom tat|giai thich|phan tich|liet ke|(?:co )?bao nhieu|thuoc|do|(?:co )?noi dung))\b/u.test(raw))) return null;
+  const category = (quoted ?? raw).trim();
+  return category ? { category, explicit: !afterCount || afterCount[1] !== "la" } : null;
 }
 
 export interface SystemCatalogQuestion {
@@ -175,10 +197,10 @@ export function metadataAnswer(rows: DocumentMetadata[], intent: MetadataQuestio
     return `Có ${new Set(ids).size} ${field === "category" ? "loại tài liệu" : "phòng ban"} trong các tài liệu phù hợp bạn được phép xem.`;
   }
   if (intent.kind === "count") return `Có ${rows.length} tài liệu phù hợp bạn được phép xem.`;
-  if (!rows.length) return "Không tìm thấy tài liệu phù hợp trong phạm vi bạn được phép xem.";
+  if (!rows.length) return intent.kind === "list" ? "Tìm thấy 0 tài liệu." : "Không tìm thấy tài liệu phù hợp trong phạm vi bạn được phép xem.";
   if (intent.kind === "values") return intent.fields.map((field) => {
     const values = [...new Set(rows.map((row) => row[field]).filter((value): value is string => Boolean(value)))];
     return `${labels[field]}: ${values.length ? values.join(", ") : "chưa có thông tin trong dữ liệu"}.`;
   }).join("\n");
-  return rows.slice(0, 30).map((row) => `${row.document.title}${row.document.document_code ? ` (${row.document.document_code})` : ""}: ${intent.fields.map((field) => `${labels[field]}: ${row[field] ?? "chưa có thông tin trong dữ liệu"}`).join("; ")}.`).join("\n") + (rows.length > 30 ? `\nHiển thị 30 trong ${rows.length} tài liệu phù hợp.` : "");
+  return (intent.kind === "list" ? `Tìm thấy ${rows.length} tài liệu.\n` : "") + rows.slice(0, 30).map((row) => `${row.document.title}${row.document.document_code ? ` (${row.document.document_code})` : ""}: ${intent.fields.map((field) => `${labels[field]}: ${row[field] ?? "chưa có thông tin trong dữ liệu"}`).join("; ")}.`).join("\n") + (rows.length > 30 ? `\nHiển thị 30 trong ${rows.length} tài liệu phù hợp.` : "");
 }

@@ -11,9 +11,9 @@ function stream(text: string, chunkSize = 7) {
 
 test("decodes split UTF-8 frames, reports stages and returns only the terminal result", async () => {
   const progress = jest.fn();
-  const response = stream(`: heartbeat\n\nevent: progress\ndata: {"stage":"finding"}\n\nevent: progress\ndata: {"stage":"generating"}\n\nevent: result\ndata: ${JSON.stringify(answer)}\n\n`, 1);
+  const response = stream(`: heartbeat\n\nevent: progress\ndata: {"stage":"understanding"}\n\nevent: progress\ndata: {"stage":"finding"}\n\nevent: progress\ndata: {"stage":"generating"}\n\nevent: result\ndata: ${JSON.stringify(answer)}\n\n`, 1);
   await expect(readRagResponse(response, progress)).resolves.toEqual(answer);
-  expect(progress.mock.calls).toEqual([["finding"], ["generating"]]);
+  expect(progress.mock.calls).toEqual([["understanding"], ["finding"], ["generating"]]);
 });
 
 test("keeps JSON clients compatible and honors retry headers without automatic resubmission", async () => {

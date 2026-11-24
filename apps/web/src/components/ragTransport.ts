@@ -1,7 +1,8 @@
 import type { RagProgressStage, RagResponse } from "@document-rag/contracts";
 
-const stages: RagProgressStage[] = ["finding", "building_context", "generating", "checking"];
+const stages: RagProgressStage[] = ["understanding", "finding", "building_context", "generating", "checking"];
 export const ragStageLabels: Record<RagProgressStage, string> = {
+  understanding: "Đang xử lý câu hỏi",
   finding: "Đang tìm tài liệu", building_context: "Đang chuẩn bị ngữ cảnh",
   generating: "Đang tổng hợp câu trả lời", checking: "Đang kiểm tra nguồn trả lời",
 };

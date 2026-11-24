@@ -281,7 +281,7 @@ test("counts and lists only authorized READY documents without invoking the mode
   expect(count.body.data.answer).toBe("Bạn có thể xem 1 tài liệu.");
   const list = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Liệt kê danh sách tài liệu" });
   expect(list.body.data.documents).toEqual([{ document_id: repository.documents[0]!.id, document_title: "Quy trình chung", document_code: "PUB.01", version: "1" }]);
-  expect(list.body.data.answer).toBe("Tìm thấy 1 tài liệu bạn được phép xem.");
+  expect(list.body.data.answer).toBe("Tìm thấy 1 tài liệu.");
   expect(JSON.stringify(list.body)).not.toContain("Bí mật phòng B");
   const filtered = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userBToken}`).send({ question: "Danh sách tài liệu về bí mật" });
   expect(filtered.body.data).toMatchObject({ status: "CATALOG", total_documents: 1 });
@@ -291,6 +291,27 @@ test("counts and lists only authorized READY documents without invoking the mode
   expect(forbiddenFilter.body.data).toMatchObject({ status: "CATALOG", total_documents: 0, documents: [] });
   expect(llm.complete).not.toHaveBeenCalled();
   expect(chats.records.at(-1)?.answer).not.toContain("Bí mật phòng B");
+});
+
+test("answers system account counts from user records without document citations", async () => {
+  const { app, adminToken, userAToken, repository, llm, embeddings, chats } = await fixture();
+  const ask = (token: string, question: string) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question });
+  for (const question of ["Có bao nhiêu tài khoản trong hệ thống?", "Hiện tại hệ thống có bao nhiêu tài khoản?", "Có bao nhiêu tài khoản trong hệ thống?"]) {
+    const result = await ask(adminToken, question);
+    expect(result.body.data).toMatchObject({ status: "CATALOG", answer: "Hệ thống có 3 tài khoản.", citations: [] });
+    expect(result.body.data).not.toHaveProperty("total_documents");
+  }
+  expect((await ask(adminToken, "Có bao nhiêu tài khoản Admin?")).body.data.answer).toBe("Hệ thống có 1 tài khoản Admin.");
+  expect((await ask(adminToken, "Có bao nhiêu tài khoản nhân viên trong hệ thống?")).body.data.answer).toBe("Hệ thống có 2 tài khoản người dùng thông thường.");
+  expect((await ask(adminToken, "Số lượng người dùng thông thường?")).body.data.answer).toBe("Hệ thống có 2 tài khoản người dùng thông thường.");
+  expect((await ask(adminToken, "Có bao nhiêu tài khoản bị khóa?")).body.data.answer).toBe("Hệ thống có 0 tài khoản bị khóa.");
+  expect((await ask(userAToken, "Có bao nhiêu tài khoản trong hệ thống?")).status).toBe(403);
+  expect((await request(app).post("/api/v1/rag/query").send({ question: "Có bao nhiêu tài khoản?" })).status).toBe(401);
+  expect((await ask(adminToken, "Có bao nhiêu tài khoản thuộc nhóm không tồn tại?")).body.data).toMatchObject({ status: "NO_CONTEXT", citations: [] });
+  expect(repository.candidateCalls).toEqual([]);
+  expect(llm.complete).not.toHaveBeenCalled();
+  expect(embeddings.embedBatch).not.toHaveBeenCalled();
+  expect(chats.records.filter((record) => record.status === "CATALOG").every((record) => record.answer === "Đã trả thống kê tài khoản hệ thống cho Admin.")).toBe(true);
 });
 
 test("answers document metadata directly and filters category, department and uploader", async () => {
@@ -366,16 +387,70 @@ test("category counts require authentication and valid requests while document c
   expect((await request(app).post("/api/v1/rag/query").send({ question: "Có bao nhiêu loại tài liệu?" })).status).toBe(401);
   expect((await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Có bao nhiêu loại tài liệu?", filters: { category_id: "bad" } })).status).toBe(400);
   const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Có bao nhiêu tài liệu thuộc loại Quy trình?" });
-  expect(response.body.data).toMatchObject({ total_documents: 1, answer: "Có 1 tài liệu phù hợp bạn được phép xem." });
+  expect(response.body.data).toMatchObject({ total_documents: 1, answer: "Có 1 tài liệu thuộc danh mục “Quy trình” bạn được phép xem." });
 });
 
-test("refuses a question outside the document scope before retrieval or model calls", async () => {
-  const { app, repository, llm, embeddings, userAToken } = await fixture();
-  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Thời tiết hôm nay thế nào?" });
-  expect(response.body.data).toMatchObject({ status: "NO_CONTEXT", citations: [] });
-  expect(repository.candidateCalls).toHaveLength(0);
+test("counts documents assigned to Biểu mẫu by name or code without reading document content", async () => {
+  const { app, repository, masterData, userAToken, userBToken, llm, embeddings, chats } = await fixture();
+  const formCategory = "64d000000000000000000009";
+  masterData.categories.push({ ...masterData.categories[0]!, id: formCategory, name: "Biểu mẫu", code: "BM.01" });
+  repository.documents[0]!.category_id = formCategory;
+  repository.documents[1]!.category_id = formCategory;
+  repository.documents.push(
+    { ...repository.documents[0]!, id: "64c000000000000000000003", status: "PENDING" },
+    { ...repository.documents[0]!, id: "64c000000000000000000004", category_id: category, title: "Biểu mẫu" },
+  );
+  const ask = (token: string, question: string, filters?: object) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question, ...(filters ? { filters } : {}) });
+  const question = "Hiện tại hệ thống có bao nhiêu tài liệu nừm trong danh mục biểu mẫu?";
+  expect((await request(app).post("/api/v1/rag/query").send({ question })).status).toBe(401);
+  expect((await ask(userAToken, question, { category_id: "invalid" })).status).toBe(400);
+  for (const variant of [question, "Có bao nhiêu tài liệu là biểu mẫu?", "Danh mục BM.01 có bao nhiêu tài liệu?", "Danh mục ‘ Biểu mẫu ’ có bao nhiêu tài liệu  tất cả vậy ?", question]) {
+    const result = await ask(userAToken, variant);
+    expect(result.body.data).toMatchObject({ status: "CATALOG", total_documents: 1, answer: "Có 1 tài liệu thuộc danh mục “Biểu mẫu” bạn được phép xem.", documents: [], citations: [] });
+  }
+  expect((await ask(userBToken, question)).body.data.total_documents).toBe(2);
+  expect((await ask(userAToken, question, { document_ids: [repository.documents[1]!.id] })).body.data.total_documents).toBe(0);
+  expect((await ask(userAToken, question, { category_id: formCategory.toUpperCase() })).body.data.total_documents).toBe(1);
+  expect((await ask(userAToken, question, { category_id: category })).body.data.total_documents).toBe(0);
+  expect((await ask(userAToken, "Có bao nhiêu tài liệu trong danh mục không tồn tại?")).body.data).toMatchObject({ status: "CATALOG", total_documents: 0 });
+  expect(repository.candidateCalls).toEqual([]);
   expect(embeddings.embedBatch).not.toHaveBeenCalled();
   expect(llm.complete).not.toHaveBeenCalled();
+  expect(chats.records.every((record) => !record.answer?.includes("Biểu mẫu"))).toBe(true);
+});
+
+test("answers a general question without retrieving documents and requires authentication", async () => {
+  const { app, repository, llm, embeddings, userAToken } = await fixture();
+  const question = "Vì sao bầu trời có màu xanh?";
+  expect((await request(app).post("/api/v1/rag/query").send({ question })).status).toBe(401);
+  expect(llm.complete).not.toHaveBeenCalled();
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "ANSWERED", answer: "Do tán xạ ánh sáng trong khí quyển." }));
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question });
+  expect(response.body.data).toMatchObject({ status: "CONVERSATION", answer: "Do tán xạ ánh sáng trong khí quyển.", citations: [] });
+  expect(repository.candidateCalls).toHaveLength(0);
+  expect(embeddings.embedBatch).not.toHaveBeenCalled();
+  expect(llm.complete).toHaveBeenCalledTimes(1);
+});
+
+test("falls back to permitted documents after a general refusal and returns no context without evidence", async () => {
+  const { app, repository, llm, embeddings, userAToken } = await fixture();
+  repository.chunks.length = 0;
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "NEEDS_RAG" }));
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Thời tiết hôm nay thế nào?" });
+  expect(response.body.data).toMatchObject({ status: "NO_CONTEXT", citations: [] });
+  expect(repository.candidateCalls).toEqual([["64c000000000000000000001"], ["64c000000000000000000001"]]);
+  expect(embeddings.embedBatch).toHaveBeenCalledTimes(1);
+  expect(llm.complete).toHaveBeenCalledTimes(1);
+});
+
+test("routes a workplace question to RAG even when it follows a conversation reply", async () => {
+  const { app, llm, userAToken } = await fixture();
+  const ask = (body: object) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send(body);
+  const greeting = await ask({ question: "Xin chào", session_id: "workplace" });
+  expect(greeting.body.data.status).toBe("CONVERSATION");
+  const answer = await ask({ question: "Thủ tục xin nghỉ phép", session_id: "workplace", context_chat_id: greeting.body.data.chat_id });
+  expect(answer.body.data).toMatchObject({ status: "COMPLETED", citations: [expect.objectContaining({ document_id: "64c000000000000000000001" })] });
+  expect(llm.complete).toHaveBeenCalledTimes(1);
 });
 
 test("an unauthorized document filter is indistinguishable from a missing document and never reaches retrieval or LLM", async () => {

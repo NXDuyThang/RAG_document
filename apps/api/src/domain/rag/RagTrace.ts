@@ -7,7 +7,7 @@ export class RagTrace {
   private readonly durations: Record<string, number> = {};
   private route = "direct";
   constructor(private readonly notify?: (stage: RagProgressStage) => void, private readonly requestId?: string, private readonly clock = () => performance.now()) { this.started = clock(); }
-  selectRoute(route: "direct" | "agent") { this.route = route; }
+  selectRoute(route: "direct" | "agent" | "conversation") { this.route = route; }
   progress(stage: RagProgressStage) { try { this.notify?.(stage); } catch { /* A closed progress consumer cannot change the answer workflow. */ } }
   async measure<T>(name: string, operation: () => Promise<T>): Promise<T> {
     const started = this.clock();

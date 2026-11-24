@@ -397,7 +397,7 @@ export interface RagRequest {
   filters?: { department_id?: string; category_id?: string; document_ids?: string[] };
 }
 
-export type RagProgressStage = "finding" | "building_context" | "generating" | "checking";
+export type RagProgressStage = "understanding" | "finding" | "building_context" | "generating" | "checking";
 export type RagStreamEvent =
   | { event: "progress"; data: { stage: RagProgressStage } }
   | { event: "result"; data: RagResponse }
