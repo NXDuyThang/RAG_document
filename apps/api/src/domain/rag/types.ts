@@ -28,6 +28,8 @@ export interface RagCitation {
 export type ChatStatus = "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT" | "FAILED";
 
 export interface ConversationContext {
+  summary_task?: { format: "prose" | "table"; document_ids: string[] };
+  pending_action?: { kind: "document_summary" | "semantic_request"; format: "prose" | "table"; source_count?: number };
   filters?: RagFilters;
   document_ids?: string[];
   listed_document_ids?: string[];
@@ -64,6 +66,7 @@ export interface ChatRepository {
   ensureIndexes(): Promise<void>;
   create(input: ChatRecordInput): Promise<{ id: string }>;
   findLatestBySession?(userId: string, sessionId: string): Promise<ChatRecordInput | null>;
+  findLatestTurnBySession?(userId: string, sessionId: string): Promise<(ChatRecordInput & { expires_at?: Date }) | null>;
   findById?(id: string): Promise<(ChatRecordInput & { expires_at?: Date }) | null>;
   findRecentBySession?(userId: string, sessionId: string, limit: number): Promise<Array<ChatRecordInput & { expires_at?: Date }>>;
 }

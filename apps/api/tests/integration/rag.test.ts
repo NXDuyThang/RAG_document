@@ -1,76 +1,39 @@
-import bcrypt from "bcrypt";
 import request from "supertest";
-import { createApp } from "../../src/app";
-import { DocumentAccessService } from "../../src/domain/access/DocumentAccessService";
-import type { UserRecord } from "../../src/domain/auth/types";
-import type { ChatRecordInput, ChatRepository } from "../../src/domain/rag/types";
-import type { AuthorizedDocumentFilters, SearchCandidate, SearchDocument, SearchRepository } from "../../src/domain/search/types";
-import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
-import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
-
-const secret = "integration-rag-secret-at-least-32-characters";
-const departmentA = "64b000000000000000000001";
-const departmentB = "64b000000000000000000002";
+import { ragFixture as fixture } from "../helpers/ragFixture";
 const category = "64d000000000000000000001";
-type FixtureDocument = SearchDocument & { department_id: string; category_id: string; access_level: "PUBLIC" | "DEPARTMENT" | "RESTRICTED"; allowed_department_ids: string[]; allowed_user_ids: string[]; status: "READY" | "PENDING" | "PROCESSING" | "FAILED"; deleted_at?: Date };
+const departmentB = "64b000000000000000000002";
 
-class Chats implements ChatRepository {
-  records: ChatRecordInput[] = [];
-  async ensureIndexes() {}
-  async create(input: ChatRecordInput) { this.records.push(input); return { id: `64f00000000000000000000${this.records.length}` }; }
-  async findLatestBySession(userId: string, sessionId: string) { return [...this.records].reverse().find((record) => record.user_id === userId && record.session_id === sessionId && record.status !== "CONVERSATION") ?? null; }
-  async findById(id: string) { return this.records.find((_record, index) => id === `64f00000000000000000000${index + 1}`) ?? null; }
-  async findRecentBySession(userId: string, sessionId: string, limit: number) { return [...this.records].reverse().filter((record) => record.user_id === userId && record.session_id === sessionId && ["COMPLETED", "CATALOG", "CONVERSATION"].includes(record.status)).slice(0, limit); }
-}
+test("summarizes the literary document and AI using substantive context beyond short opening chunks", async () => {
+  const f = await fixture();
+  const [a, b] = f.repository.documents;
+  a!.title = "Người lái đò sông Đà"; b!.title = "AI";
+  f.repository.chunks[0]!.content = "Bìa Người lái đò sông Đà";
+  f.repository.chunks[1]!.content = "AI - Mục lục";
+  f.repository.chunks.push(
+    { ...f.repository.chunks[0]!, key: "64e000000000000000000003", chunk_index: 1, content: "Nguyễn Tuân khắc họa vẻ đẹp sông Đà và người lao động tài hoa. ".repeat(12) },
+    { ...f.repository.chunks[1]!, key: "64e000000000000000000004", chunk_index: 1, content: "AI giúp xử lý ngôn ngữ, nhận diện hình ảnh và hỗ trợ ra quyết định. ".repeat(12) },
+  );
+  f.llm.complete.mockImplementation(async (input) => input.userPrompt.includes("AI giúp xử lý ngôn ngữ") && input.userPrompt.includes("Nguyễn Tuân khắc họa")
+    ? JSON.stringify({ status: "COMPLETED", answer: "Người lái đò sông Đà: vẻ đẹp con người. AI: ứng dụng trí tuệ nhân tạo.", citation_keys: ["C1", "C2"] }) : JSON.stringify({ status: "NO_CONTEXT" }));
+  const result = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question: "tóm tắt tài liệu người lái đò sông đà và AI" });
+  expect(result.body.data.status).toBe("COMPLETED");
+  expect(result.body.data.citations.map((item: { document_id: string }) => item.document_id)).toEqual([a!.id, b!.id]);
+});
 
-class RagRepository implements SearchRepository {
-  candidateCalls: string[][] = [];
-  constructor(readonly documents: FixtureDocument[], readonly chunks: SearchCandidate[]) {}
-  async ensureIndexes() {}
-  async findAuthorizedDocuments(user: UserRecord, filters: AuthorizedDocumentFilters): Promise<SearchDocument[]> {
-    const access = new DocumentAccessService();
-    return this.documents.filter((document) => document.status === "READY" && access.canReadDocument(user, document) && (!filters.department_id || document.department_id === filters.department_id) && (!filters.category_id || document.category_id === filters.category_id) && (!filters.document_ids || filters.document_ids.includes(document.id)));
-  }
-  async keywordCandidates(_query: string, ids: string[]) { this.candidateCalls.push(ids); return this.chunks.filter((chunk) => ids.includes(chunk.document_id)); }
-  async vectorCandidates(_vector: readonly number[], ids: string[]) { this.candidateCalls.push(ids); return this.chunks.filter((chunk) => ids.includes(chunk.document_id)); }
-  async countIdentifierOccurrences() { return 0; }
-}
-
-async function fixture(ragLimit = 100) {
-  const now = new Date();
-  const users: UserRecord[] = [
-    { id: "64a000000000000000000001", username: "usera", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User A", role: "USER", department_id: departmentA, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
-    { id: "64a000000000000000000002", username: "userb", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User B", role: "USER", department_id: departmentB, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
-    { id: "64a000000000000000000003", username: "admin", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
-  ];
-  const documents: FixtureDocument[] = [
-    { id: "64c000000000000000000001", document_code: "PUB.01", title: "Quy trình chung", version: "1", department_id: departmentA, category_id: category, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY" },
-    { id: "64c000000000000000000002", document_code: "PB.02", title: "Bí mật phòng B", version: "1", department_id: departmentB, category_id: category, access_level: "DEPARTMENT", allowed_department_ids: [], allowed_user_ids: [], status: "READY" },
-  ];
-  const chunks: SearchCandidate[] = [
-    { key: "64e000000000000000000001", match_type: "CHUNK", chunk_index: 0, document_id: documents[0]!.id, content: "Nhân viên nộp hồ sơ trong năm ngày làm việc.", page_number: 1, raw_score: 0.9 },
-    { key: "64e000000000000000000002", match_type: "CHUNK", chunk_index: 0, document_id: documents[1]!.id, content: "Nội dung tuyệt mật của phòng B.", page_number: 4, raw_score: 0.95 },
-  ];
-  documents[0]!.created_by = users[0]!.id;
-  documents[0]!.file_type = "PDF";
-  documents[1]!.created_by = users[1]!.id;
-  const masterData = new InMemoryMasterData([
-    { id: departmentA, name: "Hành chính", code: "HC", status: "ACTIVE", created_at: now, updated_at: now },
-    { id: departmentB, name: "Phòng bí mật", code: "BM", status: "ACTIVE", created_at: now, updated_at: now },
-  ], [
-    { id: category, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now },
-    { id: "64d000000000000000000002", name: "Thông báo", code: "TB", status: "ACTIVE", created_at: now, updated_at: now },
-    { id: "64d000000000000000000003", name: "Loại cũ", code: "OLD", status: "INACTIVE", created_at: now, updated_at: now },
-  ]);
-  const repository = new RagRepository(documents, chunks);
-  const chats = new Chats();
-  const embeddings = { embedBatch: jest.fn(async () => [Array(10).fill(0.01) as number[]]) };
-  const llm = { complete: jest.fn(async () => JSON.stringify({ status: "COMPLETED", answer: "Thời hạn là năm ngày làm việc.", citation_keys: ["C1"] })) };
-  const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentA, departmentB]), audits: new InMemoryAudits(), masterData, searchRepository: repository, embeddingProvider: embeddings, chatRepository: chats, ragLlmProvider: llm, ragLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
-  const login = async (username: "usera" | "userb" | "admin") => (await request(app).post("/api/v1/auth/login").send({ username, password: "UserPass123!" })).body.data.access_token as string;
-  return { app, repository, chats, embeddings, llm, masterData, userAToken: await login("usera"), userBToken: await login("userb"), adminToken: await login("admin") };
-}
-
+test("inherits the summary operation from an unsuccessful turn when the user corrects two source names", async () => {
+  const f = await fixture();
+  f.repository.documents[0]!.title = "Người lái đò sông Đà"; f.repository.documents[1]!.title = "AI";
+  const ask = (question: string) => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question, session_id: "correct-summary" });
+  f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "NO_CONTEXT" }));
+  expect((await ask("tóm tắt tài liệu người lái đò sông đà và AI")).body.data.status).toBe("NO_CONTEXT");
+  f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "Người lái đò sông Đà: thiên nhiên. AI: công nghệ.", citation_keys: ["C1", "C2"] }));
+  const correction = "ý của tôi là tài liệu người lái đò sông đà và tài liệu AI";
+  const result = await ask(correction);
+  expect(result.body.data.status).toBe("COMPLETED");
+  expect(result.body.data.citations.map((item: { document_id: string }) => item.document_id)).toEqual(f.repository.documents.map((doc) => doc.id));
+  expect(f.chats.records.at(-1)?.question).toBe(correction);
+  expect(f.llm.complete).toHaveBeenCalledTimes(2);
+});
 test.each([
   ["Hệ thống có bao nhiêu phòng ban?", "Hệ thống có 2 phòng ban đang hoạt động."],
   ["Liệt kê các phòng ban trong hệ thống", "Hành chính (HC)"],
@@ -118,6 +81,25 @@ test.each([
   expect({ question, status: response.body.data.status }).toEqual({ question, status: "COMPLETED" });
   expect(llm.complete).toHaveBeenCalled();
   expect(repository.candidateCalls.every((ids) => ids.length === 1 && ids[0] === repository.documents[0]!.id)).toBe(true);
+});
+
+test.each(["Tóm tắt bằng tiếng Việt", "Tóm tắt bằng một đoạn văn ngắn", "Tổng hợp nội dung bằng văn xuôi"])("accepts a prose summary without a table or retry: %s", async (question) => {
+  const { app, userAToken, llm, embeddings, repository } = await fixture();
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question, filters: { document_ids: [repository.documents[0]!.id] } });
+  expect(response.body.data.status).toBe("COMPLETED");
+  expect(llm.complete).toHaveBeenCalledTimes(1);
+  expect(llm.complete.mock.calls[0]![0].systemPrompt).not.toContain("Bắt buộc trình bày bảng Markdown");
+  expect(embeddings.embedBatch).not.toHaveBeenCalled();
+});
+
+test.each(["Theo phần tóm tắt ở đầu tài liệu thì ai là người ký duyệt?", "Bản tóm tắt trước đó nêu thời hạn nộp báo cáo là ngày nào?"])("retrieves evidence for a detail question mentioning a summary: %s", async (question) => {
+  const { app, userAToken, llm, embeddings, repository } = await fixture();
+  const read = jest.spyOn(repository, "readDocumentChunks");
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question, filters: { document_ids: [repository.documents[0]!.id] } });
+  expect(response.body.data.status).toBe("COMPLETED");
+  expect(embeddings.embedBatch).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
+  expect(llm.complete.mock.calls[0]![0].systemPrompt).not.toContain("Tóm tắt riêng từng tài liệu");
 });
 
 test("answers metadata first and content second for a mixed question", async () => {
@@ -326,6 +308,41 @@ test("retains uploader criteria for listing after a metadata count", async () =>
   const result = await ask("Liệt kê chúng ra");
   expect(result.body.data).toMatchObject({ status: "CATALOG", documents: [expect.objectContaining({ document_code: "PB.02" })] });
   expect(llm.complete).not.toHaveBeenCalled();
+});
+
+test("switches named summary sources within one conversation and then follows the new document", async () => {
+  const { app, repository, llm, userBToken, chats } = await fixture();
+  repository.documents[0]!.title = "Người lái đò sông Đà";
+  repository.documents[1]!.title = "baocao";
+  repository.chunks[0]!.content = "Nguyễn Tuân mô tả sông Đà và người lái đò.";
+  repository.chunks[1]!.content = "Báo cáo xây dựng AIHub, thử nghiệm OCR, đánh giá truy hồi và triển khai hệ thống.";
+  const ask = (question: string) => request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userBToken}`).send({ question, session_id: "switch-documents" });
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "Người lái đò sông Đà mô tả thiên nhiên.", citation_keys: ["C1"] }));
+  expect((await ask("Tóm tắt tài liệu Người lái đò sông Đà")).body.data.status).toBe("COMPLETED");
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "baocao trình bày xây dựng AIHub.", citation_keys: ["C1"] }));
+  const report = await ask("tóm tắt tài liệu baocao");
+  expect(report.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([repository.documents[1]!.id]);
+  const prompt = llm.complete.mock.calls.at(-1)![0].userPrompt;
+  expect(prompt).toContain(repository.chunks[1]!.content);
+  expect(prompt).not.toContain(repository.chunks[0]!.content);
+  expect(chats.records.at(-1)?.conversation_context?.document_ids).toEqual([repository.documents[1]!.id]);
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "Nội dung AIHub.", citation_keys: ["C1"] }));
+  expect((await ask("Tài liệu này có nội dung gì?")).body.data.citations[0].document_id).toBe(repository.documents[1]!.id);
+});
+
+test("requires a table and citations for both explicitly requested summary documents", async () => {
+  const { app, repository, llm, userBToken, userAToken } = await fixture();
+  repository.documents[0]!.title = "Người lái đò sông Đà";
+  repository.documents[1]!.title = "baocao";
+  const question = "lập bảng tóm tắt ngắn gọn 2 tài liệu người lái đò sông đà và báo cáo";
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "Chỉ có Người lái đò sông Đà.", citation_keys: ["C1"] }));
+  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "| Tài liệu | Tóm tắt |\n| --- | --- |\n| Người lái đò sông Đà | Thiên nhiên |\n| baocao | Hệ thống AIHub |", citation_keys: ["C1", "C2"] }));
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userBToken}`).send({ question });
+  expect(response.body.data).toMatchObject({ status: "COMPLETED", citations: [expect.objectContaining({ document_id: repository.documents[0]!.id }), expect.objectContaining({ document_id: repository.documents[1]!.id })] });
+  expect(llm.complete).toHaveBeenCalledTimes(2);
+  const denied = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question });
+  expect(denied.body.data).toMatchObject({ status: "NO_CONTEXT", citations: [] });
+  expect(llm.complete).toHaveBeenCalledTimes(2);
 });
 
 test("answers system account counts from user records without document citations", async () => {

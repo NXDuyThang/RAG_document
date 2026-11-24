@@ -167,6 +167,22 @@ function fixture(options: { repository?: Repository; outputs?: string[]; config?
   return { service, repository, chats, embeddings, llm };
 }
 
+test("bounds both answer attempts by one deadline even if the provider ignores cancellation", async () => {
+  jest.useFakeTimers();
+  try {
+    const f = fixture({ config: { llmTimeoutMs: 100 } });
+    f.llm.complete.mockImplementationOnce(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); return "invalid-json"; });
+    f.llm.complete.mockImplementationOnce(async () => new Promise<string>(() => undefined));
+    const result = expect(f.service.query({ question: "Quy trình thanh toán công tác phí" }, user)).rejects.toMatchObject({ statusCode: 503 });
+    await jest.advanceTimersByTimeAsync(100);
+    await result;
+    expect(f.llm.complete).toHaveBeenCalledTimes(2);
+    expect(f.llm.complete.mock.calls[1]![0]).toMatchObject({ timeoutMs: 40, signal: expect.any(AbortSignal), responseSchema: expect.any(Object) });
+    expect(f.llm.complete.mock.calls[1]![0].signal?.aborted).toBe(true);
+    expect(f.chats.records.at(-1)?.status).toBe("FAILED");
+  } finally { jest.useRealTimers(); }
+});
+
 test.each(["active", "expired", "revoked", "other-owner", "missing"])("counts external shares using live share state: %s", async (state) => {
   const share = { id: "share", document_id: document.id, token_hash: "hash", active: state !== "revoked", allow_download: false, created_by: state === "other-owner" ? "another-user" : user.id, created_at: new Date(), ...(state === "expired" ? { expires_at: new Date(0) } : {}) };
   const findShare = jest.fn(async () => state === "missing" ? [] : [share]);

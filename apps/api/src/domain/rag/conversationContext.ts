@@ -1,5 +1,8 @@
 import { answerDocumentIds } from "./answerSources";
 import { normalizeMetadata, isDocumentReference, documentSubjects } from "./metadataQuestions";
+import { requestsDocumentSummary, requestsSummaryTable, summaryName } from "./documentSummaryScope";
+import { refersToPreviousAnswer, understandQuery } from "./queryUnderstanding";
+import { resolveSourceReply, sourceReplyLabels } from "./sourceClarification";
 import type { ChatRecordInput, ChatRepository, ConversationContext, RagInput } from "./types";
 import type { SearchRepository } from "../search/types";
 import type { UserRecord } from "../auth/types";
@@ -24,10 +27,27 @@ export async function resolveConversation(
   limits: { turns: number; chars: number; timeoutMs: number },
 ): Promise<ConversationResolution> {
   const plain = normalizeMetadata(input.question).replace(/[?!.]+$/u, "");
-  const ordinal = plain.match(/\b(?:cai|muc|tai lieu|van ban) (?:thu |so )?(\d+|nhat|hai|ba|tu|nam|sau|bay|tam|chin|muoi)\b/u);
+  const labels = sourceReplyLabels(input.question);
+  if (labels) {
+    const previous = anchor ?? (input.session_id ? await (chats.findLatestTurnBySession?.(user.id, input.session_id) ?? chats.findLatestBySession?.(user.id, input.session_id)) ?? null : null);
+    const sourceReply = await resolveSourceReply(input, labels, previous, user, repository);
+    if (sourceReply) return sourceReply;
+  }
+  const correction = plain.match(/^(?:y (?:cua toi|toi|minh) la|toi muon noi la)\s+(.+)$/u);
+  if (correction) {
+    const clarified = understandQuery(correction[1]!);
+    if (["accounts", "system_catalog", "category_documents", "document_catalog", "summary"].includes(clarified.intent)) return { question: correction[1]! };
+    // Reuse only the operation, never failed answer text or the old source filter.
+    const previous: Turn | null = anchor ?? (input.session_id ? await chats.findLatestBySession?.(user.id, input.session_id) ?? null : null);
+    if (!previous || previous.user_id !== user.id || previous.session_id !== input.session_id || previous.status === "FAILED"
+      || (previous.expires_at && previous.expires_at.getTime() <= Date.now()) || !requestsDocumentSummary(previous.question)
+      || !/\b(?:tai lieu|van ban)\b/u.test(correction[1]!)) return { question: input.question, clarification };
+    return { question: `${requestsSummaryTable(previous.question) ? "Lập bảng tóm tắt" : "Tóm tắt"} ${correction[1]}` };
+  }
+  const ordinal = plain.match(/\b(?:cai|muc|tai lieu|van ban) (?=(?:thu|so) |\d+\b)(?:thu |so )?(\d+|nhat|hai|ba|tu|nam|sau|bay|tam|chin|muoi)\b/u);
   const list = /^(?:hay |vui long )?(?:liet ke|hien|cho (?:toi )?xem)(?: danh sach)? (?:chung|cac tai lieu do|nhung tai lieu do|danh sach do)(?: ra)?$/u.test(plain);
   const documentReference = isDocumentReference(input.question) || /\b(?:tai lieu|van ban) do(?= (?:da|chua|con|thi)\b|$)/u.test(plain);
-  const referring = list || ordinal || documentReference || /\b(no|chung|loai do|nhom do|cai do|cai nay|vua noi|o tren|truoc do|them ve|ro hon|chi tiet hon)\b/u.test(plain) || /^con\b.*\bthi sao$/u.test(plain);
+  const referring = list || ordinal || documentReference || refersToPreviousAnswer(input.question) || /\b(no|chung|loai do|nhom do|cai do|cai nay|vua noi|o tren|truoc do|them ve|ro hon|chi tiet hon)\b/u.test(plain) || /^con\b.*\bthi sao$/u.test(plain);
   if (!referring || (!ordinal && documentSubjects(input.question).length > 0)) return { question: input.question };
   const rows = anchor ? [anchor] : chats.findRecentBySession && input.session_id
     ? await chats.findRecentBySession(user.id, input.session_id, limits.turns)
@@ -85,7 +105,12 @@ export async function resolveConversation(
     const output = await llm.complete({ systemPrompt: rewritePrompt, userPrompt: JSON.stringify({ history: history.reverse(), question: input.question }), timeoutMs: limits.timeoutMs, signal: AbortSignal.timeout(limits.timeoutMs), responseFormat: "json" });
     const parsed = JSON.parse(output) as { question?: unknown; clarify?: boolean };
     if (!parsed.clarify && typeof parsed.question === "string" && parsed.question.trim() && parsed.question.length <= input.question.length + limits.chars) {
-      return { question: parsed.question.trim(), context };
+      const named = documentSubjects(parsed.question);
+      const explicitlyChanged = named.length > 0 && named.every((subject) => {
+        const letters = Array.from(summaryName(subject));
+        return letters.length > 0 && new RegExp(`\\b${letters.join("\\s*")}\\b`, "u").test(plain);
+      });
+      return { question: parsed.question.trim(), context: explicitlyChanged ? undefined : context };
     }
   } catch { /* Ask for clarification when resolution fails, without guessing a source. */ }
   return { question: input.question, clarification };

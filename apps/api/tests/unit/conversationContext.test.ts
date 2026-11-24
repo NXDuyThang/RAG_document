@@ -13,14 +13,14 @@ const base: ChatRecordInput = {
 };
 
 function fixture(rows: Array<ChatRecordInput & { expires_at?: Date }>, output = '{"question":"Giải thích vì sao bầu trời xanh."}') {
-  const chats: ChatRepository = { ensureIndexes: async () => undefined, create: async () => ({ id: "chat" }), findRecentBySession: jest.fn(async () => rows) };
+  const chats: ChatRepository = { ensureIndexes: async () => undefined, create: async () => ({ id: "chat" }), findRecentBySession: jest.fn(async () => rows), findLatestBySession: jest.fn(async () => rows[0] ?? null) };
   const repository: SearchRepository = {
     ensureIndexes: async () => undefined, findAuthorizedDocuments: jest.fn(async () => []),
     keywordCandidates: async () => [], vectorCandidates: async () => [], countIdentifierOccurrences: async () => 0,
   };
   const llm = { complete: jest.fn(async (_request: LlmRequest) => output) };
-  const run = () => resolveConversation({ question: "Giải thích rõ hơn", session_id: "session" }, user, null, chats, repository, llm, { turns: 2, chars: 300, timeoutMs: 1000 });
-  return { run, llm, chats };
+  const run = (question = "Giải thích rõ hơn") => resolveConversation({ question, session_id: "session" }, user, null, chats, repository, llm, { turns: 2, chars: 300, timeoutMs: 1000 });
+  return { run, llm, chats, repository };
 }
 
 test("bounds history and ignores other owners, sessions and expired turns before rewriting", async () => {
@@ -47,4 +47,41 @@ test("does not send a revoked document's prior answer to the rewrite model", asy
 test.each(['{"clarify":true}', "invalid-json", '{"question":""}'])("asks for clarification for an unusable rewrite: %s", async (output) => {
   const f = fixture([base], output);
   expect((await f.run()).clarification).toBeTruthy();
+});
+
+test("releases the old source filter when a follow-up explicitly names a new document", async () => {
+  const f = fixture([{ ...base, status: "COMPLETED", answer_document_ids: [documentId], conversation_context: { query: "Tóm tắt A", document_ids: [documentId] } }], '{"question":"Tóm tắt tài liệu baocao"}');
+  jest.spyOn(f.repository, "findAuthorizedDocuments").mockResolvedValue([{ id: documentId, title: "A" }]);
+  expect(await f.run("Còn báo cáo thì sao?")).toEqual({ question: "Tóm tắt tài liệu baocao", context: undefined });
+});
+
+test("does not interpret nằm in a category count as the fifth document", async () => {
+  const f = fixture([]);
+  const question = "Có bao nhiêu tài liệu nằm trong danh mục Quy trình?";
+  expect(await f.run(question)).toEqual({ question });
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test.each([
+  { ...base, user_id: "other-owner", status: "NO_CONTEXT" as const, question: "Tóm tắt tài liệu A" },
+  { ...base, session_id: "other-session", status: "NO_CONTEXT" as const, question: "Tóm tắt tài liệu A" },
+  { ...base, expires_at: new Date(0), status: "NO_CONTEXT" as const, question: "Tóm tắt tài liệu A" },
+  { ...base, status: "FAILED" as const, question: "Tóm tắt tài liệu A" },
+  base,
+])("does not reuse an invalid or unrelated correction anchor %#", async (row) => {
+  const f = fixture([row]);
+  expect((await f.run("ý của tôi là tài liệu AI")).clarification).toBeTruthy();
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test("preserves table format when correcting a refused summary without inheriting the old filter", async () => {
+  const f = fixture([{ ...base, status: "NO_CONTEXT", question: "Lập bảng tóm tắt tài liệu A", conversation_context: { query: "old", document_ids: [documentId] } }]);
+  expect(await f.run("ý của tôi là tài liệu AI")).toEqual({ question: "Lập bảng tóm tắt tai lieu ai" });
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test("accepts a self-contained catalogue correction without requiring a prior summary", async () => {
+  const f = fixture([]);
+  expect(await f.run("ý của tôi là hệ thống này có bao nhiêu loại tài liệu")).toEqual({ question: "he thong nay co bao nhieu loai tai lieu" });
+  expect(f.llm.complete).not.toHaveBeenCalled();
 });

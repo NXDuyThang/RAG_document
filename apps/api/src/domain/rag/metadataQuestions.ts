@@ -34,7 +34,7 @@ export function documentSubject(question: string): string {
   const quoted = plain.match(/(?:tai lieu|van ban)\s+["“]([^"”]+)["”]/u)?.[1];
   if (quoted && !/\b(?:loai|the loai) (?:tai lieu|van ban)\s+["“]/u.test(plain)) return quoted;
   const explicit = plain.match(/(?:tai lieu|van ban)\s+(.+?)(?=\s+(?:thuoc|la (?:loai|the loai)|do|duoc|cua phong|cua don vi|co (?:noi dung|phien ban))|$)/u)?.[1];
-  if (!explicit || /^(nay|do|tren|vua|nao|gi|trong|cua|loai|thuoc|do|duoc|co|la|ve|toi|ma toi|pdf|docx?|xlsx?|dang|dinh dang|nguoi (?:dang|tai|tao))(?:\s|$)/u.test(explicit)
+  if (!explicit || /^(nay|do|tren|vua|nao|gi|thi|trong|cua|loai|thuoc|do|duoc|co|la|ve|toi|ma toi|pdf|docx?|xlsx?|dang|dinh dang|nguoi (?:dang|tai|tao))(?:\s|$)/u.test(explicit)
     || /\b(loai|the loai) (?:tai lieu|van ban)\b/u.test(plain)) return "";
   return explicit.replace(/["“”']/gu, "").trim();
 }

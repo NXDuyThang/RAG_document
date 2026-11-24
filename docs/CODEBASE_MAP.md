@@ -1,12 +1,22 @@
 # Codebase Map
 
+- `apps/api/src/domain/rag/SemanticConversationPlanner.ts`: JSON Schema, gom history/state đã kiểm tra quyền, deadline, compiler kế hoạch chỉ đọc và đối chiếu tên/mã/filter. `RagService` dùng kết quả typed thay phân loại từ khóa khi flag bật; `LlmProvider` gửi schema native cho Ollama.
+- `apps/api/tests/integration/semanticConversation.test.ts` và `tests/unit/semanticConversationPlanner.test.ts` (dưới `apps/api/`): kiểm tra planner bật với model giả, kiểm tra quyền/history/filter và lỗi schema/deadline. `scripts/evaluate-semantic-planner.mjs`: đo diễn giải bằng Ollama thật với fixtures giả, không dùng Atlas hoặc lịch sử sản xuất.
+
+- `apps/api/src/domain/rag/sourceClarification.ts`: nhận lượt cung cấp tên/mã, nối với tác vụ tóm tắt đang chờ; đối chiếu mã trong quyền và chặn giải nghĩa mã đơn lẻ bằng kiến thức chung. `MongoChatRepository.findLatestTurnBySession` lấy lượt mới nhất còn TTL để kiểm soát vòng đời pending. `tests/integration/ragClarification.test.ts` (dưới `apps/api/`) kiểm tra hội thoại ba nguồn, mã sai/thiếu, quyền, đổi phiên/chủ đề và chống chèn state từ client.
+
+- `apps/api/src/domain/rag/queryUnderstanding.ts`: phân tích intent, đích nguồn/tham chiếu, bộ lọc thống kê, định dạng và nhu cầu Agent; dùng chung trong thực thi và đánh giá, không gọi model/database.
+- `apps/api/tests/datasets/rag-context.v1.json`, `tests/integration/ragEvaluation.test.ts` và `tests/helpers/ragFixture.ts` (dưới `apps/api/`): dataset giả, bộ chạy qua API và fixture dùng chung cho kiểm thử RAG. `scripts/evaluate-rag.mjs` chạy đánh giá theo split, lưu báo cáo JSON theo nhóm.
+
+- `apps/api/src/domain/rag/documentSummaryScope.ts`: đối chiếu tên/mã của một hoặc nhiều tài liệu cần tóm tắt với danh mục đã lọc quyền; hỗ trợ khác biệt dấu và khoảng trắng, yêu cầu làm rõ khi trùng tên hoặc thiếu nguồn.
+
 - `GET /api/v1/chat-sessions` trong `historyRoutes.ts` và `MongoChatRepository.listSessions`: gom lịch sử theo phiên của owner trước phân trang. `QuestionAnswerView` mở transcript qua GET `/chats?session_id=...`.
 
 - `apps/api/src/domain/rag/conversationContext.ts`: diễn giải câu hỏi tiếp nối từ bộ lọc, danh sách có thứ tự và lịch sử giới hạn theo owner/session. Kiểm tra lại nguồn trước khi tham chiếu hoặc đưa lịch sử vào model.
 
 - `apps/api/src/infrastructure/createOcrProvider.ts`: chọn adapter OCR ảnh Gemini/Ollama theo cấu hình, dùng chung limiter và được PDF/DOCX dùng qua `OcrProvider`. `createOllamaProviders.ts` khởi tạo embedding và completion đến Ollama.
 
-- `.codex/hooks.json` và `.codex/hooks/antigravity-review.mjs` nối review Antigravity CLI vào cuối lượt Codex. Hook so sánh mã nguồn với đầu lượt và lưu báo cáo cục bộ. Kiểm thử hành vi bằng `node --test .codex/hooks/antigravity-review.test.mjs`.
+- `.codex/hooks.json` và `.codex/hooks/antigravity-review.mjs` lưu cơ chế review Antigravity CLI đã được tắt theo yêu cầu. hooks.json có hooks rỗng và script bỏ qua lời gọi từ CLI còn cache; không tự gửi review. Kiểm thử hành vi bằng `node --test .codex/hooks/antigravity-review.test.mjs`.
 
 - `apps/web/src/components/SuggestionInput.tsx`: ô gợi ý có nhập và lọc văn bản, hỗ trợ mở lại đầy đủ lựa chọn và điều hướng bàn phím. Dùng cho tài liệu đích và từ khóa trong form thêm liên kết Admin.
 

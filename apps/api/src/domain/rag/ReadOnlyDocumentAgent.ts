@@ -56,6 +56,7 @@ export class AgentLimitError extends Error {}
 export class AgentSourcesChangedError extends Error {}
 interface Evidence { key: string; citation: RagCitation; text: string }
 interface State {
+  historySources: Set<string>;
   evidence: Map<string, Evidence>; sources: Set<string>; relations: Map<string, DocumentRelationRecord>;
   filters: RagFilters; actor: UserRecord; check: () => void;
 }
@@ -65,7 +66,7 @@ export class ReadOnlyDocumentAgent {
     private readonly config: DocumentAgentConfig, private readonly relations?: RelationRepository, private readonly metadata?: MetadataSources,
     private readonly users?: Pick<UserRepository, "findById">) {}
 
-  async run(question: string, actor: UserRecord, filters: RagFilters = {}, trace?: RagTrace): Promise<AgentAnswer> {
+  async run(question: string, actor: UserRecord, filters: RagFilters = {}, trace?: RagTrace, historySources: string[] = []): Promise<AgentAnswer> {
     if (!this.llm.callTools) throw new Error("Tool calling is unavailable");
     const controller = new AbortController();
     let timedOut = false;
@@ -75,7 +76,7 @@ export class ReadOnlyDocumentAgent {
     // Attach immediately, including when the request exits before its first tool.
     void deadline.catch(() => undefined);
     const check = () => { if (timedOut) throw new AgentLimitError("Agent deadline exceeded"); };
-    const state: State = { evidence: new Map(), sources: new Set(), relations: new Map(), filters, actor: { ...actor }, check };
+    const state: State = { historySources: new Set(historySources), evidence: new Map(), sources: new Set(), relations: new Map(), filters, actor: { ...actor }, check };
     const bounded = async <T>(operation: Promise<T>) => {
       try { const result = await Promise.race([operation, deadline]); check(); return result; }
       catch (error) { check(); throw error; }
@@ -106,7 +107,7 @@ export class ReadOnlyDocumentAgent {
         }
       }
       if (!finished) throw new AgentLimitError("Agent step budget exceeded");
-      const provenance = () => ({ sourceDocumentIds: [...state.sources], retrievedChunkIds: [...new Set([...state.evidence.values()].flatMap((e) => e.citation.chunk_id ? [e.citation.chunk_id] : []))] });
+      const provenance = () => ({ sourceDocumentIds: [...new Set([...state.sources, ...state.historySources])], retrievedChunkIds: [...new Set([...state.evidence.values()].flatMap((e) => e.citation.chunk_id ? [e.citation.chunk_id] : []))] });
       if (!state.evidence.size) return { status: "NO_CONTEXT", answer: "", citations: [], ...provenance() };
       const requiresContent = asksDocumentContent(question);
       if (requiresContent && ![...state.evidence.values()].some((e) => e.citation.source_kind === "CHUNK")) return { status: "NO_CONTEXT", answer: "", citations: [], ...provenance() };
@@ -146,6 +147,11 @@ export class ReadOnlyDocumentAgent {
 
   private async verify(state: State): Promise<void> {
     await this.actor(state);
+    if (state.historySources.size) {
+      const allowed = await this.search.findAuthorizedDocuments(state.actor, { document_ids: [...state.historySources] });
+      state.check();
+      if ([...state.historySources].some((id) => !allowed.some((doc) => doc.id === id))) throw new AgentSourcesChangedError();
+    }
     if (state.sources.size) {
       const current = new Set((await this.authorized(state, [...state.sources])).map((d) => d.id));
       if ([...state.sources].some((id) => !current.has(id))) throw new AgentSourcesChangedError();

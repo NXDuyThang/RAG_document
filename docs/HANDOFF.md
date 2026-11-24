@@ -1,22 +1,33 @@
 # Handoff
 
+F07 chọn vùng danh sách: sau khi build/restart API, kiểm tra trong cùng phiên: `liệt kê các tài liệu` → `tạo bảng tóm tắt tài liệu từ số 1 đến số 4` → trả lại bốn tên/mã. Danh sách và vùng chọn rõ xử lý trực tiếp bằng backend; câu mở vẫn dùng planner. Nếu lần sinh lỗi, gửi lại tên/mã sẽ giữ thao tác/định dạng. Sau khi thành công, cùng nhóm/định dạng trả cảnh báo trùng; dùng `tóm tắt lại` kèm tên/mã để sinh lại. Hai lần generation sửa JSON dùng chung ngân sách timeout hiện có; không thêm cấu hình, dependency hoặc migration. Không bật lại hook review Gemini/Antigravity.
+
+## Diễn giải hội thoại bằng model
+
+- Bản mới mặc định bật `RAG_SEMANTIC_PLANNER_ENABLED=true`; đặt `RAG_PLANNER_TIMEOUT_MS=30000` để giới hạn một lượt diễn giải. Dùng `OLLAMA_CHAT_MODEL`/context/provider hiện có, không đổi model hoặc thêm dịch vụ cloud. Sau cập nhật cần build và khởi động lại backend. Có thể đặt flag false và khởi động lại để quay về luồng cũ; không migration/reindex.
+- Một câu hỏi không phải xã giao có thêm một lượt suy luận. Model chọn ý định/tham số; backend vẫn tự thực hiện kiểm tra quyền, đếm, metadata, đọc nguồn và xác thực trích dẫn. Sai/mơ hồ hỏi lại; model/network hết hạn trả 503 để thử lại, không bịa câu trả lời.
+- `npm run test:rag-eval` tiếp tục là bộ hồi quy 150 ca của luồng cũ với model giả. `semanticConversation.test.ts` kiểm tra luồng mới bật qua API với kế hoạch giả lập. Hai loại kiểm thử này không thay đánh giá model thật.
+- Để đo diễn giải thật trên dữ liệu giả: `npm run build --workspace @document-rag/api`, sau đó `node --env-file=.env scripts/evaluate-semantic-planner.mjs`. Cần Ollama đang chạy và model cấu hình có sẵn; lệnh gọi model, không đọc Atlas. Có thể thêm `--only answer-point,metadata` để chọn ca. Kết quả ở `tmp/rag-evaluation/semantic-live*.json`. Chỉ đo diễn giải/compile plan, chưa đo toàn bộ câu trả lời; không dùng báo cáo nhỏ để cam kết chất lượng như ChatGPT/Gemini.
+
+## Đánh giá ngữ cảnh Hỏi đáp
+
+Sau triển khai backend, thử trong cùng phiên: yêu cầu tóm tắt nhiều tài liệu → nếu cần làm rõ, trả danh sách mã như `NLDSD, ND367, TCTTB`. Backend đối chiếu mã thật và tiếp tục tác vụ; sai/thiếu mã hỏi lại, không tự giải nghĩa mã bằng kiến thức chung. State chờ lưu trong chat, không cần migration/reindex. Chủ đề mới kết thúc state chờ; không gửi conversation_context/pending_action từ client.
+
+Chạy `npm run test:rag-eval` tại gốc repo để kiểm tra 150 tình huống giả; có thể thêm `-- --split development` hoặc `-- --split holdout`. Báo cáo theo nhóm ở `tmp/rag-evaluation/summary-<split>.json`. Hướng dẫn nhãn, dữ liệu mẫu và giới hạn đo tại `docs/RAG_CONTEXT_EVALUATION.md`. Không cần secret, Atlas hoặc Ollama thật cho bộ đánh giá này; suite cũng nằm trong `test:integration`. Thay đổi phân luồng triển khai cùng backend, không cần migration/reindex.
+
 ## Chọn Gemini cho OCR cơ bản
 
 - Backend local chọn `OCR_ENABLED=true`, `OCR_PROVIDER=gemini` và `GEMINI_OCR_MODEL=gemini-3.5-flash-lite`. Key lấy từ secret `GEMINI_API_KEY` đã cấu hình ở backend. Áp dụng quy định xử lý dữ liệu của chủ tài liệu khi bật Gemini ở môi trường khác. Ảnh trang PDF cần OCR và ảnh nhúng DOCX thuộc phạm vi gửi tới provider.
 - Khởi động lại API sau khi đổi cấu hình. Đặt `OCR_PROVIDER=ollama` để quay lại Ollama vision. Embedding, tóm tắt và RAG duy trì Ollama. `OCR_MAX_CONCURRENT_REQUESTS` áp dụng cho cả hai provider và nên điều chỉnh theo giới hạn quota.
 - Đổi provider áp dụng với tác vụ OCR chạy sau khi nạp cấu hình. Tài liệu đã xử lý chỉ cần re-extract riêng khi muốn tạo lại nội dung OCR. Reindex dùng canonical content sẵn có.
 
-## Review tự động bằng Antigravity CLI
+## Lịch sử Hỏi đáp và trạng thái hook review
 
 Lịch sử Hỏi đáp gom theo phiên qua GET `/chat-sessions`. Cần triển khai backend và frontend cùng phiên bản. Lịch sử cũ tự gom theo session ID hiện có. Transcript mở tối đa 100 lượt gần nhất mỗi trang, có nút tải lượt cũ. Hỏi mới bắt đầu phiên khác khi gửi câu đầu.
 
 Hỏi đáp tiếp nối dùng context lưu trong chat, không cần migration hay reindex. `RAG_HISTORY_MAX_TURNS=6` và `RAG_HISTORY_MAX_CHARS=6000` giới hạn lịch sử dùng để diễn giải. Sau cập nhật backend, thử đếm một danh mục → “liệt kê chúng ra” → “cái thứ hai nói về gì?” → “tài liệu đó đã chia sẻ ra ngoài chưa?”. Cuộc trò chuyện mới có session mới. Thiếu nguồn, nguồn bị thu hồi hoặc tham chiếu không rõ sẽ hỏi lại.
 
-Trong Codex CLI mở từ repo NKS, mở `/hooks` và review/trust hai hook của dự án. Nếu phiên đang chạy chưa thấy cấu hình, mở lại phiên bằng `codex resume` trong thư mục repo. Antigravity cần có một hội thoại CLI đã đăng nhập cho chính thư mục checkout này, vì hook tiếp tục hội thoại được ghi gần nhất cho thư mục đó. [Tài liệu về trust hook của Codex](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
-
-- Sau mỗi lượt có sửa mã thuộc phạm vi, hook gửi diff của lượt sang Antigravity ở chế độ plan. Sau khi nhận báo cáo, Codex tiếp tục trong cùng lượt để đối chiếu, sửa phát hiện hợp lệ và kiểm thử lại. Mỗi lượt có tối đa một lần gửi, và lỗi Antigravity được báo trong phiên Codex.
-- Hook nhận các tệp mã trong `apps/api/src`, `apps/api/tests`, `apps/web/src`, `packages/contracts/src` và `scripts`. Nó bỏ qua tệp ngoài phạm vi và tệp có mẫu bí mật nhận diện được, giới hạn diff ở 14 KiB và lưu báo cáo ở `tmp/antigravity-review/`. Giữ một tác nhân sửa mã tại một thời điểm trong cùng worktree để diff của lượt phản ánh đúng thay đổi cần review.
-- Thêm một dòng `[skip-antigravity]` vào yêu cầu Codex để bỏ qua một lượt. Có thể tắt hook cho phiên trong `/hooks`. Antigravity được gọi qua tiến trình CLI riêng, và hook tiếp tục hội thoại đã lưu. Đầu ra của tiến trình ấy có thể không xuất hiện trực tiếp trong ô Antigravity đang mở.
+Hook review Gemini/Antigravity đã tắt theo yêu cầu người dùng ngày 2026-11-24. `.codex/hooks.json` không đăng ký UserPromptSubmit/Stop; script cũng bỏ qua mọi lời gọi cũ khi cấu hình hooks rỗng. Không cần thêm [skip-antigravity] cho từng lệnh. Gemini OCR không thay đổi. Kiểm tra hook bằng `node --test .codex/hooks/antigravity-review.test.mjs` (review giả lập, không gọi Antigravity thật).
 
 ## Antigravity đã review — F05 popup thêm liên kết (2026-11-18)
 

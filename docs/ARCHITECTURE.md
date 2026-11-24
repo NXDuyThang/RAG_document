@@ -1,5 +1,7 @@
 # hiến trúc hệ thống
 
+ADR-039 (2026-11-24): `SemanticConversationPlanner` diễn giải lịch sử/state có giới hạn và câu hỏi mới thành một kế hoạch JSON Schema qua Ollama. Backend compile sang executor chỉ đọc hiện có, giải nhãn nguồn/filter bằng dữ liệu thật và giữ giao phạm vi người dùng. Không tin ID, pipeline hoặc đáp án do planner đề nghị. Theo dõi provenance cả nguồn lịch sử đã cấp cho planner, kiểm tra lại trước/sau suy luận và khi hiển thị lịch sử; nguồn hiện đang chọn vẫn tách riêng khỏi provenance. Cờ semantic planner mặc định bật; false giữ luồng cũ. Không thêm dịch vụ/framework/provider hoặc migration.
+
 ADR-036 (2026-11-08): thêm `ReadOnlyDocumentAgent` trong domain/rag, được `RagService` gọi cho câu hỏi nội dung/phức hợp khi bật RAG_AGENT_ENABLED. `LlmProvider.callTools` là boundary native tool calling Ollama; tool handlers gọi SearchRepository, MetadataSources và RelationRepository dưới ACL/filter do backend dựng. Tổng hợp final JSON từ evidence riêng, giữ lịch sử chat và source provenance hiện có; citation có thể là nguồn cấp tài liệu với chunk_id null. Không thêm framework/queue/server/collection hoặc công cụ ghi/Internet.
 
 Cập nhật kiến trúc AI (ADR-035 và ADR-038): `createOllamaProviders` khởi tạo embedding, AI Summary và RAG qua Ollama. `createOcrProvider` chọn Gemini hoặc Ollama cho OCR khi bật. Mỗi capability dùng provider đã cấu hình và không tự chuyển khi lỗi. Giữ Next.js/Express/Atlas/JWT và Audio/TTS hiện có.

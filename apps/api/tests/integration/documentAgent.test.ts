@@ -150,7 +150,7 @@ test.each([
   const response = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.token}`).send({ question, filters: { document_ids: [agentDocA] } });
   expect(response.status).toBe(200); expect(response.body.data.status).toBe("COMPLETED");
   expect(f.llm.callTools).not.toHaveBeenCalled(); expect(f.llm.complete).toHaveBeenCalledTimes(1);
-  expect(f.embeddings.embedBatch).toHaveBeenCalledTimes(1);
+  expect(f.embeddings.embedBatch).toHaveBeenCalledTimes(["Tom tat noi dung", "Tổng hợp nội dung"].includes(question) ? 0 : 1);
   expect(response.body.data.citations.every((c: { document_id: string }) => c.document_id === agentDocA)).toBe(true);
   const prompt = f.llm.complete.mock.calls[0]![0].userPrompt;
   expect(prompt).not.toContain("NỘI DUNG BÍ MẬT"); expect(prompt).not.toContain(agentDocB);

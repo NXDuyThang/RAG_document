@@ -48,6 +48,11 @@ export class MongoChatRepository implements ChatRepository, ChatHistoryRepositor
     return rows.map((row) => this.fromDb(row));
   }
 
+  async findLatestTurnBySession(userId: string, sessionId: string) {
+    const chat = await this.chats.findOne({ user_id: new ObjectId(userId), session_id: sessionId, expires_at: { $gt: new Date() } }, { sort: { created_at: -1, _id: -1 } });
+    return chat ? this.fromDb(chat) : null;
+  }
+
   async list(query: ChatListQuery & { owner_user_id?: string }): Promise<{ chats: StoredChatRecord[]; total: number }> {
     const filter: Record<string, unknown> = {};
     if (query.owner_user_id) filter.user_id = new ObjectId(query.owner_user_id);

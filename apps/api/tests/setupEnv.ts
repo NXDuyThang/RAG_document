@@ -1,5 +1,6 @@
 Object.assign(process.env, {
   RAG_AGENT_ENABLED: "false",
+  RAG_SEMANTIC_PLANNER_ENABLED: "false",
   NODE_ENV: "test", WEB_PORT: "3000", API_PORT: "4000", API_BASE_URL: "http://localhost:4000/api/v1", WEB_ORIGIN: "http://localhost:3000",
   MONGODB_URI: "mongodb://127.0.0.1:27017", MONGODB_DATABASE: "test", MONGODB_VECTOR_INDEX: "test_vector",
   JWT_ACCESS_SECRET: "test-secret-that-is-at-least-32-characters", JWT_ACCESS_TTL: "15m", BCRYPT_ROUNDS: "4",

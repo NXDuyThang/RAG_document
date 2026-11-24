@@ -1,5 +1,11 @@
 # Mô hình dữ liệu MongoDB
 
+Cập nhật F07 chọn lại nguồn: `conversation_context.summary_task?: { format: "prose" | "table"; document_ids: string[] }` giữ nhóm nguồn và định dạng đã xác thực. FAILED giữ tác vụ này cùng pending_action để gửi lại; không đưa answer thất bại vào planner. COMPLETED xóa pending_action nhưng giữ summary_task; CONVERSATION cảnh báo trùng giữ state này. Mỗi lần dùng vẫn kiểm tra owner/session/TTL/ACL/READY của toàn bộ binding; không migration, không nhận state từ client. `listed_document_ids` giữ nguyên thứ tự danh sách gần nhất qua các lần chọn vùng; không đánh lại số khi mất quyền.
+
+ADR-039 mở rộng `conversation_context.pending_action.kind` thành `"document_summary" | "semantic_request"`. `semantic_request` giữ yêu cầu đang cần làm rõ qua `conversation_context.query` cùng format/filter; không lưu câu trả lời hoặc pipeline do model tạo. Kế hoạch được validate và dùng trong bộ nhớ cho lượt hiện tại, không thêm collection hoặc field plan công khai. `answer_document_ids` bao gồm cả nguồn lịch sử đã gửi vào planner có thể ảnh hưởng lượt hiện tại, kể cả không được trích dẫn; `conversation_context.document_ids` vẫn là nguồn đang chọn. History kiểm tra provenance cho cả CATALOG/CONVERSATION/NO_CONTEXT nếu có, không chỉ COMPLETED. Record cũ tiếp tục đọc được, cùng owner/session/TTL; không migration/reindex.
+
+Tác vụ chờ làm rõ nguồn ngày 2026-11-24: `conversation_context.pending_action` tùy chọn có `{ kind: "document_summary", format: "prose" | "table", source_count?: number }`. Backend ghi trên lượt NO_CONTEXT yêu cầu xác định nguồn, cùng `query` và bộ lọc phạm vi; không ghi nội dung tài liệu hoặc nghĩa suy đoán của mã. Khi nhận tên/mã, chỉ nối với tác vụ ở lượt gần nhất cùng owner/session còn TTL, kiểm tra lại mã, ACL và READY rồi thực thi. Lượt hoàn tất hoặc chủ đề mới không mang pending_action. Trả lời làm rõ sai/thiếu mã tạo lượt NO_CONTEXT mới giữ tác vụ. Field nội bộ không nhận từ client và không có trong DTO; record cũ không có field tiếp tục đọc được, không migration/reindex.
+
 Lịch sử theo cuộc trò chuyện 2026-11-24: mỗi lượt tiếp tục là một record chats. Danh sách phiên được tổng hợp theo `user_id` và `session_id` từ các lượt còn TTL, trả tiêu đề câu đầu, số lượt, thời gian đầu/cuối. Không thêm collection hay migration. Nội dung transcript tiếp tục được kiểm tra nguồn theo từng lượt trước khi trả về.
 
 Cập nhật ngữ cảnh hội thoại 2026-11-24: chats có field tùy chọn `conversation_context` gồm `query` (câu độc lập đã xử lý), `filters` (các ID bộ lọc), `document_ids` (nguồn đang nhắc), `listed_document_ids` (thứ tự ID tài liệu thật đã hiển thị) và `shared_only` (giới hạn chia sẻ). ID trong object này lưu dạng chuỗi ObjectId hex. Không lưu bản sao nội dung tài liệu hoặc thống kê mới trong object. Field nội bộ không có trong ChatDto, dùng chung TTL của chat. Record cũ thiếu field vẫn tham chiếu nguồn cũ khi xác định được duy nhất tài liệu. Câu hỏi gốc vẫn lưu ở `question`. Mỗi lần sử dụng phải kiểm tra lại quyền và trạng thái nguồn.
@@ -453,6 +459,15 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
   status: "COMPLETED" | "CATALOG" | "CONVERSATION" | "NO_CONTEXT" | "FAILED";
   retrieved_chunk_ids: ObjectId[];
   answer_document_ids?: ObjectId[]; // toàn bộ nguồn vào câu trả lời RAG, kể cả nguồn không được trích dẫn; metadata cụ thể lưu tài liệu được trả
+  conversation_context?: {
+    query: string;
+    filters?: { department_id?: string; category_id?: string; document_ids?: string[] };
+    document_ids?: string[];
+    listed_document_ids?: string[];
+    summary_task?: { format: "prose" | "table"; document_ids: string[] };
+    shared_only?: boolean;
+    pending_action?: { kind: "document_summary" | "semantic_request"; format: "prose" | "table"; source_count?: number };
+  };
   citations: Array<{
     document_id: ObjectId;
     document_code?: string;

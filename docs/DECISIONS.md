@@ -1,5 +1,12 @@
 # Decision Log
 
+## ADR-039 — Diễn giải hội thoại bằng model, backend thực thi kế hoạch chỉ đọc (2026-11-24)
+
+- Accepted theo yêu cầu trực tiếp mới nhất: thay bước phân loại chỉ dựa trên mẫu từ khóa bằng một lượt diễn giải qua `LlmProvider`, dùng câu hỏi, lịch sử đã lọc quyền và state hiện tại để tạo kế hoạch JSON Schema. Quyết định này thay giới hạn “không gọi model để chọn luồng” của F07 ngày 2026-11-11 khi bật `RAG_SEMANTIC_PLANNER_ENABLED`.
+- Model chỉ chọn một thao tác thuộc allowlist và cung cấp tham số theo schema; không trả lời thay công cụ, không cấp quyền hoặc viết pipeline database. Backend đối chiếu nhãn nguồn/danh mục, giao tập filter gốc, kiểm tra actor/ACL/READY và thực thi các hàm đếm, liệt kê, metadata, RAG, tóm tắt hiện có. Quan hệ dùng Agent chỉ đọc theo ADR-036 và không giả lập kết quả khi Agent tắt.
+- Dùng Ollama hiện có, thêm JSON Schema vào format của native `/api/chat`, không thêm provider/model/framework/dependency. Không gửi toàn bộ kho vào planner; lịch sử/state có giới hạn, bỏ nguồn mất quyền, không gửi số liệu quản trị lưu dưới CATALOG. Chỉ ghi duration `interpretation_ms` vào log, không ghi prompt/plan/nội dung nhạy cảm.
+- Bật mặc định; cờ false giữ luồng xác định cũ để quay lui. Kế hoạch sai/không rõ yêu cầu làm rõ, không âm thầm fallback sang trả lời phổ thông; timeout/lỗi provider trả 503. Một lượt diễn giải tăng chi phí suy luận/độ trễ; phải đo với model thực. Kiểm thử bằng model giả và đánh giá Ollama thật trên dữ liệu giả được báo riêng; không cam kết tương đương ChatGPT/Gemini.
+
 ## ADR-038 — Tiến độ SSE Hỏi đáp và đo thời gian an toàn (2026-11-11)
 
 Theo yêu cầu cải thiện thời gian chờ/bận/hết phiên, giữ POST /rag/query và JSON mặc định; thêm SSE theo Accept cho stage và một terminal result/failure. Không stream token chưa kiểm tra vì quyền mọi nguồn và citation phải được xác minh sau generation; không thể thu hồi chữ đã phát. Không thêm job/queue/idempotency store hoặc auto replay POST khi stream đứt. RAG trace chỉ đo duration theo request_id, native Ollama chỉ đọc allowlist timing. UI có retry chủ động theo Retry-After, session draft cùng tab/account/path TTL 15 phút và một expiry redirect/notice. Không đổi database/provider/model hoặc ACL. Cần kiểm tra buffering/timeouts tại reverse proxy khi deploy.

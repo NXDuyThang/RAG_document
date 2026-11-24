@@ -1,5 +1,74 @@
 # Current State
 
+## F07 — Chọn vùng danh sách và gửi lại nhóm nguồn
+
+- Tái hiện 6/6 ca lỗi trước sửa: liệt kê toàn bộ, chọn 1–4 rồi 5–8, lặp tên/mã, khôi phục sau generation lỗi và vùng sai. Backend xử lý các phép chọn rõ ràng; giữ thứ tự danh sách thay vì giới hạn theo nhóm tóm tắt trước.
+- Giữ summary_task/pending_action khi generation thất bại, giữ định dạng bảng khi gửi lại tên. Nhóm/định dạng đã hoàn tất trả cảnh báo trùng; `tóm tắt lại` tạo lượt mới. FAILED không cung cấp câu trả lời cho planner; state luôn qua owner/session/TTL/ACL/READY.
+- Generation dùng JSON Schema và một deadline chung cho các lần sửa đầu ra; không bảo đảm model sinh thành công khi máy chủ quá chậm. Không đổi provider/model hoặc chạy Antigravity.
+- Kiểm tra cuối: lint, typecheck, 828 unit tests, 456 integration tests và production build đều qua. Thêm 8 ca API về chọn vùng/nhóm nguồn, retry, dữ liệu sai và quyền; thêm kiểm thử deadline chung với provider bỏ qua cancellation. Các ca diễn giải mới dùng provider giả lập; chưa kiểm chứng đầu ra trên tài liệu thật/VPS. Lần chạy tích hợp đầu phát hiện assertion prompt cũ không còn khớp, đã giữ lại cụm chỉ dẫn và chạy lại toàn bộ qua.
+- Không còn tiến trình Jest/tsc/build do lượt này khởi động, không tạo server/watcher/trình duyệt hoặc để lại cổng kiểm thử. Giữ các dịch vụ dev/Ollama đã có của người dùng. Chưa commit/push hoặc triển khai VPS.
+
+## F07 — Semantic conversation planner (ADR-039) — 2026-11-24
+
+- Theo yêu cầu mới, thêm lượt diễn giải qua model bằng JSON Schema phân biệt theo action, dùng history/state đã lọc owner/session/TTL/ACL và đặt câu hỏi hiện tại ở cuối input. Model chỉ đề nghị thao tác/tham số; backend compile sang executor count/list/metadata/RAG/summary hoặc Agent quan hệ chỉ đọc.
+- Mỗi action có schema riêng, bộ lọc đếm/liệt kê có slot nullable rõ thay vì bị model bỏ sót, current/listed đối chiếu binding thật; nhãn tên/mã chỉ được khớp duy nhất trong phạm vi gốc. Kế hoạch sai, thiếu hoặc ngoài quyền yêu cầu làm rõ; model/network lỗi trả 503 và hủy đúng deadline.
+- Nguồn lịch sử ảnh hưởng được lưu trong answer_document_ids, kiểm tra lại trước/sau generation và hiển thị history, giữ riêng nguồn hiện tại. Không đưa ID database, kho tài liệu đầy đủ hoặc thống kê quản trị CATALOG vào prompt; không ghi prompt/plan vào log.
+- Bật mặc định qua RAG_SEMANTIC_PLANNER_ENABLED, có flag quay lui. Không thêm dependency/provider/model/endpoint hoặc migration. Hook Gemini/Antigravity tiếp tục tắt.
+- Đã thử Ollama thật qwen3.5:4b bằng dữ liệu giả: lần đầu 3/8, sau điều chỉnh schema, slot bộ lọc và ưu tiên câu mới đạt 8/8 ca cơ bản (khoảng 8,7–18,6 giây/lượt diễn giải ở lần đo đó). Bộ nhỏ đã được dùng để chỉnh prompt nên không phải đánh giá độc lập hoặc nghiệm thu chất lượng câu trả lời sản xuất. Báo cáo và script đánh giá được giữ riêng với kiểm thử model giả.
+- Kiểm tra sâu thêm 2/2 ca Ollama thật qua: câu độc lập phải nhắc đúng chủ đề của ý thứ hai và metadata phải chọn đúng trường uploader (lượt đo riêng khoảng 27,3 và 13,8 giây). Không đổi model/provider hoặc dữ liệu thật.
+- Kiểm tra cuối: lint, typecheck, 827 unit tests, 448 integration tests và build qua; 20 ca API bật planner nằm trong bộ tích hợp. Lần unit chạy song song đầu có ca PDF cũ chạm timeout 5 giây, chạy lại đầy đủ unit riêng đã qua, không bỏ ca kiểm thử. Các tiến trình kiểm tra/đánh giá đã kết thúc; không để lại server/watcher hoặc trình duyệt do lượt này khởi động. Chưa commit/push hoặc triển khai VPS.
+
+## F07 — Tiếp tục tác vụ khi người dùng trả mã tài liệu — 2026-11-24
+
+- Tái hiện sáu lỗi trước sửa: ba tên có đuôi “cho tôi”, trả mã sau yêu cầu làm rõ, mã thiếu/sai, tách phiên, tách owner/quyền và đổi chủ đề. Cả sáu qua sau sửa; thêm kiểm tra chưa xác thực, dữ liệu client không hợp lệ và nguồn mất READY.
+- Ghi pending_action nội bộ trên lượt cần làm rõ để giữ thao tác/định dạng/số nguồn, nhận tên/mã ở lượt sau và kiểm tra lại catalogue/ACL/READY. Mã nội bộ không được tự giải nghĩa trong nhánh kiến thức chung. Record cũ có thể khôi phục thao tác tóm tắt từ câu hỏi trước; không tái dùng câu trả lời sai.
+- Bộ tách tên nhận đuôi lịch sự khi không khớp nguyên văn, giữ tên thật có chứa “cho tôi”. Thêm method Mongo lấy lượt gần nhất kể cả NO_CONTEXT/CONVERSATION, tránh phục hồi tác vụ đã bị thay bằng chủ đề mới. Không thêm endpoint, dependency hoặc migration; cập nhật Data Model/OpenAPI về hành vi và state nội bộ.
+- Dataset bổ sung 10 tình huống ba tài liệu và trả mã (150 tổng, 126 development, 24 holdout đã biết), bộ đánh giá riêng đạt 150/150. Provider vẫn giả lập, chưa chứng minh chất lượng câu trả lời của Ollama thật hay tương đương ChatGPT/Gemini/Claude.
+- Kiểm tra cuối: lint, typecheck, 814 unit tests, 428 integration tests và build qua. Kiểm thử adapter Mongo xác nhận lưu/đọc pending_action và truy vấn owner/session/TTL; API kiểm tra chống chèn state từ client. Không để lại tiến trình kiểm thử/server/watcher hoặc trình duyệt do lượt này khởi động; chưa commit/push hoặc triển khai VPS.
+
+## Tắt hook review Gemini/Antigravity cho dự án — 2026-11-24
+
+- Theo yêu cầu người dùng, bỏ đăng ký UserPromptSubmit/Stop trong `.codex/hooks.json` cho mọi lệnh tiếp theo của dự án. Entry point của script cũng trả rỗng khi cấu hình hooks rỗng, để phiên CLI đã mở không gọi review từ đăng ký cũ còn cache. Giữ nguyên Gemini OCR.
+- Hai kiểm thử hook qua bằng reviewer giả lập; gọi thử entry point Stop với cấu hình thực trả `{}`, không gọi Antigravity.
+
+## F07 — Tóm tắt Người lái đò sông Đà và AI, đính chính tên nguồn — 2026-11-24
+
+- Tái hiện hai lỗi: yêu cầu hai nguồn có thể chỉ đọc đoạn bìa/mục lục quá ngắn; câu “ý của tôi là…” sau NO_CONTEXT bị hiểu thành metadata thay vì kế thừa thao tác tóm tắt. Tách tên hỗ trợ “tài liệu A và tài liệu B”, không suy bộ lọc người đăng từ chữ trong tên nguồn khi yêu cầu thuần tóm tắt.
+- Đọc cửa sổ đầu mỗi nguồn theo ngân sách candidate đã cấu hình, ưu tiên đoạn dài hơn và loại nội dung trùng, rồi giữ thứ tự nguồn trong giới hạn Top K/context. Đây vẫn là chọn ngữ cảnh theo heuristic, không phải tóm tắt toàn văn hoặc bảo đảm chất lượng model thật.
+- Đính chính chỉ lấy thao tác/định dạng từ lượt gần nhất cùng owner/session còn hạn (kể cả NO_CONTEXT), không dùng câu trả lời thất bại hoặc bộ lọc nguồn cũ. Không có thao tác rõ thì yêu cầu làm rõ; nguồn mới tiếp tục qua ACL/READY như truy vấn mới.
+- Kiểm tra chỉ đọc database cấu hình thấy Người lái đò sông đà và AI đều READY, lần lượt 34 và 95 chunks; ba đoạn đầu của AI có độ dài 136, 20, 111 ký tự. Không thay đổi dữ liệu thật.
+- Bổ sung 8 tình huống vào dataset (140 tổng, 116 development, 24 holdout), hai ca tích hợp tái hiện chính xác lỗi và kiểm thử đơn vị chọn đoạn/correction anchor. Bộ đánh giá riêng đạt 140/140.
+- Kiểm tra cuối phần chat: lint, typecheck, 804 unit tests, 410 integration tests và build qua. Các tiến trình kiểm tra đã kết thúc; không để lại server/watcher hoặc trình duyệt do lượt này khởi động. Chưa commit/push hoặc triển khai VPS.
+
+## F07 — Bổ sung biến thể từ báo cáo rà soát ngữ cảnh — 2026-11-24
+
+- Xác nhận và sửa hai phát hiện: nhận yêu cầu tóm tắt sau lời chào không dấu và các tiền tố “Có thể/Tôi cần/Nhờ bạn/ban co the”; nhận “Ý 1/Bước 2/Điểm 3” là tham chiếu câu trả lời, dùng lịch sử hoặc yêu cầu làm rõ khi không có lịch sử.
+- Thêm 12 ca development vào dataset (132 tổng, 108 development, 24 holdout) và 9 unit tests. Cả 12 ca tích hợp mới đã xác nhận lỗi trước sửa và qua sau sửa.
+- Nhận xét về số thứ tự viết bằng chữ không kèm “thứ/số” là giới hạn có chủ đích để tránh nhầm “nằm/năm”; giữ hành vi đã mô tả trong đặc tả. Không yêu cầu thêm lượt Antigravity.
+- Kiểm tra cuối: lint, typecheck, 795 unit tests, 400 integration tests, build và bộ đánh giá riêng 132/132 đều qua. Các tiến trình kiểm tra đã kết thúc; không để lại server/watcher hoặc trình duyệt do lượt này khởi động. Chưa commit/push hoặc triển khai VPS.
+
+## F07 — Dataset đánh giá ngữ cảnh và hiểu yêu cầu — 2026-11-24
+
+- Tạo dataset 120 tình huống giả thuộc 11 nhóm (96 development, 24 holdout), trong đó 20 tình huống hội thoại. Kiểm tra qua Express API thật với repository/provider giả: intent, trạng thái, nguồn, danh sách/số lượng, lời làm rõ, embedding/model và nội dung nguồn trong prompt. Gộp fixture RAG dùng chung, không thay đổi database thật.
+- `queryUnderstanding.ts` gom bước phân tích yêu cầu để service và kiểm thử dùng chung. Sửa yêu cầu tóm tắt có lời chào/“có thể”, câu đếm có “tổng cộng”, hỏi tiếp về ý thứ hai; sửa nhầm “tài liệu nằm” thành tài liệu thứ năm.
+- Development sau sửa đạt 96/96; holdout lần đầu đạt 23/24, sau sửa ca “nằm/năm” toàn bộ 120 ca hồi quy qua. Holdout đã được xem, không còn là đánh giá độc lập cho các thay đổi tiếp theo. Model giả lập nên chưa đo chất lượng câu trả lời của Ollama thật.
+- Lệnh `npm run test:rag-eval` tạo báo cáo theo nhóm trong `tmp/rag-evaluation/`. Hướng dẫn tại `docs/RAG_CONTEXT_EVALUATION.md`; không thêm dependency, API hoặc mô hình dữ liệu.
+- Kiểm tra cuối: lint, typecheck, 786 unit tests, 388 integration tests và build qua. Bộ đánh giá riêng đạt 120/120 tình huống (thêm một kiểm tra tính toàn vẹn dataset). Các tiến trình kiểm tra đã kết thúc; không để lại server/watcher hoặc trình duyệt do lượt này khởi động. Chưa commit/push hoặc triển khai VPS.
+
+## F07 — Đối chiếu báo cáo rà soát đã nhận — 2026-11-24
+
+- Sửa nhận diện “bảng” giữ dấu, không ép bảng cho “bằng tiếng Việt”, “bằng văn xuôi”; chỉ vào nhánh tóm tắt khi có yêu cầu tóm tắt, không vì câu hỏi nhắc đến “phần/bản tóm tắt”. Phân biệt “Bản” với “Bạn” và không nhận “thì ai…” sau “tài liệu” thành tên nguồn.
+- Bổ sung 10 ca unit và 5 ca tích hợp cho nhận diện định dạng và tra cứu chi tiết trong tài liệu đang chọn. Không đổi API, mô hình dữ liệu, dependency hoặc cách vận hành.
+- Hai giới hạn còn lại của báo cáo rà soát được giữ rõ: đọc phần đầu trong ngân sách context, chưa tóm tắt toàn văn tài liệu dài; số nguồn không vượt Top K để bảo đảm mỗi nguồn có chunk. Không yêu cầu thêm lượt Antigravity.
+- Kiểm tra cuối: lint, typecheck, 782 unit tests, 267 integration tests và build đều qua. Không khởi động server/watcher hoặc trình duyệt kiểm thử; các tiến trình kiểm tra đã kết thúc.
+
+## F07 — Chuyển nguồn và tóm tắt nhiều tài liệu — 2026-11-24
+
+- Câu tiếp nối nêu tên nguồn mới, kể cả “Còn báo cáo thì sao?”, bỏ phạm vi nguồn cũ khi xác định được tài liệu mới.
+- Nhận diện riêng từng tên trong yêu cầu tóm tắt nhiều tài liệu. Tóm tắt theo tài liệu đã chọn đọc nội dung đầu tài liệu, chia ngân sách giữa các nguồn, kiểm tra đủ citation cho từng nguồn và định dạng bảng nếu được yêu cầu.
+- Kiểm tra chỉ đọc database cho thấy baocao có 209 đoạn, 12 đoạn nhắc tới Người lái đò sông Đà và văn bản gốc cũng có các từ khóa đó. Bản sửa thay cách chọn ngữ cảnh, không thay nội dung tài liệu.
+- Lint, typecheck, 772 unit tests, 262 integration tests và build qua. Kiểm thử gồm chuyển nguồn trong cùng phiên, bí danh tên tài liệu, bảng nhiều nguồn, yêu cầu thiếu/mơ hồ và nguồn ngoài quyền. Không gọi rà soát Antigravity theo yêu cầu người dùng.
+
 ## F08 — Lịch sử theo cuộc trò chuyện — 2026-11-24
 
 - Danh sách lịch sử gom theo phiên từ database trước khi phân trang. Hỏi tiếp cập nhật cùng mục và giữ tiêu đề câu đầu. Giao diện mở các lượt cùng phiên theo thời gian, giữ transcript khi gửi tiếp và cho tải lượt cũ.

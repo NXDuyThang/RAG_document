@@ -4,6 +4,7 @@ export interface LlmRequest {
   userPrompt: string;
   timeoutMs: number;
   responseFormat?: "json";
+  responseSchema?: Record<string, unknown>;
   signal?: AbortSignal;
   onMetrics?: (metrics: LlmMetrics) => void;
 }
@@ -36,7 +37,7 @@ export class OllamaLlmProvider implements LlmProvider {
         const response = await fetch(new URL("/api/chat", this.baseUrl), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model: this.model, stream: false, think: false, messages: [{ role: "system", content: request.systemPrompt }, { role: "user", content: request.userPrompt }], options: { temperature: 0.2, num_ctx: this.contextLength }, ...(request.responseFormat === "json" ? { format: "json" } : {}) }),
+          body: JSON.stringify({ model: this.model, stream: false, think: false, messages: [{ role: "system", content: request.systemPrompt }, { role: "user", content: request.userPrompt }], options: { temperature: request.responseSchema ? 0 : 0.2, num_ctx: this.contextLength }, ...(request.responseSchema ? { format: request.responseSchema } : request.responseFormat === "json" ? { format: "json" } : {}) }),
           signal: request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal,
         });
         if (!response.ok) {

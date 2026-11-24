@@ -37,6 +37,13 @@ test("requests native JSON output for structured RAG responses", async () => {
   expect(body.format).toBe("json");
 });
 
+test("passes a JSON schema and deterministic decoding to semantic interpretation", async () => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: { content: "{}" } }));
+  const schema = { type: "object", properties: { action: { type: "string" } }, required: ["action"] };
+  await new OllamaLlmProvider("http://127.0.0.1:11434", "model", 1).complete({ systemPrompt: "system", userPrompt: "user", responseSchema: schema, timeoutMs: 1000 });
+  expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toMatchObject({ format: schema, options: { temperature: 0 } });
+});
+
 test("sends native read-only tool definitions and a bounded conversation to Ollama", async () => {
   const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: { role: "assistant", content: "", tool_calls: [{ function: { name: "read_document", arguments: { document_id: "doc" } } }] } }));
   const tools = [{ type: "function" as const, function: { name: "read_document", description: "read", parameters: { type: "object" } } }];

@@ -5,6 +5,9 @@ import { answerDocumentIds as resolveAnswerDocumentIds } from "./answerSources";
 import { AgentLimitError, AgentSourcesChangedError, type ReadOnlyDocumentAgent } from "./ReadOnlyDocumentAgent";
 import { socialReply } from "./socialReplies";
 import { resolveConversation } from "./conversationContext";
+import { documentSummaryScope, requestsSummaryTable, selectSummaryCandidates, summaryName } from "./documentSummaryScope";
+import { understandQuery } from "./queryUnderstanding";
+import { SemanticConversationPlanner, type PlannedQuery } from "./SemanticConversationPlanner";
 import { RagTrace } from "./RagTrace";
 import type { RagProgressStage } from "@document-rag/contracts";
 import type { EmbeddingProvider } from "../../infrastructure/ollama/EmbeddingProvider";
@@ -12,7 +15,7 @@ import type { LlmProvider } from "../../infrastructure/ollama/LlmProvider";
 import type { UserRecord } from "../auth/types";
 import type { SearchCandidate, SearchDocument, SearchRepository } from "../search/types";
 import type { ChatRecordInput, ChatRepository, ConversationContext, RagCitation, RagInput, RagResult } from "./types";
-import { asksDocumentContent, documentSubject, documentSubjects, isDocumentReference, loadDocumentMetadata, matchesMetadata, metadataAnswer, normalizeMetadata, parseDocumentCategoryCount, parseSystemCatalogQuestion, parseMetadataQuestion, type DocumentMetadata, type SystemCatalogQuestion, type MetadataQuestion, type MetadataSources } from "./metadataQuestions";
+import { documentSubject, documentSubjects, loadDocumentMetadata, matchesMetadata, metadataAnswer, normalizeMetadata, parseMetadataQuestion, type DocumentMetadata, type SystemCatalogQuestion, type MetadataQuestion, type MetadataSources } from "./metadataQuestions";
 
 const NO_CONTEXT_ANSWER = "Không tìm thấy đủ thông tin trong các tài liệu bạn được phép truy cập.";
 const GENERAL_ANSWER_TIMEOUT_MS = 30_000;
@@ -31,6 +34,8 @@ Trả duy nhất JSON theo dạng {"status":"COMPLETED|NO_CONTEXT","answer":"...
 Mỗi câu trả lời COMPLETED phải có ít nhất một citation key thuộc CONTEXT.`;
 
 interface RagConfig {
+  semanticPlannerEnabled?: boolean;
+  plannerTimeoutMs?: number;
   historyMaxTurns?: number;
   historyMaxChars?: number;
   keywordCandidates: number;
@@ -53,6 +58,7 @@ interface RagConfig {
 interface ContextChunk { candidate: SearchCandidate; document: SearchDocument; key: string; content: string }
 interface ModelResult { status: "COMPLETED" | "NO_CONTEXT"; answer: string; citation_keys: string[] }
 interface ExecutionInput extends RagInput {
+  interpretation_source_ids?: string[];
   original_question?: string;
   conversation_context?: ConversationContext;
 }
@@ -83,7 +89,12 @@ export class RagService {
     input = { ...input, session_id: input.session_id ?? crypto.randomUUID() };
     const trace = new RagTrace(progress, requestId);
     trace.progress("understanding");
-    try { return await this.execute(input, user, trace); }
+    const interpretationSources: string[] = [];
+    try {
+      const result = await this.execute(input, user, trace, interpretationSources);
+      if (result.status !== "NO_CONTEXT" && interpretationSources.length && !(await this.interpretationSourcesReadable(user, interpretationSources))) return this.noContext(input, user, input.session_id!, startedAt, [], this.retrievalConfig());
+      return result;
+    }
     catch (error) {
       if (error instanceof AppError) throw error;
       await this.saveFailed(input, user, input.session_id!, startedAt, "DATA_UNAVAILABLE", this.retrievalConfig());
@@ -92,7 +103,7 @@ export class RagService {
     finally { this.activeRequests -= 1; this.log(trace.report()); }
   }
 
-  private async execute(input: ExecutionInput, user: UserRecord, trace: RagTrace): Promise<RagResult> {
+  private async execute(input: ExecutionInput, user: UserRecord, trace: RagTrace, interpretationSources: string[] = []): Promise<RagResult> {
     const startedAt = Date.now();
     const sessionId = input.session_id ?? crypto.randomUUID();
     const retrievalConfig = this.retrievalConfig();
@@ -104,17 +115,27 @@ export class RagService {
       return this.conversation(input, user, sessionId, startedAt, retrievalConfig, greeting);
     }
     const actor = await this.currentActor(user);
-    const resolved = await trace.measure("conversation_ms", () => resolveConversation(input, actor, anchor ?? null, this.chats, this.repository, this.llm, {
+    const planned: PlannedQuery | undefined = this.config.semanticPlannerEnabled ? await trace.measure("interpretation_ms", () => new SemanticConversationPlanner(this.llm, this.repository, this.chats, {
+      turns: this.config.historyMaxTurns ?? 6, chars: this.config.historyMaxChars ?? 6000,
+      timeoutMs: this.config.plannerTimeoutMs ?? Math.min(this.config.llmTimeoutMs, GENERAL_ANSWER_TIMEOUT_MS), maxSources: this.config.keywordCandidates,
+    }, this.metadataSources, () => this.currentActor(user)).resolve(input, actor, anchor ?? null)) : undefined;
+    await this.currentActor(user);
+    interpretationSources.push(...planned?.historySourceIds ?? []);
+    input = { ...input, interpretation_source_ids: interpretationSources };
+    const resolved = planned ?? await trace.measure("conversation_ms", () => resolveConversation(input, actor, anchor ?? null, this.chats, this.repository, this.llm, {
       turns: this.config.historyMaxTurns ?? 6,
       chars: this.config.historyMaxChars ?? 6000,
       timeoutMs: Math.min(this.config.llmTimeoutMs, GENERAL_ANSWER_TIMEOUT_MS),
     }));
-    if (resolved.clarification) return { ...await this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, resolved.clarification), documents: [] };
+    if (resolved.clarification) return { ...await this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, resolved.clarification, resolved.context), documents: [] };
     input = {
       ...input, original_question: input.question, question: resolved.question,
       conversation_context: resolved.context,
-      ...(resolved.context ? { filters: { ...resolved.context.filters, ...(resolved.context.document_ids?.length ? { document_ids: resolved.context.document_ids } : {}), ...input.filters } } : {}),
+      ...(planned?.filters ? { filters: planned.filters } : {}),
+      ...(!planned && resolved.context ? { filters: { ...resolved.context.filters, ...(resolved.context.document_ids?.length ? { document_ids: resolved.context.document_ids } : {}), ...input.filters } } : {}),
     };
+    if (planned?.notice) return this.conversation(input, user, sessionId, startedAt, retrievalConfig, planned.notice);
+    const understood = planned?.understood ?? understandQuery(input.question, input.filters, Boolean(anchor && anchor.status !== "CONVERSATION"));
     if (input.filters?.document_ids?.length === 1 && /^(?:co phai )?(?:tai lieu (?:nay|do)|no) (?:da |dang |duoc |co )*chia se(?: (?:ra )?(?:ben ngoai|ngoai|cong khai))?(?: (?:hay )?(?:chua|khong))?[?.!]*$/u.test(normalizeMetadata(input.question))) {
       if (!this.metadataSources?.publicShares) throw new DependencyUnavailableError("Không thể đọc dữ liệu chia sẻ tài liệu");
       const documents = await this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters);
@@ -124,35 +145,32 @@ export class RagService {
       if (!(await this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters)).length) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
       const answer = active ? "Tài liệu này đang được chia sẻ ra bên ngoài bằng liên kết còn hiệu lực." : "Tài liệu này hiện không có liên kết chia sẻ ra bên ngoài còn hiệu lực.";
       const latencyMs = Date.now() - startedAt;
-      const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã kiểm tra trạng thái chia sẻ tài liệu.", status: "CATALOG", answer_document_ids: documents.map((document) => document.id), conversation_context: { query: input.question, filters: input.filters, document_ids: documents.map((document) => document.id), listed_document_ids: input.conversation_context?.listed_document_ids }, retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+      const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã kiểm tra trạng thái chia sẻ tài liệu.", status: "CATALOG", answer_document_ids: documents.map((document) => document.id), conversation_context: { query: input.question, filters: input.filters, document_ids: documents.map((document) => document.id), listed_document_ids: input.conversation_context?.listed_document_ids }, retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
       return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], latency_ms: latencyMs };
     }
-    if (/^(?:(?:hay|vui long|giup toi|toi muon|lam on)\s+)?(?:xoa|khoa (?:tai khoan|tai lieu)|cap quyen|doi quyen|tao tai khoan)\b/u.test(normalizeMetadata(input.question)) && !asksDocumentContent(input.question)) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Hỏi đáp chỉ tra cứu thông tin. Bạn hãy thực hiện thao tác quản lý ở chức năng tương ứng theo quyền được cấp.");
-    const accountQuestion = normalizeMetadata(input.question);
-    const accountCountRequested = /\b(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai khoan|nguoi dung|users?)\b/u.test(accountQuestion);
-    if (accountCountRequested && !input.filters?.document_ids?.length && !isDocumentReference(input.question) && !/\b(tai lieu|van ban|ho so|theo|quy dinh|quy che|chinh sach)\b/u.test(accountQuestion)) {
+    if (understood.intent === "management") return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Hỏi đáp chỉ tra cứu thông tin. Bạn hãy thực hiện thao tác quản lý ở chức năng tương ứng theo quyền được cấp.");
+    if (understood.intent === "accounts") {
       const actor = await this.currentActor(user);
       if (actor.role !== "ADMIN") throw new ForbiddenError("Chỉ Admin được xem thống kê tài khoản hệ thống");
-      const count = /^(?:(?:hien tai|hien nay|trong he thong|he thong|he thong nay|toi muon biet|cho toi biet|co)\s+)*(?:co )?(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai khoan|nguoi dung|users?)(?: (?:trong he thong|cua he thong|hien tai|hien nay|la bao nhieu|la gi|dang hoat dong|bi khoa|admin|quan tri vien|nhan vien|thong thuong|user|vay|the))*[?.!]*$/u.test(accountQuestion);
+      const count = understood.account?.supported;
       if (!count) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn có thể hỏi tổng số tài khoản, số tài khoản đang hoạt động hoặc bị khóa trong hệ thống.");
       if (!this.metadataSources?.users.list) throw new DependencyUnavailableError("Không thể đọc thống kê tài khoản");
-      const status = /\bbi khoa\b/u.test(accountQuestion) ? "LOCKED" as const : /\bdang hoat dong\b/u.test(accountQuestion) ? "ACTIVE" as const : undefined;
-      const role = /\b(admin|quan tri vien)\b/u.test(accountQuestion) ? "ADMIN" as const : /\b(nhan vien|thong thuong|user)\b/u.test(accountQuestion) ? "USER" as const : undefined;
+      const status = understood.account?.status;
+      const role = understood.account?.role;
       const result = await this.metadataSources.users.list({ page: 1, limit: 1, sort_by: "display_name", sort_order: "asc", ...(status ? { status } : {}), ...(role ? { role } : {}) });
       if ((await this.currentActor(user)).role !== "ADMIN") throw new ForbiddenError("Chỉ Admin được xem thống kê tài khoản hệ thống");
       const answer = `Hệ thống có ${result.total} tài khoản${role === "ADMIN" ? " Admin" : role === "USER" ? " người dùng thông thường" : ""}${status === "ACTIVE" ? " đang hoạt động" : status === "LOCKED" ? " bị khóa" : ""}.`;
       const latencyMs = Date.now() - startedAt;
-      const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả thống kê tài khoản hệ thống cho Admin.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+      const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả thống kê tài khoản hệ thống cho Admin.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
       return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], latency_ms: latencyMs };
     }
-    const sharedCount = /\b(?:bao nhieu|may|so luong|tong so|dem)(?: cac)? (?:tai lieu|van ban|ho so) (?:dang |da |duoc )*chia se (?:ra )?(?:ben ngoai|ngoai|cong khai|public)[?.!]*$/u.test(normalizeMetadata(input.question));
-    if (sharedCount) {
+    if (understood.intent === "shared_documents") {
       if (!this.metadataSources?.publicShares) throw new DependencyUnavailableError("Không thể đọc dữ liệu chia sẻ tài liệu");
       trace.progress("finding");
       const documents = await trace.measure("access_ms", async () => this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters ?? {}));
-      return this.catalog(input, user, sessionId, startedAt, retrievalConfig, documents, { kind: "count", subject: "", shared: true });
+      return this.catalog(input, user, sessionId, startedAt, retrievalConfig, documents, { kind: planned?.understood?.catalog?.kind ?? "count", subject: "", shared: true });
     }
-    const categoryCount = parseDocumentCategoryCount(input.question);
+    const categoryCount = understood.category;
     if (categoryCount && this.metadataSources) {
       const actor = await this.currentActor(user);
       const categories = await this.metadataSources.masterData.listCategories(actor.role === "ADMIN" ? undefined : "ACTIVE");
@@ -171,11 +189,10 @@ export class RagService {
         return this.catalog(scoped, user, sessionId, startedAt, retrievalConfig, documents, intent);
       }
     }
-    const systemCatalog = parseSystemCatalogQuestion(input.question);
-    const reference = isDocumentReference(input.question);
-    const subjects = documentSubjects(input.question);
-    const scoped = Object.keys(input.filters ?? {}).length > 0 || (anchor && anchor.status !== "CONVERSATION");
-    if (!scoped && !systemCatalog && !reference && subjects.length === 0 && !explicitDocumentQuestion(input.question) && Date.now() >= this.circuitOpenUntil) {
+    const systemCatalog = understood.system;
+    const reference = understood.reference;
+    const subjects = understood.subjects;
+    if (understood.intent === "general" && Date.now() >= this.circuitOpenUntil) {
       await this.currentActor(user);
       const generalAnswer = await trace.measure("general_model_ms", () => this.askGeneral(input.question));
       if (generalAnswer) {
@@ -185,18 +202,32 @@ export class RagService {
       }
     }
     trace.progress("finding");
-    if (systemCatalog && Object.keys(input.filters ?? {}).length === 0) {
+    if (systemCatalog && (planned || Object.keys(input.filters ?? {}).length === 0)) {
       if (!this.metadataSources) throw new DependencyUnavailableError("Không thể đọc danh mục loại tài liệu");
       return this.systemCatalog(input, user, sessionId, startedAt, retrievalConfig, systemCatalog);
     }
-    const metadata = parseMetadataQuestion(input.question);
+    const metadata = understood.metadata;
     if (reference && !input.filters?.document_ids?.length && !documentSubject(input.question)) {
       const previous = anchor ?? (input.session_id ? await this.chats.findLatestBySession?.(user.id, input.session_id) : null);
       const ids = previous && previous.user_id === user.id && previous.session_id === input.session_id ? await resolveAnswerDocumentIds(previous, this.repository) ?? [] : [];
       if (ids.length !== 1) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn vui lòng nêu tên hoặc mã tài liệu cần hỏi để mình trả lời đúng tài liệu.");
       input = { ...input, filters: { ...input.filters, document_ids: ids } };
     }
-    if (this.agent && requiresDocumentAgent(input.question)) {
+    let summaryDocuments: SearchDocument[] | undefined;
+    if (understood.summary && this.repository.readDocumentChunks) {
+      const available = await this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters ?? {});
+      const requested = documentSummaryScope(input.question, available);
+      if (requested.clarification) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, requested.clarification, { query: input.question, filters: input.filters, pending_action: { kind: "document_summary", format: understood.table ? "table" : "prose", source_count: requested.sourceCount } });
+      summaryDocuments = requested.documents ?? (input.filters?.document_ids?.length ? available : undefined);
+      if (summaryDocuments) {
+        if (!summaryDocuments.length) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
+        if (summaryDocuments.length > this.config.topK || summaryDocuments.length > this.config.maxContextTokens) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn vui lòng giảm số tài liệu cần tóm tắt trong một lượt.");
+        const summaryIds = summaryDocuments.map((doc) => doc.id);
+        input = { ...input, filters: { ...input.filters, document_ids: summaryIds }, conversation_context: { ...input.conversation_context, query: input.question, document_ids: summaryIds, summary_task: { format: understood.table ? "table" : "prose", document_ids: summaryIds }, pending_action: { kind: "document_summary", format: understood.table ? "table" : "prose", source_count: summaryIds.length } } };
+      }
+    }
+    if (planned?.action === "document_relations" && !this.agent) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Chức năng tra quan hệ đang tắt. Bạn vui lòng bật Agent chỉ đọc hoặc chọn yêu cầu khác.");
+    if (this.agent && !summaryDocuments && understood.agent) {
       trace.selectRoute("agent");
       return trace.measure("agent_ms", () => this.agentQuery(input, user, sessionId, startedAt, retrievalConfig, trace));
     }
@@ -204,11 +235,12 @@ export class RagService {
     let documents = await trace.measure("access_ms", async () => this.repository.findAuthorizedDocuments(await this.currentActor(user), filters));
     const matchesSubject = (document: SearchDocument, subject: string) => matchesMetadata({ document, search: {} }, { fields: [], kind: "detail", subject, criteria: {} });
     if (/\bso sanh\b/u.test(normalizeMetadata(input.question)) && subjects.length > 1 && subjects.some((subject) => !documents.some((document) => matchesSubject(document, subject)))) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
-    if (subjects.length) documents = documents.filter((document) => subjects.some((subject) => matchesSubject(document, subject)));
+    if (subjects.length && !summaryDocuments) documents = documents.filter((document) => subjects.some((subject) => matchesSubject(document, subject)));
     if (metadata) return this.metadata(input, user, sessionId, startedAt, retrievalConfig, documents, metadata);
-    const catalog = parseCatalogQuestion(input.question);
+    const catalog = understood.catalog;
     if (catalog) return this.catalog(input, user, sessionId, startedAt, retrievalConfig, documents, catalog);
-    const contentMetadata = parseMetadataQuestion(input.question, true);
+    const asksMetadataAlongsideContent = /\b(do ai|ai (?:dang|tai)|thuoc (?:loai|phong ban|phong|don vi) (?:nao|gi)|phien ban nao|dinh dang gi)\b/u.test(normalizeMetadata(input.question));
+    const contentMetadata = planned || (summaryDocuments && !asksMetadataAlongsideContent) ? null : parseMetadataQuestion(input.question, true);
     let metadataRows: DocumentMetadata[] = [];
     if (contentMetadata) {
       metadataRows = (await loadDocumentMetadata(documents, this.metadataSources)).filter((row) => matchesMetadata(row, contentMetadata, user));
@@ -216,7 +248,6 @@ export class RagService {
     }
     const documentIds = documents.map((document) => document.id);
     if (documentIds.length === 0) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
-    const asksMetadataAlongsideContent = /\b(do ai|ai (?:dang|tai)|thuoc (?:loai|phong ban|phong|don vi) (?:nao|gi)|phien ban nao|dinh dang gi)\b/u.test(normalizeMetadata(input.question));
     const noEvidence = async (context: ContextChunk[]) => {
       if (asksMetadataAlongsideContent && contentMetadata && metadataRows.length) {
         const result = await this.metadata(input, user, sessionId, startedAt, retrievalConfig, documents, { ...contentMetadata, kind: "detail" });
@@ -227,13 +258,21 @@ export class RagService {
 
     let keyword: SearchCandidate[];
     let vector: SearchCandidate[];
+    if (!(await this.interpretationSourcesReadable(user, input.interpretation_source_ids ?? []))) return noEvidence([]);
     try {
-      const retrievalQuestion = reference && documents.length === 1 ? `${input.question}\nTài liệu: ${documents[0]!.title}` : input.question;
-      keyword = (await trace.measure("keyword_ms", () => this.repository.keywordCandidates(retrievalQuestion, documentIds, this.config.keywordCandidates))).filter((candidate) => isChunk(candidate) && documentIds.includes(candidate.document_id));
-      const vectors = await trace.measure("embedding_ms", () => this.embeddings.embedBatch([retrievalQuestion]));
-      const queryVector = vectors[0];
-      if (vectors.length !== 1 || !queryVector || queryVector.length !== this.config.dimensions || queryVector.some((value) => !Number.isFinite(value))) throw new Error("Invalid query embedding");
-      vector = (await trace.measure("vector_ms", () => this.repository.vectorCandidates(queryVector, documentIds, this.config.vectorCandidates, this.config.embeddingModel))).filter((candidate) => isChunk(candidate) && documentIds.includes(candidate.document_id));
+      if (summaryDocuments) {
+        const perDocument = Math.max(1, Math.floor(this.config.topK / documents.length));
+        const batches = await trace.measure("summary_read_ms", () => Promise.all(documents.map(async (document) => selectSummaryCandidates((await this.repository.readDocumentChunks!(document.id, 0, Math.max(perDocument, this.config.keywordCandidates))).filter((candidate) => isChunk(candidate) && candidate.document_id === document.id), perDocument))));
+        keyword = batches.flat();
+        vector = [];
+      } else {
+        const retrievalQuestion = reference && documents.length === 1 ? `${input.question}\nTài liệu: ${documents[0]!.title}` : input.question;
+        keyword = (await trace.measure("keyword_ms", () => this.repository.keywordCandidates(retrievalQuestion, documentIds, this.config.keywordCandidates))).filter((candidate) => isChunk(candidate) && documentIds.includes(candidate.document_id));
+        const vectors = await trace.measure("embedding_ms", () => this.embeddings.embedBatch([retrievalQuestion]));
+        const queryVector = vectors[0];
+        if (vectors.length !== 1 || !queryVector || queryVector.length !== this.config.dimensions || queryVector.some((value) => !Number.isFinite(value))) throw new Error("Invalid query embedding");
+        vector = (await trace.measure("vector_ms", () => this.repository.vectorCandidates(queryVector, documentIds, this.config.vectorCandidates, this.config.embeddingModel))).filter((candidate) => isChunk(candidate) && documentIds.includes(candidate.document_id));
+      }
     } catch {
       await this.saveFailed(input, user, sessionId, startedAt, "RETRIEVAL_UNAVAILABLE", retrievalConfig);
       throw new DependencyUnavailableError("Không thể truy hồi ngữ cảnh RAG");
@@ -246,13 +285,18 @@ export class RagService {
 
     trace.progress("building_context");
     const context = await trace.measure("context_ms", async () => {
-      const ranked = fuseCandidates(keyword, vector, this.config.rrfK);
+      const ranked = summaryDocuments ? keyword : fuseCandidates(keyword, vector, this.config.rrfK);
       const candidateDocumentIds = [...new Set(ranked.map((candidate) => candidate.document_id))];
       const recheckedDocuments = await this.repository.findAuthorizedDocuments(await this.currentActor(user), { ...input.filters, document_ids: candidateDocumentIds });
       const recheckedById = new Map(recheckedDocuments.map((document) => [document.id, document]));
-      return buildContext(ranked, recheckedById, this.config.topK, this.config.maxContextTokens);
+      if (!summaryDocuments) return buildContext(ranked, recheckedById, this.config.topK, this.config.maxContextTokens);
+      const perDocument = Math.max(1, Math.floor(this.config.topK / documents.length));
+      const budget = Math.floor(this.config.maxContextTokens / documents.length);
+      const balanced = documents.flatMap((document) => buildContext(ranked.filter((candidate) => candidate.document_id === document.id), recheckedById, perDocument, budget));
+      return balanced.map((item, index) => ({ ...item, key: `C${index + 1}` }));
     });
     if (context.length === 0) return noEvidence([]);
+    if (summaryDocuments && documents.some((document) => !context.some((item) => item.document.id === document.id))) return noEvidence([]);
 
     if (Date.now() < this.circuitOpenUntil) {
       await this.saveFailed(input, user, sessionId, startedAt, "LLM_CIRCUIT_OPEN", retrievalConfig, context);
@@ -262,7 +306,7 @@ export class RagService {
     let modelResult: ModelResult;
     try {
       trace.progress("generating");
-      modelResult = await this.askModel(input.question, context, user, input.filters, trace);
+      modelResult = await this.askModel(input.question, context, user, input.filters, trace, summaryDocuments ? documents : undefined, input.interpretation_source_ids);
       this.resetLlmFailures();
     } catch (error) {
       if (error instanceof ForbiddenError) throw error;
@@ -291,7 +335,7 @@ export class RagService {
     const latencyMs = Date.now() - startedAt;
     const prefixRows = asksMetadataAlongsideContent ? await loadDocumentMetadata(finalDocuments.filter((document) => answerDocumentIds.includes(document.id)), this.metadataSources) : [];
     const answer = asksMetadataAlongsideContent && contentMetadata && prefixRows.length ? `${metadataAnswer(prefixRows, { ...contentMetadata, kind: "detail" })}\n\n${modelResult.answer}` : modelResult.answer;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "COMPLETED", conversation_context: { query: input.question, filters: input.filters, document_ids: answerDocumentIds, listed_document_ids: input.conversation_context?.listed_document_ids }, answer_document_ids: answerDocumentIds, retrieved_chunk_ids: context.map((item) => item.candidate.key), citations, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "COMPLETED", conversation_context: { summary_task: input.conversation_context?.summary_task, query: input.question, filters: input.filters, document_ids: answerDocumentIds, listed_document_ids: input.conversation_context?.listed_document_ids }, answer_document_ids: answerDocumentIds, retrieved_chunk_ids: context.map((item) => item.candidate.key), citations, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
     this.log({ event: "rag_completed", status: "COMPLETED", latency_ms: latencyMs, retrieved_chunk_count: context.length, citation_count: citations.length });
     return { chat_id: record.id, session_id: sessionId, status: "COMPLETED", answer, citations, latency_ms: latencyMs };
   }
@@ -304,7 +348,7 @@ export class RagService {
     }
     let result;
     try {
-      result = await this.agent!.run(input.question, user, input.filters, trace);
+      result = input.interpretation_source_ids?.length ? await this.agent!.run(input.question, user, input.filters, trace, input.interpretation_source_ids) : await this.agent!.run(input.question, user, input.filters, trace);
       this.resetLlmFailures();
     } catch (error) {
       if (error instanceof AgentSourcesChangedError) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig);
@@ -315,7 +359,7 @@ export class RagService {
     }
     if (result.status !== "COMPLETED") return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, result.status === "NEEDS_CLARIFICATION" ? "Bạn vui lòng nêu rõ tên hoặc mã tài liệu và nội dung cần tra cứu." : NO_CONTEXT_ANSWER);
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, status: "COMPLETED", answer: result.answer, conversation_context: { query: input.question, filters: input.filters, document_ids: result.sourceDocumentIds, listed_document_ids: input.conversation_context?.listed_document_ids }, citations: result.citations, answer_document_ids: result.sourceDocumentIds, retrieved_chunk_ids: result.retrievedChunkIds, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, status: "COMPLETED", answer: result.answer, conversation_context: { query: input.question, filters: input.filters, document_ids: result.sourceDocumentIds, listed_document_ids: input.conversation_context?.listed_document_ids }, citations: result.citations, answer_document_ids: result.sourceDocumentIds, retrieved_chunk_ids: result.retrievedChunkIds, retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: latencyMs, created_at: new Date() });
     this.log({ event: "document_agent_completed", status: "COMPLETED", citation_count: result.citations.length, latency_ms: latencyMs });
     return { chat_id: record.id, session_id: sessionId, status: "COMPLETED", answer: result.answer, citations: result.citations, latency_ms: latencyMs };
   }
@@ -350,7 +394,7 @@ export class RagService {
       : `Tìm thấy ${total} tài liệu${catalog.subject ? ` phù hợp với “${catalog.subject}”` : ""}.${shown.length < total ? ` Hiển thị ${shown.length} tài liệu đầu tiên.` : ""}`;
     const latencyMs = Date.now() - startedAt;
     // A catalog snapshot must not retain titles or counts after access is revoked.
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả kết quả danh mục tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", conversation_context: { query: input.question, filters: input.filters, shared_only: catalog.shared, listed_document_ids: catalog.kind === "list" ? shown.map((document) => document.document_id) : undefined, document_ids: input.filters?.document_ids }, ...(shown.length === 1 ? { answer_document_ids: shown.map((document) => document.document_id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả kết quả danh mục tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", conversation_context: { query: input.question, filters: input.filters, shared_only: catalog.shared, listed_document_ids: catalog.kind === "list" ? shown.map((document) => document.document_id) : undefined, document_ids: input.filters?.document_ids }, ...(shown.length === 1 ? { answer_document_ids: shown.map((document) => document.document_id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], documents: shown, total_documents: total, latency_ms: latencyMs };
   }
 
@@ -366,7 +410,7 @@ export class RagService {
     const answer = metadataAnswer(visible, intent);
     const shown = intent.kind === "count" || intent.kind === "values" ? [] : visible.slice(0, 30).map(({ document }) => ({ document_id: document.id, document_title: document.title, ...(document.document_code ? { document_code: document.document_code } : {}), ...(document.version ? { version: document.version } : {}) }));
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả thông tin quản lý tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", conversation_context: { query: input.question, filters: input.filters, listed_document_ids: intent.kind === "list" ? shown.map((document) => document.document_id) : input.conversation_context?.listed_document_ids, document_ids: intent.kind === "detail" ? visible.map((row) => row.document.id) : undefined }, ...(intent.kind === "detail" || shown.length === 1 ? { answer_document_ids: visible.map((row) => row.document.id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả thông tin quản lý tài liệu theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", conversation_context: { query: input.question, filters: input.filters, listed_document_ids: intent.kind === "list" ? shown.map((document) => document.document_id) : input.conversation_context?.listed_document_ids, document_ids: intent.kind === "detail" ? visible.map((row) => row.document.id) : undefined }, ...(intent.kind === "detail" || shown.length === 1 ? { answer_document_ids: visible.map((row) => row.document.id) } : {}), retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], documents: shown, total_documents: visible.length, latency_ms: latencyMs };
   }
 
@@ -385,7 +429,7 @@ export class RagService {
     const names = entries.map((entry) => `${entry.name} (${entry.code})${entry.status === "INACTIVE" ? " — ngừng hoạt động" : ""}`);
     const answer = `Hệ thống có ${entries.length} ${intent.entity === "category" ? "loại tài liệu" : "phòng ban"}${scope}.${intent.kind === "list" && names.length ? `\n${names.map((name) => `- ${name}`).join("\n")}` : ""}`;
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả danh mục loại tài liệu của hệ thống theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer: "Đã trả danh mục loại tài liệu của hệ thống theo quyền truy cập tại thời điểm hỏi.", status: "CATALOG", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     // total_documents describes documents, so omit it for category counts.
     return { chat_id: record.id, session_id: sessionId, status: "CATALOG", answer, citations: [], documents: [], latency_ms: latencyMs };
   }
@@ -427,48 +471,80 @@ export class RagService {
 
   private async conversation(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, retrievalConfig: ChatRecordInput["retrieval_config"], answer: string): Promise<RagResult> {
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "CONVERSATION", retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "CONVERSATION", conversation_context: input.conversation_context, retrieved_chunk_ids: [], citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     return { chat_id: record.id, session_id: sessionId, status: "CONVERSATION", answer, citations: [], latency_ms: latencyMs };
   }
 
-  private async askModel(question: string, context: ContextChunk[], user: UserRecord, filters: RagInput["filters"], trace: RagTrace): Promise<ModelResult> {
+  private async askModel(question: string, context: ContextChunk[], user: UserRecord, filters: RagInput["filters"], trace: RagTrace, summaryDocuments?: SearchDocument[], interpretationSources: string[] = []): Promise<ModelResult> {
     const contextText = context.map((item) => `[${item.key}]\nDOCUMENT_ID: ${item.document.id}\nCODE: ${item.document.document_code ?? ""}\nTITLE: ${item.document.title}\nVERSION: ${item.document.version ?? ""}\nLOCATION: ${item.candidate.source_location ?? (item.candidate.page_number ? `page:${item.candidate.page_number}` : "")}\nCONTENT:\n${item.content}`).join("\n\n");
     const basePrompt = `QUESTION:\n${question}\n\nCONTEXT:\n${contextText}`;
+    const table = Boolean(summaryDocuments && requestsSummaryTable(question));
+    const summaryInstruction = summaryDocuments ? `\nTóm tắt riêng từng tài liệu trong CONTEXT và ghi đúng tên từng tài liệu, trình bày ngắn gọn. Mỗi tài liệu phải có citation riêng. Không coi ví dụ hoặc tài liệu được trích trong báo cáo là chủ đề chính của toàn báo cáo. Chỉ mô tả phạm vi nội dung có trong CONTEXT. Không ghi thuật ngữ CONTEXT hoặc mã C1/C2 vào answer; đặt mã nguồn riêng trong citation_keys.${table ? " Bắt buộc trình bày bảng Markdown, mỗi tài liệu một hàng." : ""}` : "";
+    const controller = new AbortController();
+    const expiresAt = Date.now() + this.config.llmTimeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("Answer deadline")); }, this.config.llmTimeoutMs); });
+    // Observe early expiry while permission checks run; Promise.race still receives the rejection.
+    void deadline.catch(() => undefined);
+    const responseSchema = { type: "object", additionalProperties: false, required: ["status", "answer", "citation_keys"], properties: {
+      status: { type: "string", enum: ["COMPLETED", "NO_CONTEXT"] }, answer: { type: "string", maxLength: this.config.maxAnswerChars },
+      citation_keys: { type: "array", items: { type: "string", enum: context.map((item) => item.key) }, maxItems: context.length },
+    } };
+    try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const actor = await this.currentActor(user);
+      if (!(await this.interpretationSourcesReadable(user, interpretationSources))) return { status: "NO_CONTEXT", answer: "", citation_keys: [] };
       if (attempt > 0) {
         const documents = await this.repository.findAuthorizedDocuments(actor, { ...filters, document_ids: context.map((item) => item.document.id) });
         if (context.some((item) => !documents.some((document) => document.id === item.document.id))) return { status: "NO_CONTEXT", answer: "", citation_keys: [] };
       }
-      const output = await trace.measure("model_ms", () => this.llm.complete({ systemPrompt: SYSTEM_PROMPT, userPrompt: attempt === 0 ? basePrompt : `${basePrompt}\n\nPhản hồi trước không đúng schema hoặc thiếu citation hợp lệ. Chỉ trả JSON đúng schema.`, timeoutMs: this.config.llmTimeoutMs, responseFormat: "json", onMetrics: trace.modelMetrics }));
+      if (controller.signal.aborted) throw new Error("Answer deadline");
+      const output = await trace.measure("model_ms", () => Promise.race([this.llm.complete({ systemPrompt: SYSTEM_PROMPT + summaryInstruction, userPrompt: attempt === 0 ? basePrompt : `${basePrompt}\n\nPhản hồi trước không đúng schema hoặc thiếu citation hợp lệ. Phải trả lời đủ từng tài liệu và đúng định dạng đã yêu cầu. Chỉ trả JSON đúng schema.`, timeoutMs: Math.max(1, expiresAt - Date.now()), signal: controller.signal, responseFormat: "json", responseSchema, onMetrics: trace.modelMetrics }), deadline]));
       await this.currentActor(user);
+      if (!(await this.interpretationSourcesReadable(user, interpretationSources))) return { status: "NO_CONTEXT", answer: "", citation_keys: [] };
       try {
         const parsed = parseModelResult(output, this.config.maxAnswerChars);
         if (parsed.status === "NO_CONTEXT") return parsed;
         const allowed = new Set(context.map((item) => item.key));
-        if (parsed.answer && parsed.citation_keys.length > 0 && parsed.citation_keys.every((key) => allowed.has(key))) return parsed;
+        const citedDocuments = new Set(context.filter((item) => parsed.citation_keys.includes(item.key)).map((item) => item.document.id));
+        const completeSummary = !summaryDocuments || summaryDocuments.every((doc) => citedDocuments.has(doc.id) && (summaryDocuments.length === 1 || summaryName(parsed.answer).includes(summaryName(doc.title))));
+        const validTable = !table || /(?:^|\n)\s*\|?.+\|.+\n\s*\|?\s*:?-{3,}/u.test(parsed.answer);
+        if (parsed.answer && parsed.citation_keys.length > 0 && parsed.citation_keys.every((key) => allowed.has(key)) && completeSummary && validTable) return parsed;
       } catch {
         if (attempt === 1) throw new Error("Invalid RAG model output");
       }
     }
     throw new Error("Invalid RAG model output");
+    } finally { if (timer) clearTimeout(timer); controller.abort(); }
   }
 
-  private async noContext(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, context: ContextChunk[], retrievalConfig: ChatRecordInput["retrieval_config"], answer = NO_CONTEXT_ANSWER): Promise<RagResult> {
+  private async noContext(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, context: ContextChunk[], retrievalConfig: ChatRecordInput["retrieval_config"], answer = NO_CONTEXT_ANSWER, clarificationContext?: ConversationContext): Promise<RagResult> {
+    clarificationContext ??= input.conversation_context?.summary_task ? input.conversation_context : undefined;
     const latencyMs = Date.now() - startedAt;
-    const record = await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "NO_CONTEXT", retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
+    const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "NO_CONTEXT", ...(clarificationContext?.pending_action ? { conversation_context: clarificationContext } : {}), retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });
     this.log({ event: "rag_completed", status: "NO_CONTEXT", latency_ms: latencyMs, retrieved_chunk_count: context.length, citation_count: 0 });
     return { chat_id: record.id, session_id: sessionId, status: "NO_CONTEXT", answer, citations: [], latency_ms: latencyMs };
   }
 
   private async saveFailed(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, errorCode: string, retrievalConfig: ChatRecordInput["retrieval_config"], context: ContextChunk[] = []): Promise<void> {
-    try { await this.persist({ session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, status: "FAILED", retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: Date.now() - startedAt, error_code: errorCode, created_at: new Date() }); }
+    try { await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, status: "FAILED", conversation_context: input.conversation_context?.summary_task ? input.conversation_context : undefined, retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, llm_provider: this.config.llmProvider, llm_model: this.config.llmModel, latency_ms: Date.now() - startedAt, error_code: errorCode, created_at: new Date() }); }
     catch { this.log({ event: "rag_failure_persistence_failed", error_code: errorCode }); }
   }
 
   private async persist(input: ChatRecordInput): Promise<{ id: string }> {
     try { return await this.chats.create(input); }
     catch { throw new DependencyUnavailableError("Không thể lưu lịch sử RAG"); }
+  }
+
+  private persistFor(input: ExecutionInput, record: ChatRecordInput) {
+    const ids = [...new Set([...(record.answer_document_ids ?? []), ...(input.interpretation_source_ids ?? [])])];
+    return this.persist({ ...record, ...(ids.length ? { answer_document_ids: ids } : {}) });
+  }
+
+  private async interpretationSourcesReadable(user: UserRecord, ids: string[]) {
+    if (!ids.length) return true;
+    const allowed = await this.repository.findAuthorizedDocuments(await this.currentActor(user), { document_ids: ids });
+    return ids.every((id) => allowed.some((doc) => doc.id === id));
   }
 
   private recordLlmFailure(): void {
@@ -488,33 +564,6 @@ export class RagService {
 
 function normalized(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/gu, "").replace(/đ/giu, "d").toLocaleLowerCase("vi");
-}
-
-// Only comparisons, cross-document synthesis and relation traversal plan tools.
-function requiresDocumentAgent(question: string): boolean {
-  const plain = normalizeMetadata(question);
-  return /\b(so sanh|doi chieu|khac (?:nhau|biet)|giong nhau|compare|comparison|differences?|quan he|tham chieu|vien dan|lien ket|duoc thay the|thay the (?:cho )?(?:tai lieu|van ban))\b/u.test(plain)
-    || /\b(tong hop|tom tat|phan tich|synthesize|summarize|analyse|analyze)\b.*\b((?:cac|nhieu|hai|ba|nhung|toan bo) (?:tai lieu|van ban)|documents|across)\b/u.test(plain)
-    || /\b(tai lieu|van ban)\b.*\b(thay the|lien quan (?:den|toi|voi))\b/u.test(plain);
-}
-
-function explicitDocumentQuestion(question: string): boolean {
-  const plain = normalizeMetadata(question);
-  return /\b(tai lieu|van ban|ho so|noi bo|kho tri thuc|phong ban|thoi han|quy che|quy dinh|(?:so sanh|doi chieu) noi dung|documents?|internal)\b/u.test(plain)
-    || /\b(tai khoan|nguoi dung)\b.*\b(bi khoa|mat khau|cong ty|nghi viec)\b|\b(quy trinh|chinh sach|thu hoi|cap)\b.*\btai khoan\b/u.test(plain)
-    || /\b(quy trinh|noi quy|bieu mau|nghi phep|cong tac phi|cham cong|lam viec tu xa|hoan ung|bang luong|tien thuong|hop dong lao dong|bao hiem xa hoi)\b/u.test(plain)
-    || /\b(?:chinh sach|thu tuc|huong dan|chi phi)\b.*\b(?:cong ty|co quan|doanh nghiep|nhan vien)\b/u.test(plain);
-}
-
-function parseCatalogQuestion(question: string): { kind: "count" | "list"; subject: string } | null {
-  if (asksDocumentContent(question)) return null;
-  const plain = normalized(question);
-  if (!/\b(tai lieu|van ban|ho so)\b/u.test(plain)) return null;
-  const kind = /\b(?:(?:bao nhieu|may) (?:tai lieu|van ban|ho so)|so luong|so tai lieu|so van ban|so ho so|dem|tong so)\b/u.test(plain) ? "count"
-    : /\b(?:(?:danh sach|liet ke|ke ra) (?:cac |nhung )?(?:tai lieu|van ban|ho so)|nhung tai lieu|cac tai lieu)\b/u.test(plain) ? "list" : null;
-  if (!kind) return null;
-  const match = question.match(/(?:về|liên quan (?:đến|tới)|có tên)\s+(.+?)(?:[?.!]\s*)?$/iu);
-  return { kind, subject: match?.[1]?.trim().replace(/[?.!]+$/u, "") ?? "" };
 }
 
 function matchesCatalogSubject(document: SearchDocument, subject: string): boolean {

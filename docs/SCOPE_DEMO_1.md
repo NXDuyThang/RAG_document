@@ -1,5 +1,11 @@
 # Phạm vi Demo 1
 
+Yêu cầu được xác nhận ngày 2026-11-24: cho model diễn giải ý định từ câu hỏi/lịch sử/state thành kế hoạch có cấu trúc, backend xác thực và gọi công cụ chỉ đọc theo quyền. Bổ sung đánh giá model thật, giữ Ollama và các repository hiện có. Khi bật semantic planner, thay quyết định ngày 2026-11-11 về phân loại không qua model; giữ khả năng quay lui bằng cấu hình. Không huấn luyện/fine-tuning hay mở công cụ ghi/shell/Internet.
+
+Yêu cầu ngày 2026-11-24: khi Hỏi đáp yêu cầu làm rõ nguồn của tác vụ tóm tắt, lượt người dùng trả tên/mã tài liệu phải tiếp tục tác vụ đang chờ trong cùng phiên, không bị giải nghĩa như kiến thức chung. Mã đối chiếu dữ liệu thật theo ACL/READY; sai/thiếu nguồn hỏi lại, không bịa tên hoặc nghĩa mã. Ghi trạng thái chờ nội bộ cùng TTL/owner/session, không huấn luyện model, không đổi provider.
+
+Yêu cầu ngày 2026-11-24: bổ sung dataset đánh giá ý định/ngữ cảnh Hỏi đáp, gồm câu hỏi đơn, tiếp nối, chuyển nguồn, thống kê, nguồn trích dẫn và quyền. Gom bước hiểu yêu cầu dùng chung giữa thực thi và kiểm thử; không huấn luyện/fine-tuning model hoặc đưa dữ liệu kiểm thử vào production. Đánh giá tự động bằng provider giả lập được phân biệt rõ với chất lượng Ollama thật.
+
 Yêu cầu ngày 2026-11-24: hỗ trợ hỏi tiếp trong cùng hội thoại bằng ngữ cảnh có cấu trúc, thứ tự danh sách đã trả, tài liệu đang chọn và bộ lọc. Câu tiếp nối rõ ràng dùng lại ngữ cảnh đã kiểm tra quyền. Câu khó diễn giải dùng Ollama với số lượt/ký tự lịch sử có giới hạn; thiếu ngữ cảnh phải hỏi lại. Mỗi lượt vẫn thực hiện JWT, owner/session, TTL, ACL và READY. Lịch sử giữ nguyên câu hỏi người dùng.
 
 Yêu cầu ngày 2026-11-23: phân biệt hỏi đáp thông thường và tra cứu tài liệu. Câu xã giao thuần dùng mẫu tĩnh. Câu hỏi phổ thông trong màn Hỏi đáp chung được thử trả lời bằng Ollama riêng, với đầu vào chỉ có câu hỏi. Nếu chưa trả lời được thì thử RAG. Câu hỏi rõ về tài liệu, danh mục, tham chiếu hoặc có bộ lọc đi trực tiếp vào luồng tài liệu. Trả lời thông thường có trạng thái CONVERSATION và không có nguồn trích dẫn.

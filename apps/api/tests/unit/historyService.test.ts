@@ -66,6 +66,17 @@ test("hides the answer if an uncited context document is no longer readable", as
   expect(response).not.toHaveProperty("answer_document_ids");
 });
 
+test.each(["CONVERSATION", "CATALOG", "NO_CONTEXT"] as const)("hides semantic-history provenance after revocation for %s", async (status) => {
+  const { service, chats } = fixture();
+  const record = chats.records[0]!;
+  record.status = status; record.citations = []; record.retrieved_chunk_ids = [];
+  record.answer_document_ids = ["64c000000000000000000002"];
+  record.answer = "PRIVATE_DERIVED_HISTORY";
+  const result = await service.get(record.id, user, "request");
+  expect(result.citations_unavailable).toBe(true);
+  expect(result.answer).not.toContain("PRIVATE_DERIVED_HISTORY");
+});
+
 test("hides relation excerpts and answers when the related document loses access", async () => {
   const { service, chats } = fixture();
   const stored = chats.records[0]!;

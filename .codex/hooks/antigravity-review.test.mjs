@@ -6,6 +6,17 @@ import { join } from "node:path";
 import test from "node:test";
 import { handleHook } from "./antigravity-review.mjs";
 
+test("disabled configuration stops cached submit and stop invocations before snapshot or review", (context) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "nks-disabled-hook-")));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, ".codex"));
+  writeFileSync(join(root, ".codex", "hooks.json"), JSON.stringify({ hooks: {} }));
+  const options = { root, review() { assert.fail("Disabled hook must never call review"); } };
+  const input = { cwd: root, session_id: "session", turn_id: "turn" };
+  assert.deepEqual(handleHook({ ...input, hook_event_name: "UserPromptSubmit", prompt: "Fix code" }, options), {});
+  assert.deepEqual(handleHook({ ...input, hook_event_name: "Stop" }, options), {});
+});
+
 test("Antigravity reviews only eligible changes from the current turn and reports back once", (context) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "nks-review-test-")));
   context.after(() => rmSync(root, { recursive: true, force: true }));

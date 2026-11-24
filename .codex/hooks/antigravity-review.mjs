@@ -118,6 +118,13 @@ function runReview(root, patch) {
 }
 
 export function handleHook(input, { root = repo, review = runReview } = {}) {
+  // Also stop invocations cached by an already-open CLI session.
+  try {
+    const config = JSON.parse(readFileSync(join(root, ".codex", "hooks.json"), "utf8"));
+    if (config.hooks && Object.keys(config.hooks).length === 0) return {};
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   if (typeof input.cwd !== "string" || !inside(root, realpathSync(input.cwd)) || !input.session_id || !input.turn_id) return {};
   const directory = join(root, "tmp", "antigravity-review");
   const key = createHash("sha256").update(input.session_id).digest("hex").slice(0, 24);

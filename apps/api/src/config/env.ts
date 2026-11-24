@@ -155,6 +155,8 @@ const environmentSchema = {
   RAG_MAX_ANSWER_CHARS: positiveInteger({ default: 4000 }),
   RAG_HISTORY_MAX_TURNS: positiveInteger({ default: 6 }),
   RAG_HISTORY_MAX_CHARS: positiveInteger({ default: 6000 }),
+  RAG_SEMANTIC_PLANNER_ENABLED: booleanFlag({ default: true }),
+  RAG_PLANNER_TIMEOUT_MS: positiveInteger({ default: 30000 }),
   RAG_CIRCUIT_FAILURE_THRESHOLD: positiveInteger({ default: 3 }),
   RAG_CIRCUIT_OPEN_MS: positiveInteger({ default: 30000 }),
   RAG_AGENT_ENABLED: booleanFlag({ default: true }),
