@@ -20,6 +20,10 @@ export const emptyDocumentListFilters: DocumentListFilterValues = {
   sortBy: "created_at", sortOrder: "desc"
 };
 
+export function readPersonalDocumentView(value: string | null): DocumentListFilterValues["personalView"] {
+  return value === "recent" || value === "bookmarks" ? value : "";
+}
+
 export function countActiveDocumentFilters(filters: DocumentListFilterValues): number {
   return [
     filters.personalView, filters.query.trim(), filters.departmentId, filters.categoryId, filters.status,

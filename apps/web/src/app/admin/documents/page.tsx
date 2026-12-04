@@ -1,6 +1,8 @@
 "use client";
 
 import AnimatedIcon from "../../../components/AnimatedIcon";
+import WorkspaceFormDialog from "../../../components/WorkspaceFormDialog";
+import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
 import type { ProcessingProgressDto } from "@document-rag/contracts";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -211,11 +213,12 @@ export default function AdminDocumentsPage() {
       sidebarAction={
         <button className="primary-btn" onClick={() => { setUploadError(""); setIsUploadOpen(true); }}>
           <AnimatedIcon name="upload" size={20} />
-          Upload File
+          Tải tài liệu lên
         </button>
       }
     >
       <div className="document-list-page">
+        <div className="submission-actions"><a className="primary-btn" href="/admin/documents/submissions">Duyệt tài liệu người dùng gửi</a></div>
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && !isUploadOpen && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
@@ -273,14 +276,18 @@ export default function AdminDocumentsPage() {
       </div>
 
       {isUploadOpen && (
-        <div className="modal-overlay">
+        <WorkspaceFormDialog titleId="admin-upload-title" busy={uploadProgress !== null} onClose={() => setIsUploadOpen(false)}>
           <form className="modal" onSubmit={upload}>
-            <h3>Upload File Mới</h3>
+            <h3 id="admin-upload-title">Tải tài liệu mới</h3>
+            <label>Phiên bản đầu tiên
+              <input type="text" value={INITIAL_DOCUMENT_VERSION} readOnly aria-readonly="true" aria-describedby="upload-initial-version-hint" />
+            </label>
+            <p id="upload-initial-version-hint">Phiên bản đầu tiên tự động là {INITIAL_DOCUMENT_VERSION}.</p>
             {uploadError && <p className="error" role="alert">{uploadError}</p>}
             {error && <p className="error" role="alert">{error}</p>}
             
             <label>Tệp đính kèm
-              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx" required disabled={uploadProgress !== null} />
+              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx,.txt,.md" required disabled={uploadProgress !== null} />
             </label>
             
             <label>Tiêu đề tài liệu
@@ -342,7 +349,7 @@ export default function AdminDocumentsPage() {
               </div>
             )}
           </form>
-        </div>
+        </WorkspaceFormDialog>
       )}
     </AdminLayout>
   );

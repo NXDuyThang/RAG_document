@@ -1,5 +1,136 @@
 # Handoff
 
+## Chỉ dùng VieNeu cho Audio Version — 2026-12-04
+
+Triển khai API/frontend cùng phiên bản và restart cả hai. Local giữ nguyên VIENEU_* đã cài và VIENEU_TTS_ENABLED=true; các dòng cấu hình ElevenLabs/Piper và key tương ứng đã gỡ khỏi .env local mà không in/backup bí mật. .env.example chỉ còn cấu hình VieNeu cho generation; mặc định tắt để host chưa có runtime vẫn khởi động an toàn. Trên VPS cần cài runtime/model theo scripts/vieneu/README.md, đặt đường dẫn/preset rồi bật VIENEU_TTS_ENABLED=true. Không yêu cầu key ElevenLabs, không tự tải model lúc server start.
+
+Các biến ELEVENLABS_*, PIPER_*, TTS_ENABLED cũ không còn được đọc/validate và không thể bật lại engine đã bỏ. Standalone speech legacy không được mount; generation dùng /documents/{id}/audio. Các bản MP3/WAV cũ giữ nguyên; không migration/reindex/xóa Audio Version. Aggregate model identity có thể khác trước khi bỏ engine, nên yêu cầu tạo mới không tái dùng cache generation thuộc catalogue cũ; không ảnh hưởng phát file đã lưu.
+
+## Nội dung theo trang nguồn và TXT/MD — 2026-12-03
+
+Build contracts trước API/web và khởi động lại cả hai khi cập nhật. ALLOWED_MIME_TYPES mẫu bổ sung text/plain, text/markdown, text/x-markdown; TXT/MD phải lưu UTF-8, giữ giới hạn tệp đang cấu hình. Không sửa .env thật, không migration hoặc reindex tài liệu cũ. DOC/DOCX tiếp tục cần LibreOffice sẵn có; PDF/TXT/MD không cần cài dependency mới.
+
+Nội dung PDF/Word mặc định dùng bản phân trang và hỗ trợ liên kết Admin. Tài liệu scan không có text layer vẫn thấy danh sách liên kết trong tab; vị trí overlay cần có chữ khớp note/mã/tên. Tài liệu sửa canonical thủ công hoặc không dựng được rendition dùng nội dung trích xuất. XLS/XLSX vẫn là sheet. Public original bị tắt ở API, download giữ grant riêng. Cờ allow_original_view cũ được giữ để tương thích nhưng không còn cấp quyền.
+
+## Nhận diện trang chia sẻ ngoài hệ thống — 2026-12-03
+
+Public links `/s/...` và `/public/documents/...` hiển thị logo/names AI Knowledge Hub như trang chủ, theme sáng/tối, header/tabs/footer và thông báo lỗi đồng bộ. Không cần đăng nhập để dùng liên kết hợp lệ; quyền tải/xem bản gốc/audio và trạng thái hết hạn/thu hồi vẫn do backend quyết định như trước. Build/restart frontend để áp dụng; không thêm dependency/env/migration hoặc phát hành link mới. Trang chủ giữ nguyên logo artwork qua shared component, không thay dữ liệu/tệp gốc.
+
+## Giao diện bản gửi, v1 và feedback Admin — 2026-12-03
+
+- Kho → Tài liệu đã gửi → **Gửi tài liệu mới** mở hộp thoại; sửa và duyệt cũng trong hộp thoại. ESC/Đóng quay về nút mở; trong lúc gửi/lưu không đóng. Danh sách có version/phân loại và các nút rõ chức năng, bảng cuộn riêng trên mobile. Từ chối bắt buộc lý do ngay trên form.
+- Bản đầu của tài liệu mới tự lưu v1, không cần nhập; initial version truyền từ client cũ được bỏ qua sau validation. Bản cũ chưa nhãn ở revision0 cũng hiện v1, không migration/backfill. Nhãn cũ đã có giữ nguyên. Bản thay thế vẫn nhập nhãn khác, ví dụ v2; không được dùng lại v1.
+- Admin mở Hỏi đáp hoặc hỏi trong tài liệu và bấm **Đánh giá câu trả lời** ngay sau câu trả lời mới hoặc chọn lượt trong lịch sử. Hữu ích lưu ngay; Chưa chính xác chọn lý do/ghi chú. Chỉ đánh giá lượt của chính tài khoản đang đăng nhập, không có phản hồi thay User.
+- Build contracts trước API/web để workspace dùng đúng export INITIAL_DOCUMENT_VERSION; deploy/restart API/frontend cùng phiên bản. Không dependency, biến môi trường hay migration mới. Không tự đổi tài liệu thật, commit/push hoặc gọi AI khi kiểm thử.
+
+## Gửi tài liệu và duyệt — 2026-12-03
+
+- Deploy contracts/API/frontend cùng phiên bản và restart API. Không thêm dependency; startup ensureIndexes tạo hai index bản gửi, không cần backfill/migration tài liệu cũ. Có thêm `SUBMISSION_RATE_LIMIT_PER_15_MINUTES` (số nguyên dương, mặc định10) trong .env.example; giới hạn theo tài khoản trước nhận tệp. Dung lượng/type vẫn theo MAX_UPLOAD_BYTES và pipeline upload hiện có.
+- User: Kho tài liệu → **Tải tài liệu / Tài liệu đã gửi** → chọn file và metadata/phạm vi đề xuất → **Gửi duyệt**. Xem/sửa metadata/hủy khi Chờ duyệt; tải tệp gốc của chính mình. Nếu từ chối, xem lý do. Danh sách có lọc trạng thái và phân trang. Sau Admin duyệt, bản gửi chỉ hiện lại cho owner khi READY và phù hợp ACL; trong lúc xử lý có thể xem trạng thái qua Admin.
+- Admin: Kho tài liệu → **Duyệt tài liệu người dùng gửi** → mặc định Chờ duyệt → tải original, sửa metadata nếu cần → **Duyệt / Từ chối**, chọn quyết định/phạm vi và lý do. Restricted trong giao diện cấp cho người gửi; ACL chi tiết vẫn dùng quản lý Admin/API hiện có. Admin upload trực tiếp không phải duyệt lại.
+- Duyệt mới bắt đầu OCR/AI/chunk/embedding; không gọi AI cho bản chờ/từ chối/hủy. Chỉ READY mới tra cứu/RAG. Queue outage sau duyệt giữ PENDING cho sweep. Lỗi409 cần tải lại danh sách trước thao tác, không tự gửi lại từ snapshot cũ. Hủy/từ chối giữ file riêng, không hoàn tiền/dọn file tự động; Admin xóa bản không dùng trong kho để giải phóng storage và mã/checksum trước khi muốn gửi lại đúng tệp. Chưa có thao tác resubmit rejected/khôi phục hoặc upload phiên bản cho USER.
+- Chưa tự upload/sửa tài liệu doanh nghiệp, không chạy migration trên MongoDB thật. Kiểm thử dùng repository/tệp giả lập. Tệp vẫn chịu parser/type/magic/macros/encryption checks hiện có; không thêm dịch vụ quét virus hoặc quota tổng storage trong feature này.
+
+## Ollama thiếu llama-server.exe sau cập nhật bị hủy — 2026-11-29
+
+- Dấu hiệu: frontend/backend vẫn chạy, POST `/api/chat` của Ollama trả500 `llama-server binary not found`. HTTP200 ở `/rag/query` dùng SSE chỉ xác nhận stream đã mở, vẫn có thể có event failure sau progress; cần xem kết quả hoàn tất và log model. Không kết luận model hoạt động chỉ từ HTTP200 hoặc `/api/version`.
+- Lượt sửa này tìm được `upgrade.log` báo không thay được `cuda_v13/cublasLt64_13.dll` đang khóa, cài đặt bị hủy rồi rollback xóa runtime. Cài lại lặp khi DLL còn khóa không giải quyết nguyên nhân. Đã khôi phục từ ZIP Windows AMD64 chính thức v0.40.19, SHA-256 `0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308` khớp metadata phát hành; không dùng binary tải từ nguồn khác.
+- Có backup thư mục chương trình tại đường dẫn ghi trong `tmp/ollama-repair-path.txt`/`result.json`. Chỉ dừng process thuộc đúng thư mục Ollama, giữ nguyên frontend/backend; DLL khóa được đổi tên trong cùng thư mục để có thể khôi phục rồi chép DLL đúng phiên bản. Không tắt antivirus, không sửa quyền hệ thống, không tự reboot hoặc xóa kho model. Các model vẫn giữ nguyên qua đối chiếu hash manifest, số lượng và dung lượng blob.
+- Sau sửa: kiểm tra bằng model thật qua `createOllamaProviders`: chat trả JSON hợp lệ, embedding768 chiều hữu hạn, bài thử schema RAG có COMPLETED/answer/citation_keys. `/api/ps` xác nhận chat và embedding có sử dụng GPU. Lần đầu nạp model có thể mất thêm thời gian; test mẫu không phải cam kết độ trễ cho mọi tài liệu/câu hỏi. Báo cáo kiểm tra chỉ lưu số đo ở `tmp/ollama-runtime-validation.json`, không lưu nội dung tài liệu hoặc prompt nhạy cảm.
+- Ollama đang chạy trước khi sửa được mở lại để khôi phục trạng thái vận hành. Không mở thêm `ollama serve` khi cổng11434 đã có Ollama. Không cần thay model, upload/reindex hoặc cập nhật cấu hình project chỉ để sửa lỗi thiếu runtime.
+- Lệnh dọn archive/staging sau sửa đã bị cơ chế phê duyệt tự động chặn theo chính sách thực thi. `tmp/ollama-runtime-v0.40.19.zip`, thư mục `stage` trong đường dẫn repair và program-backup vẫn được giữ; có thể chiếm vài GB. Không nhầm chúng với kho model `.ollama`. DLL cũ `.pre-repair-*` được giữ để khôi phục; không cần chỉnh các tệp này để sử dụng chat sau sửa.
+
+## Nội dung phân trang từ tệp gốc — 2026-11-26
+
+- Build/restart cả API/frontend; local có watcher tải lại trang. Không migration/reindex/upload lại nếu bản gốc còn đọc được. Nội dung PDF/DOC/DOCX chưa sửa tay dùng `/preview?purpose=reading` và trình đọc nhiều trang; XLS/XLSX vẫn dùng sheet. Bản gốc giữ viewer một trang riêng. Search/focus và chỉnh sửa dùng bản trích xuất có ID nguồn.
+- Word cần LibreOffice và font phù hợp; dùng cấu hình `LIBREOFFICE_EXECUTABLE`, `PREVIEW_CONVERSION_TIMEOUT_MS`, `MAX_PREVIEW_BYTES` sẵn có. Windows cấu hình `.exe` sẽ dùng sibling `.com` nếu tồn tại để headless chờ output ổn định. Office jobs chạy tuần tự để tránh bùng RAM; cache nhiều nhất một tài liệu theo checksum, không ghi DB. Lần mở đầu có thể cần chờ chuyển đổi; chuyển lại cùng tài liệu dùng cache. Không bảo đảm font/ngắt trang Word trên VPS khác máy phát triển.
+- Kiểm tra trang bìa, trang có chữ ký, header/footer; nhập trang3/Trang trước/sau, zoom, cuộn đến cuối và quay đầu. Mở nhiều PDF/DOCX khác nhau phải đổi page count/về trang1, không giữ nội dung trước. Nút xem bản trích xuất/quay lại không được làm mất buffer PDF. Khi mất source, thông báo fallback phải nói rõ bố cục có thể khác bản gốc; không xem một logical page DOCX là một trang vật lý.
+- Rà DB chỉ đọc vẫn có10 tài liệu READY,4 original đọc được (2 DOCX/2 PDF),6 original legacy thiếu. Không ghi DB hoặc khôi phục nguồn bằng dữ liệu đoán. Ảnh/rendition QA nằm ở `tmp/paged-reading-audit/`, không đưa dữ liệu người dùng vào test hoặc public source.
+
+## Bản đọc DOC/DOCX từ tệp gốc — 2026-11-26
+
+- Build/restart cả API và frontend để bật `/documents/:id/reading` và reader mới. Local có watcher chỉ cần tải lại trang. Không reprocess/reindex/upload hoặc migration; không env/dependency mới. DOCX đọc trực tiếp không chạy LibreOffice/LLM; DOC cần LibreOffice hiện có, dùng `LIBREOFFICE_EXECUTABLE`, `PREVIEW_CONVERSION_TIMEOUT_MS`, `MAX_PREVIEW_BYTES`.
+- Tab Nội dung Admin/User của Word chưa sửa tay giữ đoạn/cỡ chữ/emphasis/bảng nhiều dòng/ảnh/cột chữ ký. Bản đọc liền mạch không giữ ngắt trang Office tuyệt đối. Tìm kiếm/focus, sửa nội dung hoặc revision>0 giữ viewer structured; nút “Xem nội dung trích xuất” chuyển về bản đọc cũ. Hyperlink nguồn không tự hoạt hóa; quan hệ Admin xác nhận vẫn ở giao diện quan hệ hiện có. PDF/XLS/XLSX/public/Bản gốc không đổi trong bước này.
+- Thiếu/hỏng original, Office lỗi hoặc vượt giới hạn: tự hiển thị nội dung đã lưu và thông báo. 6 original legacy chưa truy xuất được ở lượt rà trước còn dùng fallback; không thể tái tạo định dạng đã mất chỉ bằng CSS. Không cần tải lại các tài liệu có original hợp lệ.
+- HTML do renderer AST allowlist sinh, không chuyển HTML thô từ nguồn vào DOM; không ảnh từ xa/hyperlink/embedded style map, chỉ ảnh raster nhúng kiểm tra magic. Cache API một rendition, kiểm tra lại tài khoản/token/ACL mỗi request và sau render, so sánh revision sau I/O. Không sao chép dữ liệu thực vào test; ảnh QA thực ở tmp gitignored.
+
+## Sửa bản đọc theo nội dung tải lên thực tế — 2026-11-26
+
+- Cập nhật cả API/frontend production; local dùng watcher cần tải lại trang để fetch structured mới. Không cần reprocess/reindex/upload lại. Kiểm tra trang nhận xét/lời cảm ơn trong báo cáo PDF: paragraph căn đều, vùng ngày/ký/name giữ bên phải, số trang ở giữa. Bản Word có leading tab được API bổ sung alignment từ original khi đọc; nội dung sửa tay revision>0 giữ nguyên.
+- Kiểm tra Nghị định mẫu: hai cell nhiều dòng của bảng nơi nhận/vùng ký hiển thị hai cột không kẻ bảng; bảng dữ liệu/XLS/XLSX/public giữ cách hiển thị cũ. Source ID/alias vẫn có trong block đọc đã gộp nên search/focus không mất nguồn.
+- Audit chỉ đọc đã lấy được10 tài liệu READY qua ACL quản trị và nội dung lưu của cả10; lấy được4 original hiện có (2 PDF,2 DOCX),6 original legacy không truy xuất được từ kho lưu. Dữ liệu gốc/DB không bị sửa, không đưa nội dung thực vào bộ test. Mất original không chặn đọc cached content, nhưng không thể cam kết đối chiếu chính xác định dạng đã không còn trong nguồn/canonical. Tệp audit/ảnh so sánh nằm trong tmp/document-layout-audit, được gitignore, không publish.
+- Browser host Chrome người dùng không sẵn sàng; QA dùng đúng component/stylesheet của ứng dụng với snapshot dữ liệu thực, không giả lập nội dung. Đã kiểm tra desktop/mobile cả10, vùng ký PDF/Word, table layout và ID coverage. Browser kiểm thử đóng, server riêng3107 dừng và cổng được giải phóng; không dừng API/frontend người dùng.
+
+## Bản đọc căn lề thống nhất — 2026-11-26
+
+- Build/restart frontend, không cần thay backend/env, tải lại tài liệu, reprocess hoặc reindex. Trong tab Nội dung của PDF/DOC/DOCX, đoạn văn center được đổi về căn đều; heading center vẫn giữa, list trái và đoạn right vẫn phải. Dòng PDF không tự dịch vào giữa hoặc thụt theo bbox. Lề giấy/độ rộng đoạn và dòng cuối được chuẩn hóa cho desktop/mobile. Giữ nguyên nội dung, thứ tự và liên kết/ID nguồn.
+- XLS/XLSX vẫn chọn sheet và bảng như trước; Bản gốc và bản xem Office/LibreOffice giữ nguyên. Visual QA bằng SSR fixture tổng hợp dùng đúng StructuredDocumentSheetView, documentReaderBlockStyle, StructuredDocumentTable và stylesheet của ứng dụng (không dữ liệu người dùng): desktop1440/mobile390 không tràn ngang, chữ ký đúng phải, hai dòng PDF cùng lề trái, spreadsheet không có paper wrapper. Browser kiểm thử đóng, fixture3107 đã dừng và cổng giải phóng.
+
+## Câu đếm danh mục/phòng ban “trong đây” — 2026-11-26
+
+- Build/restart API, không đổi env/migration/reindex. Thử “có bao nhiêu phòng ban trong đây”, “Có bao nhiêu danh mục trong đây?”, “Cho tôi xem các phòng ban ở đây”, “Danh mục ở đây gồm những gì?”. Thử cùng session ngay sau “Liệt kê các tài liệu”: kết quả sau phải là số/danh sách phòng ban hoặc danh mục, citations/documents rỗng, không total_documents và không gọi Ollama cho mẫu rõ ràng.
+- USER chỉ thấy danh mục/phòng ban ACTIVE như API hiện có; Admin xem toàn bộ hoặc lọc ngừng hoạt động. “Trong tài liệu PUB.01” vẫn chỉ nguồn tài liệu, không bị đổi thành “trong hệ thống”. Planner trả sai đối tượng/thao tác/trạng thái sẽ bị backend yêu cầu làm rõ. Không tự khởi động lại dịch vụ người dùng.
+
+## Danh sách tài khoản trong Hỏi đáp — 2026-11-26
+
+- Build/restart API, không đổi env/reindex/migration. Đăng nhập Admin hỏi “cho tôi xem danh sách các tài khoản”, “Danh sách tài khoản Admin”, “Xem giúp tôi danh sách tài khoản bị khóa”. Trả bảng tài khoản từ users, không phải danh sách tài liệu, không citations và không AI với mẫu rõ ràng. Hỏi sau một lượt liệt kê tài liệu vẫn chuyển đúng đối tượng.
+- USER nhận403; thông tin nhạy cảm không xuất hiện, lịch sử không lưu bảng quản trị. Hiển thị tối đa30 hàng, còn lại xem Quản lý tài khoản. Câu đếm tài khoản giữ cách trả số lượng. Không tự restart dịch vụ người dùng hoặc thay đổi tài khoản để thử nghiệm.
+
+## Trả dữ liệu quản lý trực tiếp — 2026-11-26
+
+- Bản mở rộng cách hỏi: sau build/restart API, thử “cho tôi xem các phòng ban”, “Có những phòng ban nào?”, “Phòng ban gồm những gì?”, “Đếm giúp tôi số phòng ban”, “Phòng ban đang hoạt động có bao nhiêu?”, “Cho tôi xem các danh mục”, “Xem giúp tôi danh sách tài liệu PDF”. Câu không dấu và khoảng trắng thừa được hỗ trợ. Không cần bổ sung dataset vào database hoặc đổi env; các cách diễn đạt rõ ràng dùng chung bộ chuẩn hóa khung câu và executor hiện có. Điều kiện chưa hỗ trợ vẫn đi qua planner thay vì bị bỏ qua.
+
+- Build/restart API để nhận đường `database_lookup`; không đổi env, migration hoặc reindex. Thử “Liệt kê các tài liệu”, “Có bao nhiêu tài liệu trong danh mục Quy trình?”, “Liệt kê tài liệu PDF”, “Tài liệu PUB.01 do ai đăng?”, “Có bao nhiêu danh mục?”, “Liệt kê các phòng ban”, “Có bao nhiêu tài liệu được chia sẻ ra bên ngoài?”. Trong tài liệu đang mở có thể hỏi người đăng/phiên bản/danh mục hoặc trạng thái chia sẻ, rồi hỏi tiếp về “tài liệu đó”.
+- Những mẫu rõ ràng đọc database và trả cố định dù Ollama không sẵn sàng; `rag_timing` có `interpretation_route=database_lookup`, không có metric inference khi không gọi model. Thống kê tài khoản chỉ Admin, số lượng/danh sách tài liệu giữ READY/ACL; không gắn trích dẫn nội dung không liên quan. Yêu cầu đọc hiểu/tổng hợp và điều kiện chưa hỗ trợ vẫn dùng luồng AI hiện tại, không cam kết mọi cách diễn đạt đều bỏ model.
+
+## Giới hạn hỏi đáp trong tài liệu và bỏ hai nhãn nguồn — 2026-11-26
+
+- Build/restart API và frontend. Không đổi env, dữ liệu, model hoặc reindex. Trong tab tài liệu A, hỏi “Tóm tắt tài liệu B” sẽ nhận nhắc chỉ trả lời trong tài liệu đang mở, gợi ý mở tài liệu khác hoặc Hỏi đáp chung; không trả nội dung tài liệu B. Quay lại “Tóm tắt tài liệu này” tiếp tục hoạt động bình thường. Hỏi đáp chung vẫn chọn tài liệu khác theo quyền.
+- Câu trả lời mới và lịch sử không hiển thị badge “Có nguồn”/“Không đủ nguồn”; danh sách Nguồn trích dẫn và liên kết vẫn giữ. Các thông báo thiếu thông tin/phạm vi, lỗi, tiến trình và nút gửi lại vẫn còn. Không sửa dữ liệu câu trả lời đã lưu.
+- Browser QA trên production snapshot bằng API mock/synthetic: historical COMPLETED/NO_CONTEXT không badge, live hai trạng thái không badge, source link còn đúng href và mở danh sách được; 1440px/390px không tràn ngang, đã xem ảnh mobile. Browser đóng, frontend tạm trên3107 đã dừng và cổng giải phóng. Không đọc/ghi dữ liệu backend người dùng.
+
+## Bỏ lượt planner cho tóm tắt một tài liệu rõ ràng — 2026-11-26
+
+- Build/restart API, không cần cấu hình mới, migration hoặc reindex. Trong tab tài liệu READY, thử “Tóm tắt tài liệu này” hoặc nút gợi ý “Các điểm chính của tài liệu này là gì?”. Truy xuất/lập ngữ cảnh/sinh/citation vẫn chạy, chỉ bỏ inference diễn giải khi đã có đúng một ID nguồn và yêu cầu tự đủ nghĩa.
+- Log rag_timing có `interpretation_route: "selected_document_summary"`; không có các trường planner_ollama_* nếu không gọi planner. interpretation_ms vẫn có thể khác 0 do đọc lịch sử/metadata/quyền. Các câu có nguồn khác, nhiều nguồn hoặc yêu cầu phức tạp giữ cách xử lý cũ. “Tóm tắt lại” cho sinh lại, câu lặp giữ thông báo trùng hiện có.
+- Chưa thay model/context/token cap hoặc tự triển khai lên VPS. Chạy lại cùng câu hỏi/nguồn trên môi trường thực tế để so thời gian; không suy ra tổng latency dưới40s chỉ từ việc giảm một lượt model.
+- Nếu model đang cold, chi phí nạp có thể chuyển từ lượt diễn giải sang lượt sinh câu trả lời; không lấy toàn bộ interpretation_ms cũ trừ khỏi tổng để cam kết mức tiết kiệm thực tế.
+
+## Câu hỏi đầu trong tài liệu đang mở — 2026-11-26
+
+- Build/restart cả API và frontend để nhận thay đổi. Không đổi cấu hình/provider hoặc migration/reindex. Trong tab Hỏi đáp của tài liệu READY, thử “Nội dung chính là gì?” hoặc “Tóm tắt tài liệu này” trước khi có lịch sử. Backend dùng tên/mã đã kiểm tra quyền từ filters.document_ids, không chỉ cờ scoped. Không cần chờ tóm tắt nền hoàn tất.
+- Đổi sang tài liệu khác sẽ đặt lại instance hội thoại trong tab tài liệu; hội thoại cũ vẫn giữ trong lịch sử hệ thống, không xóa dữ liệu. Không tự chuyển nguồn ra ngoài scope nếu yêu cầu chỉ định nguồn khác; dùng trang Hỏi đáp chung để hỏi nhiều tài liệu. Tài liệu chưa READY hoặc mất quyền được chặn trước khi gửi metadata vào planner.
+
+## Giới hạn token hỏi đáp và đo throughput — 2026-11-26
+
+- Khởi động lại API sau build để áp dụng `RAG_PLANNER_MAX_OUTPUT_TOKENS=384` và `RAG_MAX_OUTPUT_TOKENS=768` theo mẫu. `.env` local đặt answer 512 cho GTX1650 4GB; giữ model/context/CPU/GPU đã cấu hình. Không tự triển khai VPS hoặc restart dịch vụ người dùng ở lượt này. Không migration/reindex, không thêm dependency.
+- Caps áp dụng mỗi lần gọi Ollama (gồm JSON/citation). Nếu tóm tắt nhiều nguồn cần dài hơn, tăng answer budget rồi restart API; không đổi chỉ `RAG_MAX_ANSWER_CHARS` vì đó là kiểm tra ký tự. Khi quá token, phản hồi chưa hoàn tất bị từ chối an toàn; yêu cầu ngắn hơn/chia nhỏ hoặc tăng budget. Không tự gọi lại cùng cap sau `done_reason=length`.
+- Đọc log mới: `planner_ollama_generated_tokens`/`planner_ollama_tokens_per_second` cho diễn giải; `ollama_generated_tokens`/`ollama_tokens_per_second` cho sinh phản hồi; `ollama_output_limit_hits` xác định đã chạm cap. `interpretation_ms`/`model_ms` vẫn gồm chi phí wrapper/chờ, không cộng chồng với duration Ollama. So sánh cùng câu hỏi/nguồn, phân biệt model cold/warm; không đo tốc độ khi test/build đang tranh CPU.
+- Smoke trên Ollama thật bằng nội dung synthetic: cap16 bị reject đúng kiểu và có counter16/hit1; JSON hoàn chỉnh 6 output tokens được chấp nhận với cap128. Chỉ xác minh cơ chế, không phải benchmark RAG hoặc bằng chứng đạt40s. Model do smoke nạp riêng đã unload; không dừng Ollama của người dùng.
+
+## Xử lý file và Ollama CPU/GPU — 2026-11-26
+
+- Build/restart API để bật worker tóm tắt riêng. Không cần sửa frontend hoặc đổi enum/API. Sau embedding, tài liệu READY ngay; tóm tắt có thể PENDING và tab hiện có sẽ poll tiếp. Khởi động tạo index `documents_summary_backlog` và chỉ queue summary cho tài liệu READY thiếu summary/DISABLED, không reindex vector. Summary FAILED không tự retry; reindex theo thao tác Admin hiện có sẽ tạo lượt summary mới. Giữ backup trước triển khai như thông thường.
+- Summary có lease riêng trong Mongo, cùng `PROCESSING_STALE_MINUTES`, `PROCESSING_SWEEP_INTERVAL_MS` và giới hạn `PROCESSING_MAX_RECOVERIES + 1` lượt; queue summary riêng một job/process. Crash phục hồi sau lease, không cần giữ trình duyệt. Summary không còn chặn hàng đợi lập chỉ mục, nhưng vẫn tranh tài nguyên Ollama nếu có nhiều tác vụ.
+- Log `document_processing_timing.stages_ms`, `document_pdf_tables_timing.duration_ms` và `document_summary_completed.duration_ms` để so sánh file cùng loại/kích thước. Phần trăm công đoạn không phải tỷ lệ thời gian. Không dùng `inspect:pipeline` thay benchmark toàn pipeline vì lệnh đó không chạy embedding/summary.
+- Cấu hình hỏi đáp/tóm tắt: `OLLAMA_CHAT_NUM_THREADS=0` tự chọn; `OLLAMA_CHAT_GPU_LAYERS=-1` auto offload, `0` CPU only, số dương giới hạn layer lên GPU; `OLLAMA_CHAT_KEEP_ALIVE_SECONDS=900` giữ model 15 phút. Truyền cho cả complete và native tool calls. Không cần ép CPU+GPU nếu model vừa VRAM; VPS không có GPU vẫn CPU. Không tăng context tùy tiện khi VRAM thấp.
+- Local 6 physical cores/GTX 1650 Max-Q 4GB: `.env` đặt threads 6, GPU layers -1, keepalive 900. Auto đã offload một phần model lên GPU trong benchmark synthetic; giữ auto vì một lần thử manual 16 layers không đủ xác nhận nhanh hơn. Không đổi model/context, không download model, không restart dịch vụ người dùng. Cần restart API để nhận cấu hình mới nếu không dùng dev watcher. VPS có số core khác nên giữ threads 0 hoặc đo lại.
+- Benchmark synthetic 41 token đầu ra, qwen3.5:4b Q4_K_M/context 8192: auto tổng 11.403s, load 6.255s, prompt 1.065s, generation 4.073s; manual16 tổng 9.434s, load 4.463s, prompt 1.042s, generation 3.922s. Không phải benchmark RAG/tài liệu thật, không hứa mọi câu dưới 40s. Các model nạp riêng cho kiểm thử đã được unload; dịch vụ Ollama của người dùng vẫn chạy.
+
+Tóm tắt 2026-11-25: build/restart API để áp dụng định dạng theo số nguồn thật (1: đoạn văn, 2+: bảng). C1/C2 là khóa nội bộ, không hiện dưới dạng nhãn trong answer mới; nguồn bên dưới vẫn liên kết tài liệu thật. Không migration/reindex. Các câu trả lời đã lưu trước thay đổi không bị ghi lại. Nếu thử lại cùng nhóm đã có bản tóm tắt, dùng “tóm tắt lại” kèm tên/mã để yêu cầu generation mới thay vì cảnh báo trùng. Dataset hai ca summary-06/summary-10 cập nhật từ bảng sang prose vì chỉ có một nguồn, theo yêu cầu mới.
+
+Nếu local không hỏi được dù API health trả OK, kiểm tra `http://127.0.0.1:11434/api/version` và model bằng `ollama ps`. Health API hiện chỉ xác nhận HTTP app, không xác nhận Ollama suy luận được. Ngày 2026-11-25 đã khôi phục runtime 0.40.18 vì engine `llama-server.exe`/DLL bị thiếu sau lượt gỡ trong upgrade.log. Không xóa thư mục model để sửa lỗi này. Ollama cần chạy cùng ứng dụng; sau khởi động lạnh, model có thể cần nạp trước khi trả lời. Mở web/API bằng `npm run dev` tại gốc dự án, URL local theo WEB_PORT (hiện 3001).
+
+## Thử Tesseract OCR local (2026-11-25)
+
+- Local `.env` đã chọn `OCR_PROVIDER=tesseract`, giữ các cấu hình/key Gemini để quay lại bằng `OCR_PROVIDER=gemini`. `OCR_ENABLED` giữ bật. Windows dùng `%LOCALAPPDATA%/Programs/AIHubTesseract/tesseract.exe`, data `%LOCALAPPDATA%/Programs/AIHubTesseract/tessdata-fast`; các đường dẫn đầy đủ chỉ nằm trong `.env` gitignored.
+- Trên Ubuntu VPS cài `sudo apt install tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng`, đặt `TESSERACT_EXECUTABLE=tesseract`, `TESSERACT_DATA_PATH=` để dùng thư mục mặc định của hệ điều hành. Kiểm tra `tesseract --list-langs` có vie/eng. Không chép đường dẫn Windows lên VPS.
+- Điểm thử ban đầu: `TESSERACT_LANGUAGES=vie+eng`, `TESSERACT_PSM=3`, `TESSERACT_THREADS=2`, `OCR_MAX_CONCURRENT_REQUESTS=1`, `TESSERACT_MAX_OUTPUT_BYTES=1048576`; vẫn dùng `OCR_TIMEOUT_MS` và `OCR_MAX_IMAGE_BYTES`. Không cần GPU, API key cloud hoặc npm package mới. Tăng thread/concurrency có thể tranh CPU với Ollama; đo trước khi đổi.
+- Khởi động lại backend sau đổi cấu hình. Thử một bản upload mới hoặc Admin re-extract riêng một tài liệu mẫu đã được phép; reindex giữ canonical cũ nên không chạy lại OCR. Không tự xử lý lại kho. API/quyền/READY và state machine không đổi.
+- Runtime thiếu hoặc ngôn ngữ không có báo `OCR_CONFIGURATION`, timeout báo `OCR_TIMEOUT`; không gửi sang cloud. Ảnh hỏng/output vượt budget báo `OCR_IMAGE_FAILED` theo luồng xử lý ảnh hiện có. Tesseract chỉ trả text cơ bản, không dựng lại bảng hoặc bố cục gốc và vẫn có thể sai dấu. Kết quả thử synthetic nằm ở `tmp/tesseract-trial/`, không phải bộ nghiệm thu trên dữ liệu thật hoặc so sánh trực tiếp Gemini.
+
+Tab Bản gốc Office (2026-11-24): cập nhật frontend để mở DOC/DOCX/XLS/XLSX cho cả Admin/User. Backend đã có `/documents/{id}/preview`; không migration/reindex. Host API cần LibreOffice và font tương ứng, với `LIBREOFFICE_EXECUTABLE` trỏ tới `soffice` hoặc executable thực tế. Máy Windows hiện tại đã có runtime LibreOffice 26.8.3.1 riêng trong `%LOCALAPPDATA%/Programs/AIHubLibreOffice`, `.env` local (gitignored) đã trỏ tới `program/soffice.exe`. Bản riêng được giải nén từ MSI chính thức đã kiểm tra SHA-256/chữ ký, không đổi Office mặc định hoặc PATH toàn máy. Đã chuyển thật và đọc được PDF từ cả DOC/DOCX/XLS/XLSX mẫu; kiểm thử API tự động vẫn dùng converter giả lập. Khởi động lại backend đang chạy để nhận `.env`; phiên cài đặt không mở server mới. Trên Ubuntu VPS vẫn cần cài LibreOffice riêng và cấu hình executable Linux, không chép đường dẫn Windows lên VPS. Giữ `PREVIEW_CONVERSION_TIMEOUT_MS`/`MAX_PREVIEW_BYTES` phù hợp; thiếu runtime hoặc conversion lỗi sẽ trả 503, UI vẫn cho tải bản gốc/xem Nội dung. Bản xem giữ bố cục qua PDF rendition, có thể khác font/ngắt trang/print area so với Microsoft Office.
+
 F07 chọn vùng danh sách: sau khi build/restart API, kiểm tra trong cùng phiên: `liệt kê các tài liệu` → `tạo bảng tóm tắt tài liệu từ số 1 đến số 4` → trả lại bốn tên/mã. Danh sách và vùng chọn rõ xử lý trực tiếp bằng backend; câu mở vẫn dùng planner. Nếu lần sinh lỗi, gửi lại tên/mã sẽ giữ thao tác/định dạng. Sau khi thành công, cùng nhóm/định dạng trả cảnh báo trùng; dùng `tóm tắt lại` kèm tên/mã để sinh lại. Hai lần generation sửa JSON dùng chung ngân sách timeout hiện có; không thêm cấu hình, dependency hoặc migration. Không bật lại hook review Gemini/Antigravity.
 
 ## Diễn giải hội thoại bằng model
@@ -17,8 +148,8 @@ Chạy `npm run test:rag-eval` tại gốc repo để kiểm tra 150 tình huố
 
 ## Chọn Gemini cho OCR cơ bản
 
-- Backend local chọn `OCR_ENABLED=true`, `OCR_PROVIDER=gemini` và `GEMINI_OCR_MODEL=gemini-3.5-flash-lite`. Key lấy từ secret `GEMINI_API_KEY` đã cấu hình ở backend. Áp dụng quy định xử lý dữ liệu của chủ tài liệu khi bật Gemini ở môi trường khác. Ảnh trang PDF cần OCR và ảnh nhúng DOCX thuộc phạm vi gửi tới provider.
-- Khởi động lại API sau khi đổi cấu hình. Đặt `OCR_PROVIDER=ollama` để quay lại Ollama vision. Embedding, tóm tắt và RAG duy trì Ollama. `OCR_MAX_CONCURRENT_REQUESTS` áp dụng cho cả hai provider và nên điều chỉnh theo giới hạn quota.
+- Có thể chọn `OCR_ENABLED=true`, `OCR_PROVIDER=gemini` và `GEMINI_OCR_MODEL=gemini-3.5-flash-lite`. Local hiện thử Tesseract theo mục trên. Key Gemini lấy từ secret `GEMINI_API_KEY` đã cấu hình ở backend. Áp dụng quy định xử lý dữ liệu của chủ tài liệu khi bật Gemini ở môi trường khác. Ảnh trang PDF cần OCR và ảnh nhúng DOCX thuộc phạm vi gửi tới provider.
+- Khởi động lại API sau khi đổi cấu hình. Đặt `OCR_PROVIDER=ollama` để quay lại Ollama vision. Embedding, tóm tắt và RAG duy trì Ollama. `OCR_MAX_CONCURRENT_REQUESTS` áp dụng cho cả ba provider, điều chỉnh theo quota cloud hoặc tài nguyên CPU/GPU local.
 - Đổi provider áp dụng với tác vụ OCR chạy sau khi nạp cấu hình. Tài liệu đã xử lý chỉ cần re-extract riêng khi muốn tạo lại nội dung OCR. Reindex dùng canonical content sẵn có.
 
 ## Lịch sử Hỏi đáp và trạng thái hook review
@@ -338,7 +469,7 @@ Lưu ý bảo mật: một credential có dạng thật từng xuất hiện tro
 
 ### Vận hành F06
 
-- API vẫn cung cấp `GET /api/v1/search` với ba mode `KEYWORD`, `SEMANTIC`, `HYBRID` để giữ tương thích backend. UI nhiều tài liệu cũ không còn điểm vào; `/search` và `/admin/search` chuyển hướng về kho tương ứng. Trang chi tiết `READY` mở mặc định ở `Xem văn bản có liên kết`; tìm keyword tương đối/tuyệt đối chỉ xuất hiện tại chế độ này. Chỉ PDF hiển thị thêm `Xem văn bản gốc`.
+- API vẫn cung cấp `GET /api/v1/search` với ba mode `KEYWORD`, `SEMANTIC`, `HYBRID` để giữ tương thích backend. UI nhiều tài liệu cũ không còn điểm vào; `/search` và `/admin/search` chuyển hướng về kho tương ứng. Trang chi tiết `READY` mở mặc định ở `Nội dung`; tìm keyword tương đối/tuyệt đối chỉ xuất hiện tại chế độ này. Tab `Bản gốc` hỗ trợ PDF/DOC/DOCX/XLS/XLSX ở Admin/User.
 - Startup tạo text index `documents_search_text` trên mã/tiêu đề/mô tả và `document_chunks_search_text` trên nội dung với `default_language: none` để không stem sai tiếng Việt. Cả Search F06 và từ khóa trong `GET /documents` dùng lại `documents_search_text`; không tạo text index thứ hai trên collection `documents`.
 - Semantic/hybrid dùng Atlas Vector Search index `MONGODB_VECTOR_INDEX` mô tả ở F04. Filter `document_id` phải tồn tại trong definition; API luôn lấy danh sách document `READY` có quyền trước rồi đưa danh sách đó vào keyword và vector retrieval.
 - `SEARCH_KEYWORD_CANDIDATES`, `SEARCH_VECTOR_CANDIDATES`, `SEARCH_RRF_K`, `EMBEDDING_DIMENSIONS`, `GEMINI_EMBEDDING_MODEL` và `SEARCH_RATE_LIMIT_PER_MINUTE` phải khớp môi trường. Keyword vẫn dùng được khi Gemini lỗi; semantic/hybrid trả `503 DEPENDENCY_UNAVAILABLE`.
@@ -423,7 +554,7 @@ Cập nhật chẩn đoán credit: quota_exceeded nghĩa hạn mức khả dụn
 - `PDF_TABLE_EXTRACTION_TIMEOUT_MS=60000`: giới hạn một lần gọi helper Camelot; timeout dùng layout parser hiện có. OCR vẫn theo cấu hình riêng. Checkpoint extraction lưu sau khi bóc tách xong toàn tài liệu; nếu bị tắt giữa extraction thì phải bóc tách lại. Embedding checkpoint theo từng batch, tái dùng chỉ khi hash/model/dimensions hợp lệ.
 - Host API, MongoDB và private storage phải bền vững/hoạt động. Máy chủ sleep/tắt thì Node không thể tiếp tục chạy; tác vụ chờ khi host sống lại và lease hết hạn để được recover. Dùng host chạy liên tục cho file lớn. Không tự đổi gói hosting hoặc triển khai trong lượt này. Cần đo thời gian/RAM trên file lớn thật; chưa có số liệu tốc độ trước/sau để cam kết hệ số tăng tốc.
 - Upload có byte progress riêng; sau 100% byte có thể còn chờ server lưu tệp. Danh sách và chi tiết Admin hiển thị processing percent theo stage cùng đơn vị thật; đây là estimate công việc, không phải ETA. Sau nhận tệp có thể rời trang/đăng xuất, không giữ trình duyệt để duy trì job.
-- Tab Nội dung Admin/User tự dàn lại bản đọc từ canonical: heading/mục lục/nhóm trang/bảng, hiển thị thêm từng 8 mục; tìm kiếm mở mọi mục để giữ navigation. Không sửa tệp gốc/raw/canonical hoặc tạo revision mới, nên tài liệu READY cũ có giao diện mới ngay. UI đọc public không bật reflow này.
+- Tab Nội dung Admin/User của PDF/DOC/DOCX hiển thị trang giấy liên tục theo nguồn, bỏ nhóm Mục/mục lục do UI tạo; giữ định dạng trích xuất có giới hạn responsive, hiển thị thêm từng 8 trang. Tìm kiếm mở mọi trang hoặc tới trang chứa ID nguồn/alias để giữ navigation. XLS/XLSX giữ chọn sheet; UI public không bật chế độ này. Build/restart frontend để nhận giao diện mới; tài liệu READY cũ dùng ngay định dạng đang lưu, không cần reprocess/reindex hoặc tạo revision. Nếu parser/OCR chưa lưu căn lề/cỡ chữ, viewer dùng kiểu đọc mặc định, không thể khôi phục bố cục chưa có trong canonical.
 ## OCR CPU/GPU — 2026-11-10
 
 - Restart API để áp dụng pipeline và `.env` OCR mới. Không restart/đổi cấu hình toàn hệ thống Ollama hoặc tải thêm model. Model giữ `qwen3.5:4b` theo cấu hình local có sẵn.
@@ -432,3 +563,60 @@ Cập nhật chẩn đoán credit: quota_exceeded nghĩa hạn mức khả dụn
 - Giữ giới hạn trang/ảnh và độ phân giải JPEG hiện có. Không đổi OCR prompt, không viết lại/chỉnh nghĩa nội dung. Context nhỏ có thể không đủ cho trang dày: `done_reason=length` bị từ chối để không lưu text thiếu; tăng OCR_CONTEXT_LENGTH rồi xử lý lại nếu gặp trường hợp này.
 - Đã thử local với ảnh chữ tổng hợp tự tạo, không gửi nội dung doanh nghiệp: lượt đầu khoảng 17,9s gồm nạp model, các lượt nóng khoảng 1,1–1,8s. Đây không phải đo trước/sau cùng trạng thái. PDF scan tổng hợp 2 trang JPEG đi qua extractor/Ollama thật nhận đúng marker 2/2 trang, các lượt khoảng 3,9–9,3s (gồm renderer/import và bước helper). `ollama ps` báo 50% CPU/50% GPU, context4096; nvidia-smi khoảng2621MiB VRAM. Không coi đây là benchmark cho file lớn thực tế.
 - Script thử cục bộ ở `tmp/ocr-runtime-smoke.cjs` (ignored, không cần deploy); đọc cấu hình local, tạo ảnh/PDF thử và chỉ in số liệu/marker đúng-sai, không log text hoặc secret. Bộ render OCR dùng PDF.js hiện có mở lazy một lần/file, đóng sau drain; tránh lỗi legacy JPEG `Image is not defined`.
+## Bật OpenAI hiểu ngữ cảnh, Ollama trả lời — 2026-11-30
+
+Trong `.env` ở thư mục gốc (chỉ backend), cấu hình:
+
+```dotenv
+RAG_SEMANTIC_PLANNER_ENABLED=true
+RAG_PLANNER_PROVIDER=auto
+OPENAI_API_KEY=
+OPENAI_PLANNER_MODEL=gpt-6-luna
+OPENAI_PLANNER_TIMEOUT_MS=10000
+OPENAI_PLANNER_MAX_OUTPUT_TOKENS=1024
+```
+
+Dán key sau dấu `=` của OPENAI_API_KEY bằng editor trên máy, không gửi key trong chat. Local đã thêm các mục còn thiếu; không ghi đè key/cấu hình có sẵn. Khởi động lại backend sau chỉnh `.env`; chạy bản dist thì build API trước. Frontend không cần key. Model phải khả dụng với tài khoản và hỗ trợ Responses API, JSON mode, reasoning low. Nếu tài khoản báo model unavailable thì đổi model phù hợp; không tự thay model hay đoán hạn mức. API có thể phát sinh phí. Blank key ở auto tiếp tục Ollama; `RAG_PLANNER_PROVIDER=ollama` quay về hoàn toàn local.
+
+OpenAI chỉ nhận câu hỏi/lịch sử câu hỏi, trạng thái và tên/mã tài liệu đã lọc quyền. Không nhận chunk hoặc câu trả lời cũ. Những tham chiếu như “ý thứ hai trong câu trả lời” có thể phải làm rõ khi không còn câu trả lời cũ ở remote planner. `store:false` không đồng nghĩa zero retention.
+
+Chạy `npm run benchmark:planner -- both` tại root để đo cùng câu giả lập, không khởi động server hoặc truy cập MongoDB. Có thể dùng `ollama` hay `openai` thay both. Xem JSON trong `tmp/planner-benchmark/`; không có key thì ghi not_run. Đo này chỉ bao gồm diễn giải, không bao gồm retrieval/sinh câu trả lời. Kiểm thử toàn luồng trên UI cần so sánh nhiều câu tương đương bằng `rag_timing`: `planner_provider`, `planner_model`, `planner_openai_request_ms`, `interpretation_ms`, `model_ms`, `total_ms`. Shortcut không có planner_provider vì không gọi model. Tổng thời gian vẫn phụ thuộc Ollama CPU/GPU, độ dài ngữ cảnh và câu trả lời; không bảo đảm dưới 10 giây.
+## OpenAI sinh toàn bộ câu trả lời và tóm tắt — 2026-11-30
+
+Phần này mở rộng hướng dẫn planner-only bên trên theo ADR-043. Local đã giữ nguyên key và bật:
+
+```dotenv
+RAG_LLM_PROVIDER=openai
+RAG_PLANNER_PROVIDER=openai
+AI_SUMMARY_PROVIDER=openai
+OPENAI_CHAT_MODEL=gpt-6-luna
+OPENAI_CHAT_TIMEOUT_MS=45000
+OPENAI_CHAT_MAX_OUTPUT_TOKENS=2048
+OPENAI_TOOL_REASONING_EFFORT=none
+```
+
+Giữ `OPENAI_API_KEY` private trong `.env` backend. `OPENAI_PLANNER_MODEL`, timeout và budget của planner vẫn độc lập. Example mặc định vẫn Ollama để clone repo không tự phát sinh API traffic. Text/JSON cần model hỗ trợ Responses reasoning low; function tools cần Chat Completions và effort đã chọn (gpt-6-luna dùng none, đã kiểm tra thật).
+
+Khởi động lại backend để áp dụng. Nếu đang dùng `npm run dev`, dừng rồi chạy lại cả lệnh này: launcher nạp `.env` và truyền env cho tiến trình con, watcher reload source có thể tiếp tục dùng giá trị cũ. Nếu chạy dist, `npm run build --workspace @document-rag/api` trước khi chạy lại server. Bản dist API của lượt này đã build. Kiểm tra `server_started.llm_provider=openai`, `planner_provider=openai`, `summary_provider=openai`; `rag_timing` có `llm_provider=openai`, `llm_model` và các số đo `openai_*` khi có gọi API. Mở Hỏi mới hoặc hỏi “tóm tắt lại” để đo request mới thay vì dùng tác vụ/câu trả lời đã có trong lịch sử.
+
+Embedding và chỉ mục hiện tại giữ nguyên, không cần reindex; vẫn cần Ollama cho embedding khi upload/search. OCR/TTS giữ provider cũ. Chunk/ngữ cảnh và lịch sử hợp lệ sẽ gửi OpenAI; không gửi credential hay file gốc; store:false không là zero retention. Không tự sinh lại lịch sử/ai_summary cũ chỉ vì đổi model. Quay lại local bằng cả ba cờ `RAG_LLM_PROVIDER=ollama`, `RAG_PLANNER_PROVIDER=ollama`, `AI_SUMMARY_PROVIDER=ollama` rồi khởi động lại.
+
+Đã gọi thật API bằng dữ liệu giả lập, không đọc MongoDB/tài liệu doanh nghiệp: Responses sinh câu trả lời JSON đạt trong 7.307 ms (298 output tokens) và lượt sau 2.534 ms (140 output tokens); tool call 4.003 ms và nhận kết quả tool 4.828 ms. Đây là các mẫu nhỏ khác độ dài output, không phải so sánh latency toàn RAG trên cùng tài liệu production. Báo cáo `tmp/openai-generation-live.json`. Planner riêng cũng đạt khoảng 5.058 ms trong `tmp/planner-benchmark/1796056450641.json`. Tổng latency phụ thuộc độ dài/các bước, không bảo đảm mọi câu dưới 10 giây.
+
+Đã kiểm tra tiếp đúng RagService (nhận diện selected-document summary, dựng prompt, gọi API, kiểm tra và lưu citation) với repository giả lập: tổng 2.444 ms, input 675/output 123 tokens, COMPLETED và một citation hợp lệ. Báo cáo `tmp/openai-rag-live.json`; có thể chạy lại `node tmp/validate-openai-rag.cjs` khi helper local còn tồn tại, sẽ phát sinh API usage. Không gọi MongoDB hoặc lấy nội dung doanh nghiệp; thời gian thực tế còn phụ thuộc database và tài liệu được chọn.
+## Tải bản mới và lịch sử tệp — 2026-12-02
+
+Admin vào Kho tài liệu → mở tài liệu → **Phiên bản tài liệu**. Nhập nhãn mới (ví dụ2.0), chọn PDF/DOC/DOCX/XLS/XLSX và bấm tải lên. ID/mã/metadata/quyền/quan hệ/link hiện có không đổi; bản mới đi qua PENDING → PROCESSING → READY. Trong lúc đó không hỏi đáp/search bản chưa lập chỉ mục. Worker nền có thể khôi phục enqueue từ backlog nếu queue tạm lỗi. UI không cho thay tiếp khi đang xử lý; lỗi409 cần tải lại trang rồi kiểm tra bản hiện tại trước gửi lại.
+
+Trong dialog, lịch sử hiển thị current trước, các bản cũ sau. Chỉ Admin tải được historical originals, kể cả tệp cũ khi bản mới chưa READY. Đây là lưu tệp gốc, không phải snapshot toàn bộ chỉnh sửa text/AI/audio. Muốn quay về nội dung cũ, tải file lịch sử rồi upload dưới nhãn mới; không có thao tác restore tự động. Các link chia sẻ hiện có theo tài liệu hiện tại khi READY, không cấp quyền xem lịch sử. Lưu nhiều bản làm tăng dung lượng storage. Xóa tài liệu xóa cả current/archive; storage lỗi giữ tombstone/keys để retry.
+
+Không thêm dependency, biến môi trường, collection hoặc migration. Deploy API/frontend/contracts cùng bản; khởi động lại backend nếu dùng dist. Dữ liệu cũ coi file_revision=0. Không tự thay phiên bản hay xử lý lại tài liệu doanh nghiệp trong lượt triển khai này. RAG đã chặn history/source của file cũ; lịch sử câu trả lời cũ có thông báo hỏi lại.
+
+Tóm tắt dài đã dùng candidate trải theo chunk_count: đầu/giữa/cuối (đầu/cuối khi chỉ có2slot), vẫn giới hạn ngân sách hiện có; chưa phải tóm tắt phân cấp toàn văn. Không thêm API call để thực hiện lấy mẫu. Các số đo chất lượng trên model/tài liệu doanh nghiệp thật vẫn cần bộ đánh giá riêng, không suy ra từ regression giả lập.
+## Nội dung cuộn liên tục — 2026-12-02
+
+Ở trang chi tiết User/Admin, chọn Nội dung để đọc bản chữ đã xử lý từ đầu đến cuối, không cần chọn “Xem nội dung trích xuất” hoặc bấm Xem tiếp. Bản đọc giữ đoạn, tiêu đề, bảng, ảnh và liên kết đã gắn. Dùng ô Tìm trong tài liệu, chọn khớp tương đối/tuyệt đối rồi Tìm kiếm: highlight hiện trực tiếp, Trước/Sau chuyển giữa các vị trí; Xóa chỉ bỏ bộ lọc/tô sáng. Tab Bản gốc dùng khi cần hình thức của tệp PDF/Office. XLS/XLSX vẫn chọn sheet như trước.
+
+Thay đổi frontend, không cần cài thư viện, migration hoặc xử lý lại file. Restart/build frontend khi triển khai. Không thay text/chunk/embedding hoặc API/quyền. Nội dung hiển thị phụ thuộc kết quả trích xuất/OCR hiện có; không lấy PDF gốc để thay thế khi văn bản thiếu. Các endpoint rendition/source-reading cũ còn nguyên, nhưng không còn là mặc định của tab Nội dung.
+
+Bổ sung 2026-12-03: đoạn văn trong Nội dung nối các xuống dòng mềm của nguồn, giữ dòng trống/ngắt đoạn và các vùng danh sách/bảng/chữ ký nhận diện được. Chữ tự xuống dòng theo màn hình, không kéo tràn ngang. Áp dụng ngay khi tải lại frontend, không cần upload hay lập chỉ mục lại; nguồn/canonical và Bản gốc không thay đổi. Nếu parser đã tách từng dòng thành block độc lập và không giữ geometry đáng tin cậy, không tự gộp vì có thể làm sai các đoạn/vùng ký.

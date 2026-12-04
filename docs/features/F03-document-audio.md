@@ -1,5 +1,15 @@
 # F03.3 — Phiên bản âm thanh của tài liệu
 
+## Engine duy nhất: VieNeu — ADR-050, 2026-12-04
+
+Chỉ voice vieneu__<id> của catalogue cấu hình được tạo mới/tạo lại. Không có lựa chọn ElevenLabs/Piper hoặc fallback. Legacy environment flags/keys bị bỏ qua, không còn kích hoạt engine/validation khởi động. Bản WAV/MP3 đã lưu vẫn phát theo cùng ACL/grant và không gọi generation engine. Khi VieNeu tắt thì can_generate=false, catalogue rỗng nhưng các bản đã lưu vẫn nghe được. Standalone /speech/voices và /documents/{id}/speech không còn mount (404); UI dùng Audio Version endpoints hiện có.
+
+## Chọn bản vừa tạo và chống phản hồi cũ — 2026-12-04
+
+- POST thành công giữ đúng audioId đã được server nhận. Khi polling thấy bản đó READY, select/player chuyển sang bản mới; không tự phát. Trong lúc tạo vẫn có thể nghe bản cũ; nếu người dùng chủ động đổi lựa chọn thì không tự giành lại lựa chọn đó khi hoàn tất.
+- Tạo thất bại giữ bản READY cũ và thông báo lỗi. Khi đổi tài liệu/token, response cũ không thay thế status/voice/selection/busy của tài liệu hiện tại; GET đến muộn không ghi đè GET mới. Không tự gửi lại POST, không gọi engine khi nghe; contract/lifecycle/backend ACL không đổi.
+- Nghiệm thu local bằng VieNeu thật với câu/tài liệu synthetic: tạo/lưu/đọc lại2section READY không partial, WAV được browser decode/phát/tạm dừng/đổi tốc độ. ElevenLabs không bị gọi trong kiểm tra runtime, không sửa bản âm thanh doanh nghiệp.
+
 ## Điều chỉnh điều khiển Audio — 2026-11-06
 
 - Theo yêu cầu mới nhất, gỡ phần Đọc bằng trình duyệt khỏi tab Âm thanh ở cả Admin/User, thay thế quyết định bật Web Speech bên dưới. Tab chỉ quản lý/nghe Audio Version đã lưu; tiến độ tạo giữ nguyên. Không truyền raw text/structured content vào DocumentAudioPlayer cho Web Speech nữa.

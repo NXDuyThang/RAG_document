@@ -1,3 +1,4 @@
+import { PlainTextExtractor } from "./PlainTextExtractor";
 import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import WordExtractor from "word-extractor";
@@ -66,7 +67,7 @@ function structuredTextFromHtml(value: string): string {
   return normalizeExtractedText(withLineBreaks).split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
 }
 export class PdfTextExtractor implements TextExtractor {
-  constructor(private readonly ocr?: OcrProvider, private readonly ocrConfig: { maxPages: number; minTextCharacters: number; prefetchPages?: number } = { maxPages: 20, minTextCharacters: 40 }, private readonly tableTimeoutMs = 60000) {}
+  constructor(private readonly ocr?: OcrProvider, private readonly ocrConfig: { maxPages: number; minTextCharacters: number; prefetchPages?: number } = { maxPages: 20, minTextCharacters: 40 }, private readonly tableTimeoutMs = 60000, private readonly log: (event: Record<string, unknown>) => void = () => undefined) {}
   async extract(documentId: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress): Promise<ExtractedDocument> {
     const pages: string[] = [];
     const structuredPages: import("./types").StructuredPage[] = [];
@@ -83,24 +84,25 @@ export class PdfTextExtractor implements TextExtractor {
         scriptPath = path.join(process.cwd(), "apps/api/src/scripts/extract_tables.py");
     }
 
-    try {
+    // Start table discovery while PDF.js opens the file and reads the first page.
+    // Join before consuming any table boxes so extraction/reading order stays intact.
+    const tableStartedAt = Date.now();
+    let tableStatus = "fallback";
+    const tablesReady = (async () => { try {
       await fs.promises.writeFile(tempPdfPath, content);
       const { stdout } = await execFileAsync(pythonExecutable, [scriptPath, tempPdfPath], { maxBuffer: 50 * 1024 * 1024, timeout: this.tableTimeoutMs, windowsHide: true });
       const jsonString = stdout.split('\n').map(l => l.trim()).filter(l => l.startsWith('{')).pop() || "{}";
       const parsed = JSON.parse(jsonString);
       if (parsed.success) {
         camelotTables = parsed.tables;
-        console.log(`Camelot extracted ${camelotTables.length} tables.`);
-      } else if (parsed.error) {
-        console.warn("Camelot extraction failed:", parsed.error);
+        tableStatus = "completed";
       }
     } catch {
       console.warn("Camelot unavailable or timed out; using PDF layout extraction.");
     } finally {
-      if (fs.existsSync(tempPdfPath)) {
-        await fs.promises.unlink(tempPdfPath);
-      }
-    }
+      await fs.promises.unlink(tempPdfPath).catch(() => undefined);
+      this.log({ event: "document_pdf_tables_timing", document_id: documentId.id, duration_ms: Date.now() - tableStartedAt, status: tableStatus, table_count: camelotTables.length });
+    } })();
 
     try { await pdfParse(content, {
       pagerender: async (pageData: any) => {
@@ -124,6 +126,7 @@ export class PdfTextExtractor implements TextExtractor {
         });
 
         const pageNumber = structuredPages.length + 1;
+        await tablesReady;
         const tablesOnPage = camelotTables.filter(t => parseInt(t.page) === pageNumber);
 
         function isItemInTable(item: any, bbox: [number, number, number, number]) {
@@ -259,7 +262,7 @@ export class PdfTextExtractor implements TextExtractor {
         } else await finishPage();
         return "";
       }
-    }); } finally { try { await ocrPipeline?.drain(); } finally { await ocrRenderer?.close(); } }
+    }); } finally { try { await tablesReady; await ocrPipeline?.drain(); } finally { await ocrRenderer?.close(); } }
 
     const blocks = pages.map((text, index) => ({ 
       content: normalizeExtractedText(text), 
@@ -676,4 +679,4 @@ export class XlsxTextExtractor implements TextExtractor {
   } 
 }
 
-export class DefaultTextExtractor implements TextExtractor { constructor(private readonly pdf = new PdfTextExtractor(), private readonly docx = new DocxTextExtractor(), private readonly doc = new DocTextExtractor(), private readonly xlsx = new XlsxTextExtractor()) {} extract(document: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress) { if (document.file_type === "PDF") return this.pdf.extract(document, content, onProgress); if (document.file_type === "DOCX") return this.docx.extract(document, content, onProgress); if (document.file_type === "DOC") return this.doc.extract(document, content); if (document.file_type === "XLS" || document.file_type === "XLSX") return this.xlsx.extract(document, content); throw new Error(`Unsupported file type: ${document.file_type}`); } }
+export class DefaultTextExtractor implements TextExtractor { constructor(private readonly pdf = new PdfTextExtractor(), private readonly docx = new DocxTextExtractor(), private readonly doc = new DocTextExtractor(), private readonly xlsx = new XlsxTextExtractor()) {} extract(document: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress) { if (document.file_type === "TXT" || document.file_type === "MD") return new PlainTextExtractor().extract(document, content); if (document.file_type === "PDF") return this.pdf.extract(document, content, onProgress); if (document.file_type === "DOCX") return this.docx.extract(document, content, onProgress); if (document.file_type === "DOC") return this.doc.extract(document, content); if (document.file_type === "XLS" || document.file_type === "XLSX") return this.xlsx.extract(document, content); throw new Error(`Unsupported file type: ${document.file_type}`); } }

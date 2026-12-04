@@ -2,7 +2,21 @@ import crypto from "crypto";
 import type { DocumentRecord } from "../../src/domain/documents/types";
 import { DocumentSummaryGenerator } from "../../src/domain/processing/DocumentSummaryGenerator";
 import { ProcessingService } from "../../src/domain/processing/ProcessingService";
+import { DefaultTextExtractor } from "../../src/domain/processing/TextExtractor";
 import type { ChunkRecord, ProcessingClaim, ProcessingRepository } from "../../src/domain/processing/types";
+
+test.each(["TXT", "MD"] as const)("processes %s with the real text extractor and indexes canonical content", async file_type => {
+  const { service, repository, document } = fixture([[1, 2, 3]]);
+  const content = Buffer.from("Nội dung tài liệu nội bộ.");
+  Object.assign(document, { file_type, checksum_sha256: crypto.createHash("sha256").update(content).digest("hex") });
+  const internals = service as unknown as { storage: { read: () => Promise<Buffer> }; extractor: DefaultTextExtractor };
+  internals.storage.read = async () => content; internals.extractor = new DefaultTextExtractor();
+  repository.saveExtraction = jest.fn(async () => undefined);
+  await service.process(document.id);
+  expect(repository.completed).toBe(true); expect(repository.error).toBeUndefined();
+  expect(repository.chunks.map(chunk => chunk.content).join(" ")).toContain("Nội dung tài liệu nội bộ");
+  expect(repository.saveExtraction).toHaveBeenCalled();
+});
 
 test("renews the worker lease during a long extraction without an authenticated request", async () => {
   jest.useFakeTimers();
@@ -145,11 +159,31 @@ test("force-normalizes retained raw table rows during content reindex", async ()
 });
 test.each([[[[1, 2]], "EMBEDDING_INVALID"], [[[1, Number.NaN, 3]], "EMBEDDING_INVALID"], [[], "EMBEDDING_COUNT_INVALID"]])("rejects invalid embeddings and removes partial chunks", async (vectors, code) => { const { service, repository } = fixture(vectors as number[][]); await service.process("64c000000000000000000001"); expect(repository.completed).toBe(false); expect(repository.error?.code).toBe(code); expect(repository.chunks).toEqual([]); });
 test("recovers expired leases and returns only pending document ids", async () => { const { service, repository } = fixture([[1, 2, 3]]); repository.markStale = jest.fn(async () => 2); repository.listPendingIds = jest.fn(async () => ["pending-1", "pending-2"]); await service.recoverOnStartup(); await expect(service.pendingDocumentIds()).resolves.toEqual(["pending-1", "pending-2"]); expect(repository.markStale).toHaveBeenCalledWith(expect.any(Date), 3); });
-test("does not queue summary backfill when AI summary is disabled", async () => { const { service, repository } = fixture([[1, 2, 3]]); repository.requestMissingSummaryReindexes = jest.fn(async () => ["old-document"]); await expect(service.prepareMissingSummaries()).resolves.toEqual([]); expect(repository.requestMissingSummaryReindexes).not.toHaveBeenCalled(); });
+test("does not queue summary backfill when AI summary is disabled", async () => { const { service, repository } = fixture([[1, 2, 3]]); repository.queueMissingSummaries = jest.fn(async () => ["old-document"]); await expect(service.prepareMissingSummaries()).resolves.toEqual([]); expect(repository.queueMissingSummaries).not.toHaveBeenCalled(); });
 test("queues summary backfill when AI summary is enabled", async () => {
   const { service, repository } = fixture([[1, 2, 3]]);
-  repository.requestMissingSummaryReindexes = jest.fn(async () => ["old-document"]);
+  repository.queueMissingSummaries = jest.fn(async () => ["old-document"]);
   (service as unknown as { summaryGenerator: DocumentSummaryGenerator }).summaryGenerator = new DocumentSummaryGenerator(undefined, { enabled: true, model: "test", timeoutMs: 1_000, maxInputChars: 1_000, maxOutputChars: 500 });
   await expect(service.prepareMissingSummaries()).resolves.toEqual(["old-document"]);
-  expect(repository.requestMissingSummaryReindexes).toHaveBeenCalledTimes(1);
+  expect(repository.queueMissingSummaries).toHaveBeenCalledTimes(1);
+});
+
+test("logs per-stage timing without document content or prompts", async () => {
+  const log = jest.fn();
+  const { service, document } = fixture([[1, 2, 3]], log);
+  await service.process(document.id);
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: "document_processing_timing", total_ms: expect.any(Number), stages_ms: expect.objectContaining({ READING: expect.any(Number), EXTRACTING: expect.any(Number), CHUNKING: expect.any(Number), EMBEDDING: expect.any(Number) }) }));
+  expect(JSON.stringify(log.mock.calls)).not.toContain("Một hai ba bốn");
+});
+
+test("a summary enqueue failure does not revert an indexed READY document", async () => {
+  const log = jest.fn();
+  const { service, repository, document } = fixture([[1, 2, 3]], log);
+  const internals = service as unknown as { summaryGenerator: DocumentSummaryGenerator; onIndexed: () => Promise<void> };
+  internals.summaryGenerator = new DocumentSummaryGenerator(undefined, { enabled: true, model: "test", timeoutMs: 1000, maxInputChars: 1000, maxOutputChars: 100 });
+  internals.onIndexed = async () => { throw new Error("queue unavailable"); };
+  await service.process(document.id);
+  expect(repository.completed).toBe(true);
+  expect(repository.error).toBeUndefined();
+  expect(log).toHaveBeenCalledWith({ event: "document_summary_enqueue_deferred", document_id: document.id });
 });

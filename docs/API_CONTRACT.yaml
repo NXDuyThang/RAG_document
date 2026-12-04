@@ -594,6 +594,154 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /document-submissions:
+    get:
+      tags: [Documents]
+      operationId: listDocumentSubmissions
+      summary: Bản gửi riêng của người dùng; Admin xem mọi bản gửi
+      description: Owner chỉ thấy bản chưa duyệt/từ chối/hủy và bản đã duyệt hiện còn quyền CONSUME. Lọc ACL trước phân trang và tổng số. No-store.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/DocumentStatus' } }
+      responses:
+        '200':
+          description: Danh sách bản gửi đã lọc quyền
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [Documents]
+      operationId: submitDocumentForReview
+      summary: Tài khoản ACTIVE gửi tài liệu chờ Admin duyệt
+      description: Cùng validation upload hiện có. Chưa enqueue/OCR/AI; trạng thái PENDING_REVIEW. created_by từ JWT. RESTRICTED proposal chỉ người gửi. Rate limit theo tài khoản trước nhận tệp. Unique checksum/code dùng chung kho, lỗi trùng không trả thông tin tài liệu khác.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, title, category_id, department_id, access_level]
+              properties:
+                file: { type: string, format: binary, description: PDF/DOC/DOCX/XLS/XLSX hoặc TXT/MD UTF-8 theo giới hạn cấu hình }
+                title: { type: string, minLength: 1, maxLength: 300 }
+                document_code: { type: string, maxLength: 100 }
+                description: { type: string, maxLength: 2000 }
+                category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+                department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+                access_level: { $ref: '#/components/schemas/AccessLevel' }
+                allowed_department_ids: { type: string, description: Danh sách ID phân cách dấu phẩy; backend bỏ qua trong proposal }
+                allowed_user_ids: { type: string, description: Danh sách ID phân cách dấu phẩy; backend bỏ qua và chỉ giữ owner nếu RESTRICTED }
+                version: { type: string, maxLength: 50, description: Tương thích client cũ; bản đầu luôn được server gán v1 }
+      responses:
+        '201': { $ref: '#/components/responses/SubmissionSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { description: Tệp vượt MAX_UPLOAD_BYTES }
+        '415': { description: Định dạng/nội dung tệp không hợp lệ }
+        '429': { description: Vượt SUBMISSION_RATE_LIMIT_PER_15_MINUTES, có Retry-After }
+  /document-submissions/{documentId}:
+    patch:
+      tags: [Documents]
+      operationId: editPendingDocumentSubmission
+      summary: Owner hoặc Admin sửa metadata bản đang chờ duyệt
+      parameters:
+        - { name: documentId, in: path, required: true, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_updated_at, title, category_id, department_id, access_level]
+              properties:
+                expected_updated_at: { type: string, format: date-time }
+                title: { type: string, minLength: 1, maxLength: 300 }
+                document_code: { type: string, maxLength: 100 }
+                description: { type: string, maxLength: 2000 }
+                category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+                department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+                access_level: { $ref: '#/components/schemas/AccessLevel' }
+      responses:
+        '200': { $ref: '#/components/responses/SubmissionSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /document-submissions/{documentId}/review:
+    post:
+      tags: [Documents]
+      operationId: reviewDocumentSubmission
+      summary: Admin duyệt hoặc từ chối bản gửi theo snapshot
+      x-required-roles: [ADMIN]
+      description: APPROVED chuyển PENDING cùng ACL và metadata duyệt nguyên tử, sau đó enqueue; queue lỗi giữ PENDING cho sweep. REJECTED bắt buộc reason. Không duyệt lại hoặc duyệt sau edit/hủy từ snapshot cũ.
+      parameters:
+        - { name: documentId, in: path, required: true, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_updated_at, decision]
+              properties:
+                expected_updated_at: { type: string, format: date-time }
+                decision: { type: string, enum: [APPROVED, REJECTED] }
+                reason: { type: string, maxLength: 2000, description: Bắt buộc không trống khi REJECTED }
+                access_level: { $ref: '#/components/schemas/AccessLevel' }
+                allowed_department_ids: { type: array, maxItems: 100, items: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+                allowed_user_ids: { type: array, maxItems: 100, items: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/SubmissionSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /document-submissions/{documentId}/withdraw:
+    post:
+      tags: [Documents]
+      operationId: withdrawDocumentSubmission
+      summary: Owner hoặc Admin hủy bản gửi đang chờ, giữ tệp riêng
+      parameters:
+        - { name: documentId, in: path, required: true, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_updated_at]
+              properties:
+                expected_updated_at: { type: string, format: date-time }
+      responses:
+        '200': { $ref: '#/components/responses/SubmissionSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /document-submissions/{documentId}/download:
+    get:
+      tags: [Documents]
+      operationId: downloadDocumentSubmission
+      summary: Owner hoặc Admin tải tệp gốc riêng để kiểm tra
+      description: Sau duyệt owner phải có ACL hiện tại và READY. Recheck sau đọc, checksum và no-store, attachment; không trả storage key.
+      parameters:
+        - { name: documentId, in: path, required: true, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      responses:
+        '200': { description: Tệp gốc, Content-Disposition attachment }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /documents:
     get:
       tags: [Documents]
@@ -629,7 +777,7 @@ paths:
           schema:
             type: array
             minItems: 1
-            maxItems: 5
+            maxItems: 7
             uniqueItems: true
             items:
               $ref: '#/components/schemas/FileType'
@@ -711,6 +859,7 @@ paths:
                 version:
                   type: string
                   maxLength: 50
+                  description: Tương thích client cũ; bản đầu luôn được server gán v1
       responses:
         '201':
           description: Đã nhận tệp; trạng thái PENDING
@@ -900,6 +1049,94 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /documents/{documentId}/versions:
+    get:
+      tags: [Documents]
+      operationId: listDocumentFileVersions
+      summary: Admin lists current and archived original files
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Current version first; no storage keys or internal paths
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/DocumentFileVersion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Documents]
+      operationId: uploadDocumentFileVersion
+      summary: Admin replaces the current original file and queues fresh indexing
+      description: Keeps document ID, metadata, ACL and links. Archives the old original atomically. READY or FAILED only. Duplicate/current bytes, reused labels and stale or concurrent updates return 409. Files are validated as in initial upload. PENDING remains durable if queue delivery is deferred.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, version, expected_updated_at]
+              properties:
+                file: { type: string, format: binary }
+                version: { type: string, minLength: 1, maxLength: 50 }
+                expected_updated_at: { type: string, format: date-time, description: Copy updated_at from current document metadata }
+      responses:
+        '202':
+          description: Version stored; document is queued for original-file processing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Document' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /documents/{documentId}/versions/{fileRevision}/download:
+    get:
+      tags: [Documents]
+      operationId: downloadDocumentFileVersion
+      summary: Admin downloads an archived or current original file
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - name: fileRevision
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+      responses:
+        '200':
+          description: Original bytes after checksum and current-admin checks; attachment and private no-store
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            application/msword: { schema: { type: string, format: binary } }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: { schema: { type: string, format: binary } }
+            application/vnd.ms-excel: { schema: { type: string, format: binary } }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
   /documents/{documentId}/download:
     get:
       tags: [Documents]
@@ -928,9 +1165,21 @@ paths:
       tags: [Documents]
       operationId: previewDocumentAsPdf
       summary: Xem bản trình bày PDF sau khi kiểm tra quyền
-      description: PDF trả byte gốc; DOC, DOCX, XLS và XLSX được LibreOffice headless chuyển thành PDF rendition tạm thời. Chỉ tài liệu READY được phép xem.
+      description: >-
+        PDF trả byte gốc; DOC, DOCX, XLS và XLSX được LibreOffice headless chuyển
+        thành PDF rendition. Chỉ READY, kiểm tra lại tài khoản/token_version/ACL
+        và checksum sau dựng, kể cả cache hit. Cache nhiều nhất một rendition,
+        gộp retry đồng thời và bỏ cache lỗi; Office jobs chạy tuần tự.
+        purpose=reading dành cho Nội dung PDF/DOC/DOCX chưa sửa tay (revision0),
+        kiểm tra revision trước/sau I/O. Mặc định giữ Bản gốc, gồm spreadsheet.
+        Query ngoài hợp đồng bị từ chối. Response private, no-store/nosniff.
       parameters:
         - $ref: '#/components/parameters/DocumentId'
+        - name: purpose
+          in: query
+          required: false
+          schema: { type: string, enum: [reading] }
+          description: Bản Nội dung phân trang; không thay canonical đã sửa tay
       responses:
         '200':
           description: Nội dung PDF dùng cho PDF.js
@@ -948,6 +1197,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+        '415': { description: purpose=reading chỉ hỗ trợ PDF/DOC/DOCX }
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -988,7 +1238,7 @@ paths:
               additionalProperties: false
               properties:
                 allow_download: { type: boolean }
-                allow_original_view: { type: boolean, description: Quyền xem PDF hoặc Office rendition; nếu bỏ qua thì dùng giá trị allow_download để tương thích link cũ }
+                allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
                 allow_audio: { type: boolean, default: false, description: Chỉ ADMIN thay đổi; cần Audio Version READY và đúng revision/nguồn hiện tại }
                 allow_audio_download: { type: boolean, default: false, description: Chỉ ADMIN thay đổi; cần allow_audio=true và Audio READY hiện tại; tải từng phần độc lập bản gốc }
                 expires_at: { type: string, format: date-time }
@@ -1059,20 +1309,15 @@ paths:
     get:
       tags: [Public Documents]
       operationId: viewPublicOriginalDocument
-      summary: Xem PDF gốc hoặc PDF rendition của Office khi allow_original_view=true
+      summary: Endpoint xem bản gốc công khai đã tắt
       security: []
       parameters:
         - { name: shareToken, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' } }
       responses:
-        '200':
-          description: Bytes PDF, no-store, không yêu cầu quyền download
-          content:
-            application/pdf: { schema: { type: string, format: binary } }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '403': { description: ORIGINAL_NOT_ALLOWED }
+        '403': { description: ORIGINAL_NOT_ALLOWED — luôn từ chối xem bản gốc công khai }
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { description: Liên kết hết hạn hoặc thu hồi }
-        '503': { description: Storage hoặc converter không khả dụng }
 
   /public/documents/{shareToken}/download:
     get:
@@ -1234,10 +1479,53 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /documents/{documentId}/reading:
+    get:
+      tags: [Documents]
+      operationId: getSourceDocumentReading
+      summary: Bản đọc HTML riêng từ tệp DOC/DOCX gốc
+      description: >-
+        Chỉ tài liệu READY chưa chỉnh sửa nội dung (revision 0/chưa có revision).
+        Kiểm tra JWT, tài khoản ACTIVE/token_version và ACL trước đọc/chuyển đổi,
+        kiểm tra lại sau render và so sánh revision sau I/O. Không nhận query.
+        DOCX đọc trực tiếp; DOC chuyển DOCX bằng LibreOffice local với cấu hình
+        executable/timeout/giới hạn PREVIEW hiện có. HTML chỉ do renderer AST
+        sinh bằng tag/style allowlist và escape text; không trả HTML/XML thô,
+        hyperlink hoặc ảnh từ xa. Ảnh raster nhúng là data URI sau kiểm tra magic.
+        Cache một rendition theo id/checksum, mỗi request vẫn kiểm tra quyền;
+        lỗi không bị cache. Không ghi DB, raw text, chunks, hash hay revision.
+        Client dùng bản trích xuất khi 409/415/503 hoặc khi tìm kiếm/chỉnh sửa.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: HTML định dạng nguồn; Cache-Control private, no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [format, html]
+                    properties:
+                      format: { type: string, enum: [source-word-html] }
+                      html: { type: string, description: HTML do renderer backend sinh, giới hạn MAX_PREVIEW_BYTES }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '415': { description: Không phải DOC/DOCX }
+        '503': { description: Thiếu/hỏng nguồn, lỗi chuyển đổi hoặc vượt giới hạn; dùng bản trích xuất }
+
   /documents/{documentId}/text:
     get:
       tags: [Documents]
       operationId: getDocumentText
+      x-reading-formatting: 'Giữ raw text và cấu trúc/ID/revision. Với DOCX chưa sửa tay (revision0 hoặc chưa có revision), structured.style có thể được chiếu bổ sung từ original theo paragraph text/order, gồm vị trí tab của Word. Chỉ đọc sau ACL, recheck actor/token_version/quyền sau I/O; cache nhiều nhất một tài liệu theo id/checksum. Original thiếu/hỏng trả structured đã lưu, không làm mất bản đọc. Không ghi DB, thay hash/index hoặc tăng revision; không field/endpoint mới. Projection PDF paragraph/region/table diễn ra ở frontend, giữ mọi source ID/alias.'
       summary: Lấy bản raw và cấu trúc trình xem sau khi kiểm tra quyền
       parameters:
         - $ref: '#/components/parameters/DocumentId'
@@ -1281,7 +1569,7 @@ paths:
       tags: [Documents]
       operationId: generateDocumentAudio
       summary: Admin tạo hoặc tạo lại âm thanh từ document_contents
-      description: Admin yêu cầu tạo Audio Version bằng Piper hoặc ElevenLabs theo voice_id có namespace; worker lưu playlist âm thanh private và metadata MongoDB. Không nhận text tùy ý. READY cùng nguồn/model/voice được dùng lại nếu regenerate=false; đang xử lý trả 409. Không cấu hình engine thì trả 503. Người đọc Play chỉ phát file đã lưu.
+      description: Admin yêu cầu tạo Audio Version chỉ bằng VieNeu theo voice_id namespace vieneu__; worker lưu playlist âm thanh private và metadata MongoDB. Không nhận text tùy ý. READY cùng nguồn/model/voice được dùng lại nếu regenerate=false; đang xử lý trả 409. Không cấu hình engine thì trả 503. Người đọc Play chỉ phát file đã lưu.
       requestBody:
         required: true
         content:
@@ -1387,83 +1675,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { description: Link đã hết hạn hoặc thu hồi }
         '503': { description: File Audio không khả dụng }
-
-  /speech/voices:
-    get:
-      tags: [Documents]
-      operationId: listSpeechVoices
-      deprecated: true
-      description: Legacy adapter; không đăng ký trong production dùng Audio Version Audio Version. Giọng cho generation lấy từ GET documents/{documentId}/audio.
-      summary: Danh sách giọng ElevenLabs được backend cho phép sử dụng
-      responses:
-        '200':
-          description: Danh sách giọng đọc cấu hình phía server
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data:
-                    type: array
-                    items:
-                      type: object
-                      required: [id, name]
-                      properties:
-                        id: { type: string }
-                        name: { type: string }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-
-  /documents/{documentId}/speech:
-    post:
-      tags: [Documents]
-      operationId: synthesizeDocumentSpeech
-      deprecated: true
-      description: Legacy adapter; không đăng ký trong production dùng Audio Version. Admin tạo Audio Version qua POST documents/{documentId}/audio, người đọc chỉ phát file đã lưu.
-      summary: Tạo audio ElevenLabs và timestamp cho một đoạn thuộc tài liệu READY sau khi kiểm tra quyền
-      parameters:
-        - $ref: '#/components/parameters/DocumentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [text]
-              properties:
-                text: { type: string, minLength: 1, maxLength: 5000 }
-                voice_id: { type: string, description: ID phải nằm trong danh sách GET /speech/voices }
-      responses:
-        '200':
-          description: Audio base64 cùng alignment theo ký tự
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data:
-                    type: object
-                    required: [audio_base64, content_type, alignment, model, voice_id]
-                    properties:
-                      audio_base64: { type: string, format: byte }
-                      content_type: { type: string, enum: [audio/mpeg, audio/wav] }
-                      model: { type: string }
-                      voice_id: { type: string }
-                      alignment:
-                        type: object
-                        required: [characters, character_start_times_seconds, character_end_times_seconds]
-                        properties:
-                          characters: { type: array, items: { type: string } }
-                          character_start_times_seconds: { type: array, items: { type: number, format: double } }
-                          character_end_times_seconds: { type: array, items: { type: number, format: double } }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '503': { $ref: '#/components/responses/DependencyUnavailable' }
 
   /documents/{documentId}/structured-document:
     patch:
@@ -1622,7 +1833,7 @@ paths:
           schema:
             type: array
             minItems: 1
-            maxItems: 5
+            maxItems: 7
             uniqueItems: true
             items:
               $ref: '#/components/schemas/FileType'
@@ -1648,9 +1859,16 @@ paths:
     post:
       tags: [RAG]
       operationId: queryRag
+      x-catalog-entity-guard: 'Câu danh mục/phòng ban có vị trí hệ thống như trong đây, ở đây, trong này, trên hệ thống này dùng đường database khi khớp đầy đủ grammar; không đổi tham chiếu tài liệu thành hệ thống. Sau lượt liệt kê tài liệu, câu mới rõ ràng vẫn đổi đúng đối tượng. Backend chặn planner trả action sai đối tượng/count-list/trạng thái cho yêu cầu system_catalog đã nhận diện; trả làm rõ thay vì danh sách tài liệu. Giữ kiểu CATALOG, citations/documents rỗng và không total_documents cho số/danh sách danh mục/phòng ban.'
+      x-account-list: 'Danh sách tài khoản hệ thống chỉ Admin, kiểm tra quyền trước/sau users.list. Mẫu rõ ràng lấy trực tiếp DB; planner có action nội bộ list_accounts và backend chặn đổi yêu cầu tài khoản sang tài liệu. CATALOG/answer là bảng username/display_name/role/status tối đa30 hàng với tổng số và thông báo giới hạn; citations/documents rỗng, không total_documents. Không trả password/hash/token/email/ID tài khoản, không lưu bảng vào lịch sử hoặc gửi vào LLM. Không có response field hay endpoint mới.'
+      x-database-lookup: 'Câu dữ liệu rõ ràng dùng executor database và mẫu cố định trước planner: số lượng/danh sách tài liệu theo READY/ACL, metadata nguồn, danh mục/phòng ban, số tài khoản chỉ Admin và chia sẻ theo quyền. Nhận cách hỏi tự nhiên như cho tôi xem các phòng ban, có những phòng ban nào, phòng ban gồm những gì, đếm giúp tôi số phòng ban và câu bao nhiêu ở cuối; chuẩn hóa lời nhờ/dấu/khoảng trắng, giữ tên/điều kiện và câu hỏi gốc trong lịch sử. Không gọi planner, embedding hoặc tổng hợp; citations rỗng, danh sách tài liệu dùng documents hiện có. Tham chiếu hội thoại kiểm tra owner/session/TTL/quyền; thiếu nguồn yêu cầu làm rõ. Câu trộn nội dung/điều kiện chưa hỗ trợ tiếp tục diễn giải hiện tại. Log interpretation_route=database_lookup là nội bộ, không thêm response field.'
+      x-summary-presentation: 'Tóm tắt 1 tài liệu trả answer dạng đoạn văn; từ 2 tài liệu dùng bảng với tên thật, dựa trên nguồn đã xác thực. Nhãn trích dẫn nội bộ như (C1)/[C2] không hiển thị trong answer mới. Backend vẫn kiểm tra citation_keys và trả citations liên kết toàn tài liệu; không sửa mã/thuật ngữ thật trong nguồn. Quy tắc áp dụng cả khi tiếp tục tác vụ; lịch sử cũ không bị viết lại.'
       x-selection-continuity: 'Câu liệt kê toàn bộ rõ ràng không kế thừa nhóm nguồn vừa tóm tắt; vẫn giữ filters từ client. Tóm tắt từ số N đến số M chọn theo thứ tự danh sách đã trả; vùng sai hoặc nguồn mất quyền/READY yêu cầu làm rõ, không đánh lại số. Khi generation lỗi, cùng session có thể gửi lại tên/mã để tiếp tục tác vụ và định dạng. Cùng nhóm/định dạng đã hoàn tất trả CONVERSATION cảnh báo trùng, citations rỗng; tóm tắt lại kèm nguồn yêu cầu generation mới. State nội bộ không nhận từ client. Các lần sửa đầu ra dùng chung timeout generation.'
       summary: Hỏi đáp thông thường và tra cứu tài liệu trong quyền
       x-semantic-planner: 'Mặc định RAG_SEMANTIC_PLANNER_ENABLED=true: model diễn giải câu hỏi/history/state thành kế hoạch strict JSON Schema; backend xác thực nhãn nguồn, filter và quyền rồi thực thi executor chỉ đọc. Client không được gửi plan. Sai schema/mơ hồ trả NO_CONTEXT yêu cầu làm rõ; timeout/lỗi model diễn giải trả 503. RAG_PLANNER_TIMEOUT_MS giới hạn riêng; interpretation_ms ghi thời gian không chứa prompt. Có thể tắt cờ để quay lại luồng cũ.'
+      x-generation-budget: 'RAG_PLANNER_MAX_OUTPUT_TOKENS và RAG_MAX_OUTPUT_TOKENS giới hạn từng lần sinh qua Ollama. Phản hồi bị dừng vì hết token không được trả như COMPLETED; trả lỗi 503 an toàn, không công bố text hoặc tool call dở dang. Các trường hợp dùng nhiều nguồn có thể cần tăng ngân sách hoặc chia yêu cầu.'
+      x-selected-document-context: 'filters.document_ids được backend xác thực READY và ACL rồi bind tên/mã vào ngữ cảnh diễn giải ngay câu đầu, không cần có lịch sử hoặc AI summary hoàn tất. Lựa chọn hiện tại ưu tiên nguồn lịch sử; nguồn chưa khả dụng trả NO_CONTEXT an toàn, không gửi metadata vào model. Scope không được mở rộng bởi kế hoạch model.'
+      x-document-scope-notice: 'Khi chỉ định đúng một document_id và yêu cầu được nhận diện là hỏi nguồn khác, trả NO_CONTEXT/citations rỗng với nhắc chỉ trả lời tài liệu đang mở, gợi ý mở tài liệu khác hoặc Hỏi đáp chung. Không xác nhận sự tồn tại của nguồn ngoài scope và không truy hồi nội dung nguồn đó. Giao diện ẩn badge Có nguồn/Không đủ nguồn, không đổi các enum trạng thái.'
       x-source-clarification: 'Khi yêu cầu tóm tắt cần làm rõ nguồn, NO_CONTEXT giữ tác vụ chờ nội bộ. Gửi tên/mã ở lượt kế tiếp cùng session để tiếp tục; mã phải đối chiếu danh mục trong quyền và READY. Mã sai/thiếu tiếp tục yêu cầu làm rõ. Danh sách mã đơn lẻ không được tự giải nghĩa bằng kiến thức chung. conversation_context/pending_action không phải tham số API và không trả trong DTO.'
       x-follow-up-behavior: 'session_id và context_chat_id xác định lịch sử cùng owner còn TTL. Backend lưu ngữ cảnh nội bộ gồm bộ lọc và thứ tự danh sách đã trả, kiểm tra lại ACL/READY ở mỗi lượt. Câu tiếp nối rõ dùng context trực tiếp, câu mơ hồ diễn giải bằng lịch sử giới hạn hoặc hỏi lại. question trong lịch sử giữ nguyên câu người dùng. Context nội bộ không trả trong API.'
       x-conversation-behavior: 'Lời chào/cảm ơn/tạm biệt/hỏi khả năng thuần túy dùng mẫu tĩnh. Câu hỏi phổ thông được thử trả lời bằng Ollama chỉ với câu hỏi; khi không có đầu ra hợp lệ, chuyển sang luồng tài liệu. Câu hỏi có bộ lọc, tham chiếu hoặc dấu hiệu truy vấn tài liệu dùng trực tiếp luồng tài liệu. Trả lời thông thường dùng CONVERSATION và citations rỗng. JWT, owner/session và giới hạn request tiếp tục áp dụng.'
@@ -1778,6 +1996,7 @@ paths:
       tags: [Feedback]
       operationId: upsertFeedback
       summary: Tạo hoặc cập nhật feedback cho câu trả lời của mình
+      description: USER và ADMIN đều được đánh giá chat của chính mình; chat của tài khoản khác trả404. Upsert theo chat_id/user_id, giữ validation reason/comment, không đánh giá thay người khác.
       requestBody:
         required: true
         content:
@@ -1882,6 +2101,15 @@ components:
       schema: { type: string }
 
   responses:
+    SubmissionSaved:
+      description: Bản gửi đã được lưu với trạng thái hiện tại; không có storage_key
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Document' }
     BadRequest:
       description: Dữ liệu không hợp lệ
       content:
@@ -2056,13 +2284,13 @@ components:
       enum: [ACTIVE, INACTIVE]
     FileType:
       type: string
-      enum: [PDF, DOCX, DOC, XLS, XLSX]
+      enum: [PDF, DOCX, DOC, XLS, XLSX, TXT, MD]
     AccessLevel:
       type: string
       enum: [PUBLIC, DEPARTMENT, RESTRICTED]
     DocumentStatus:
       type: string
-      enum: [PENDING, PROCESSING, READY, FAILED]
+      enum: [PENDING, PROCESSING, READY, FAILED, PENDING_REVIEW, REJECTED, WITHDRAWN]
     RelationType:
       type: string
       enum: [REFERENCES, ATTACHMENT, REPLACES, RELATED]
@@ -2266,6 +2494,19 @@ components:
       properties:
         code: { type: string }
         message: { type: string }
+    DocumentFileVersion:
+      type: object
+      additionalProperties: false
+      required: [revision, version, original_file_name, file_type, file_size, uploaded_at, replaced_at, is_current]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        version: { type: string, nullable: true }
+        original_file_name: { type: string }
+        file_type: { $ref: '#/components/schemas/FileType' }
+        file_size: { type: integer, minimum: 1 }
+        uploaded_at: { type: string, format: date-time }
+        replaced_at: { type: string, format: date-time, nullable: true }
+        is_current: { type: boolean }
     Document:
       type: object
       required:
@@ -2284,6 +2525,11 @@ components:
         - created_at
       properties:
         id: { type: string }
+        submitted_at: { type: string, format: date-time, description: Chỉ có với luồng bản gửi }
+        reviewed_at: { type: string, format: date-time, nullable: true }
+        reviewed_by: { type: string, nullable: true }
+        review_decision: { type: string, enum: [APPROVED, REJECTED, WITHDRAWN], nullable: true }
+        review_reason: { type: string, maxLength: 2000, nullable: true, description: Chỉ trả qua endpoint bản gửi owner/Admin hoặc DTO quản trị; không có trong DTO tài liệu thông thường cho USER }
         document_code: { type: string, nullable: true }
         title: { type: string }
         description: { type: string, nullable: true }
@@ -2324,7 +2570,7 @@ components:
         embedding_model: { type: string, nullable: true }
         chunk_count: { type: integer }
         ai_summary: { type: string, nullable: true, description: Tóm tắt dẫn xuất từ canonical content; không thay đổi nội dung nguồn. }
-        ai_summary_status: { type: string, enum: [PENDING, READY, FAILED, DISABLED] }
+        ai_summary_status: { type: string, enum: [PENDING, READY, FAILED, DISABLED], description: Trạng thái tóm tắt nền độc lập; tài liệu READY vẫn đọc và tra cứu được khi summary PENDING hoặc FAILED. }
         ai_summary_model: { type: string, nullable: true }
         ai_summary_content_revision: { type: integer, nullable: true }
         ai_summary_updated_at: { type: string, format: date-time, nullable: true }
@@ -2347,7 +2593,7 @@ components:
             can_manage: { type: boolean, description: Admin hoặc tài khoản đã tạo share active có thể đổi cấu hình và thu hồi. }
             short_code: { type: string, nullable: true }
             allow_download: { type: boolean }
-            allow_original_view: { type: boolean }
+            allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
             allow_audio: { type: boolean }
             allow_audio_download: { type: boolean }
             expires_at: { type: string, format: date-time, nullable: true }
@@ -2362,7 +2608,7 @@ components:
           properties:
             short_code: { type: string, pattern: '^[A-Za-z0-9_-]{20,64}$' }
             allow_download: { type: boolean }
-            allow_original_view: { type: boolean }
+            allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
             allow_audio: { type: boolean }
             allow_audio_download: { type: boolean }
             expires_at: { type: string, format: date-time, nullable: true }
@@ -2388,7 +2634,7 @@ components:
             ai_summary_updated_at: { type: string, format: date-time, nullable: true }
             content: { type: string, description: Nội dung trích xuất read-only; không phải bytes tệp gốc. }
             allow_download: { type: boolean }
-            allow_original_view: { type: boolean }
+            allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
             allow_audio: { type: boolean }
             allow_audio_download: { type: boolean }
             audio: { allOf: [{ $ref: '#/components/schemas/DocumentAudio' }], nullable: true, description: Chỉ có khi share cho nghe và Audio READY đúng revision; không có creator/document/storage IDs }
@@ -2929,3 +3175,18 @@ components:
           properties:
             helpful: { type: integer }
             not_helpful: { type: integer }
+# ADR-042 (2026-11-30): no public request/response schema change. Optional backend
+# OpenAI interpretation keeps existing JWT/ACL/READY/session rules. rag_timing adds
+# planner_provider, planner_model and planner_openai_{request_ms,input_tokens,output_tokens}
+# only on actual remote calls; chat llm_provider remains the configured answer generator.
+# ADR-043 (2026-11-30): OpenAI answer generation is optional backend configuration.
+# No public body/DTO changes. Internal chat llm_provider also accepts openai.
+# rag_timing adds configured llm_provider/llm_model and openai_request_ms,
+# openai_input_tokens, openai_output_tokens for actual remote generation.
+# ADR-049: TXT/MD require nonempty valid UTF-8; text/plain or text/markdown or text/x-markdown
+# (application/octet-stream accepted only with .txt/.md and valid bytes). Malformed/empty: 400/415.
+# Upload/version auth, ACL, size, checksum and optimistic concurrency rules remain unchanged.
+
+# 2026-12-04: VieNeu is the only Audio Version generation engine. Retired standalone
+# /speech/voices and /documents/{documentId}/speech are not mounted (404).
+# Saved MP3/WAV playlists keep their existing authenticated/public playback routes.

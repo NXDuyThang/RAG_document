@@ -12,8 +12,43 @@ export function requestsSummaryTable(question: string): boolean {
   return /\b(?:bảng|table)\b/u.test(original) || /\b(?:lap bang|tao bang|ke bang|dang bang|bang tom tat)\b/u.test(normalizeMetadata(question));
 }
 
+/** Only self-contained overview requests; names, history references and extra
+ * operations intentionally fail the anchored grammar and keep the planner. */
+export function isSimpleSelectedDocumentSummary(question: string): boolean {
+  const plain = normalizeMetadata(question).replace(/[?!.]+$/u, "").trim()
+    .replace(/^(?:(?:hay|vui long|lam on|toi muon|minh muon|ban co the|ban|giup toi|giup minh)\s+)*/u, "")
+    .replace(/(?:\s+(?:(?:cho|giup) (?:toi|minh)|nhe|voi))+$/u, "");
+  const source = "(?:tai lieu|van ban)(?: (?:nay|dang mo|dang xem|vua tai len))?";
+  const detail = "(?:ngan gon|noi dung(?: chinh)?|(?:cac )?(?:diem|y) chinh)";
+  return new RegExp(`^tom tat(?: lai)?(?: ${detail})?(?: (?:cua )?${source})?(?: ${detail})?$`, "u").test(plain)
+    || new RegExp(`^(?:cac )?(?:diem|y) chinh cua ${source}(?: la gi)?$`, "u").test(plain)
+    || new RegExp(`^noi dung chinh(?: cua ${source})?(?: la gi)?$`, "u").test(plain)
+    || new RegExp(`^${source} noi ve noi dung gi$`, "u").test(plain);
+}
+
 export function summaryName(value: string): string {
   return normalizeMetadata(value).replace(/\.(?:pdf|docx?|xlsx?)$/u, "").replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** Presentation follows the resolved source count, not a guessed format from the model/history. */
+export function summaryFormat(sourceCount: number): "prose" | "table" {
+  return sourceCount > 1 ? "table" : "prose";
+}
+
+export function cleanSummarySourceLabels(answer: string, sources: Array<{ key: string; title: string; code?: string; content: string }>): string {
+  const internal = sources.filter((source) => /^C\d+$/u.test(source.key) && !sources.some((item) => new RegExp(`(?<![\\p{L}\\p{N}_])${source.key}(?![\\p{L}\\p{N}_])`, "u").test([item.title, item.code, item.content].filter(Boolean).join("\n"))));
+  if (!internal.length) return answer;
+  const keys = internal.map((source) => source.key).sort((a, b) => b.length - a.length).join("|");
+  const marker = `(?:${keys})`;
+  // Remove citation annotations, but keep actual document codes/terms such as a source-authored C1.
+  let result = answer.replace(new RegExp(`[\\[(【]\\s*${marker}(?:\\s*[,;/]\\s*${marker})*\\s*[\\])】]`, "gu"), "");
+  result = result.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${marker}(?![\\p{L}\\p{N}_])`, "gu"), (key) => internal.find((source) => source.key === key)!.title);
+  return result.replace(/[ \t]+(?=[,.;:!?])/gu, "").replace(/[ \t]{2,}/gu, " ").trim();
+}
+
+export function isProseSummary(answer: string): boolean {
+  return !/(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|)/u.test(answer)
+    && !/(?:^|\n)\s*\|?\s*:?-{3,}.*\|/u.test(answer);
 }
 
 /** Prefer substantive text over short cover/heading chunks in a bounded opening window. */

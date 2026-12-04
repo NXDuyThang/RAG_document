@@ -135,8 +135,20 @@ test("feedback create/update is idempotent under duplicate submissions and enfor
   const updated = await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${userAToken}`).send({ chat_id: body.chat_id, rating: "NOT_HELPFUL", reason: "OTHER", comment: "Thiếu biểu mẫu" });
   expect(updated.body.data).toMatchObject({ rating: "NOT_HELPFUL", reason: "OTHER", comment: "Thiếu biểu mẫu" });
   expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${userBToken}`).send(body)).status).toBe(404);
-  expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${adminToken}`).send(body)).status).toBe(403);
+  expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${adminToken}`).send(body)).status).toBe(404);
   expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${userAToken}`).send({ ...body, chat_id: "64f000000000000000000099" })).status).toBe(404);
+});
+
+test("Admin rates own answers, updates feedback idempotently and cannot rate on behalf of a User", async () => {
+  const { app, feedback, adminToken, userAToken } = await fixture();
+  const body = { chat_id: "64f000000000000000000004", rating: "HELPFUL" };
+  const first = await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${adminToken}`).send(body);
+  expect(first.status).toBe(200); expect(first.body.data.user_id).toBe(adminId);
+  const updated = await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${adminToken}`).send({ ...body, rating: "NOT_HELPFUL", reason: "OTHER", comment: "Cần giải thích rõ hơn" });
+  expect(updated.status).toBe(200); expect(updated.body.data.id).toBe(first.body.data.id); expect(feedback.records).toHaveLength(1);
+  expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${userAToken}`).send(body)).status).toBe(404);
+  expect((await request(app).post("/api/v1/feedback").set("authorization", `Bearer ${adminToken}`).send({ ...body, rating: "NOT_HELPFUL", reason: "OTHER" })).status).toBe(400);
+  expect((await request(app).post("/api/v1/feedback").send(body)).status).toBe(401);
 });
 
 test("dashboard metrics are Admin-only and return document ranking metadata without content", async () => {

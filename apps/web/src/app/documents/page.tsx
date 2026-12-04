@@ -8,7 +8,7 @@ import DocumentFiltersPanel from "../../components/DocumentFiltersPanel";
 import DocumentViewToggle from "../../components/DocumentViewToggle";
 import RecentlyOpenedDocuments from "../../components/RecentlyOpenedDocuments";
 import UserLayout from "../../components/UserLayout";
-import { buildDocumentListQuery, buildDocumentSearchQuery, DocumentListFilterValues, emptyDocumentListFilters } from "../../components/documentListFilters";
+import { buildDocumentListQuery, buildDocumentSearchQuery, DocumentListFilterValues, emptyDocumentListFilters, readPersonalDocumentView } from "../../components/documentListFilters";
 import { documentMasterDataPresentation } from "../../components/documentMasterDataPresentation";
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../components/documentView";
 import { documentFileTypePresentation } from "../../components/documentPresentation";
@@ -60,6 +60,10 @@ export default function DocumentsPage() {
   useEffect(() => { void loadDocuments(); }, [loadDocuments]);
   useEffect(() => { setViewMode(readDocumentViewPreference(window.localStorage)); }, []);
   useEffect(() => {
+    const personalView = readPersonalDocumentView(new URLSearchParams(window.location.search).get("view"));
+    if (personalView) setFilters((current) => ({ ...current, personalView }));
+  }, []);
+  useEffect(() => {
     void Promise.all([
       fetch(`${apiBase}/departments?status=ACTIVE`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.ok ? response.json() : Promise.reject()),
       fetch(`${apiBase}/categories?status=ACTIVE`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.ok ? response.json() : Promise.reject())
@@ -80,8 +84,9 @@ export default function DocumentsPage() {
   }
 
   return (
-    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Tài liệu được phép truy cập"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
+    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
       <div className="document-list-page">
+        <div className="submission-actions"><a className="primary-btn" href="/documents/submissions">Tải tài liệu / Tài liệu đã gửi</a></div>
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {error && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}

@@ -14,14 +14,16 @@ export type AccountSyncStatus = "SYNCED" | "FAILED" | "NOT_SYNCED" | "NOT_APPLIC
 export type AuthSource = "LOCAL" | "NKS";
 export type MasterStatus = "ACTIVE" | "INACTIVE";
 export type AccessLevel = "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
-export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
-export const FILE_TYPES = ["PDF", "DOCX", "DOC", "XLS", "XLSX"] as const;
+export const INITIAL_DOCUMENT_VERSION = "v1";
+export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED" | "PENDING_REVIEW" | "REJECTED" | "WITHDRAWN";
+export const FILE_TYPES = ["PDF", "DOCX", "DOC", "XLS", "XLSX", "TXT", "MD"] as const;
 export const DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export type FileType = typeof FILE_TYPES[number];
 export const FILE_TYPE_FILTER_GROUPS = [
   { id: "PDF", label: "PDF", fileTypes: ["PDF"] },
   { id: "WORD", label: "DOCX", fileTypes: ["DOC", "DOCX"] },
   { id: "SPREADSHEET", label: "XLSX", fileTypes: ["XLS", "XLSX"] },
+  { id: "TEXT", label: "TXT / MD", fileTypes: ["TXT", "MD"] },
 ] as const satisfies readonly { id: string; label: string; fileTypes: readonly FileType[] }[];
 export type FileTypeFilterGroupId = typeof FILE_TYPE_FILTER_GROUPS[number]["id"];
 
@@ -265,6 +267,11 @@ export interface DocumentDto {
   allowed_user_ids?: string[];
   version: string | null;
   status: DocumentStatus;
+  submitted_at?: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  review_reason?: string | null;
+  review_decision?: "APPROVED" | "REJECTED" | "WITHDRAWN" | null;
   processing_attempts?: number;
   processing_progress?: ProcessingProgressDto | null;
   processing_error?: { code: string; message: string } | null;
@@ -483,4 +490,8 @@ export interface AdminMetricsDto {
       last_opened_at: string;
     }[];
   };
+}
+export interface DocumentFileVersionDto {
+  revision: number; version: string | null; original_file_name: string; file_type: FileType;
+  file_size: number; uploaded_at: string; replaced_at: string | null; is_current: boolean;
 }

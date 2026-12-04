@@ -24,6 +24,16 @@ export function audioFixture() {
 }
 
 describe("stored document audio", () => {
+  it("keeps saved audio playable after its generation engine has been removed", async () => {
+    const f = audioFixture();
+    const created = await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    const calls = f.provider.synthesize.mock.calls.length;
+    const withoutEngine = new DocumentAudioService(f.repo, f.documents, f.processing, f.storage, undefined, { maxInputChars: 100, maxSections: 50, maxAudioBytes: 100, leaseMs: 10000 });
+    const status = await withoutEngine.status(f.document.id, admin);
+    expect(status).toMatchObject({ can_generate: false, voices: [], audio: { id: created.id, status: "READY" } });
+    await expect(withoutEngine.section(f.document.id, created.id, 0, user)).resolves.toMatchObject({ contentType: "audio/mpeg" });
+    expect(f.provider.synthesize).toHaveBeenCalledTimes(calls);
+  });
   it("persists section progress across service recreation, exposes it only to Admin and ends it on READY", async () => {
     const f = audioFixture(); const original = f.provider.synthesize.getMockImplementation()!;
     let releaseFirst!: () => void; let releaseSecond!: () => void; let enteredSecond!: () => void;

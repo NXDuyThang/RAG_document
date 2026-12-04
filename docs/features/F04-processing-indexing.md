@@ -1,6 +1,10 @@
 # F04 — Trích xuất, chia đoạn và lập chỉ mục
 
-Theo ADR-038, OCR tùy chọn dùng `OCR_PROVIDER=ollama|gemini`, chọn model từ `OLLAMA_OCR_MODEL` hoặc `GEMINI_OCR_MODEL`. Embedding và Summary chạy qua Ollama theo ADR-035. Mẫu local dùng nomic v2 (768 chiều, context 512 token), chunk 120 từ/overlap 20. Reindex canonical content thay vector Gemini cũ, không cần OCR lại. Không thay parser, ACL hoặc state machine.
+### Cập nhật ADR-049 — 2026-12-03
+
+Định dạng hỗ trợ: PDF/DOC/DOCX/XLS/XLSX/TXT/MD. TXT/MD bắt buộc UTF-8 hợp lệ, có nội dung, không có control binary hoặc header PDF giả đuôi; hỗ trợ upload đầu và thay phiên bản, giữ size limit/ACL/checksum/CAS/hàng đợi duyệt hiện có. PlainTextExtractor tạo canonical và chunk/embedding, giữ newline trong đoạn; Markdown không chạy HTML/URL. Nội dung PDF/Word đọc phân trang từ nguồn/rendition, quan hệ đã cấp quyền xuất hiện trong tab và trên chữ khớp; bản sửa tay/lỗi rendition giữ bản canonical. Bỏ tab Bản gốc, giữ download. XLS/XLSX không đổi renderer.
+
+Theo ADR-038/040, OCR tùy chọn dùng `OCR_PROVIDER=ollama|gemini|tesseract`. Ollama/Gemini chọn model từ `OLLAMA_OCR_MODEL` hoặc `GEMINI_OCR_MODEL`; Tesseract chạy CPU bằng CLI với `TESSERACT_EXECUTABLE`, `TESSERACT_LANGUAGES` (mặc định vie+eng), data path, PSM, threads và output budget. Không tự đổi provider khi lỗi. Embedding và Summary chạy qua Ollama theo ADR-035. Mẫu local dùng nomic v2 (768 chiều, context 512 token), chunk 120 từ/overlap 20. Reindex canonical content thay vector Gemini cũ, không cần OCR lại. Không thay parser, ACL hoặc state machine.
 
 ## 1. Mục tiêu
 
@@ -20,7 +24,7 @@ Theo ADR-038, OCR tùy chọn dùng `OCR_PROVIDER=ollama|gemini`, chọn model t
 - Worker gia hạn lease mỗi 1/3 thời gian lease và tại các mốc công việc. Ghi số trang được throttle theo nhịp polling (tối đa khoảng 3 giây/lần, ngắn hơn nếu lease ngắn) để không chờ round trip Mongo mỗi trang. Mọi ghi/commit yêu cầu owner, attempt, lease còn hạn và chưa xóa. Stale worker không được ghi đè checkpoint/chunk mới hơn.
 - Sau lưu canonical, đánh dấu `processing_checkpoint_attempt`. Embedding tạo batch cấu hình `PROCESSING_EMBEDDING_BATCH_SIZE` (mặc định 32), dedup nội dung giống nhau trong batch và lưu checkpoint chunk ngay từng batch. Production không giữ thêm một mảng toàn bộ ChunkRecord hoặc xóa/ghi lại mọi vector sau mỗi job.
 - Khi phục hồi, dùng lại extraction đã checkpoint và vector có content_hash/model/dimensions hợp lệ; phần chưa checkpoint phải chạy lại. Chỉ reuse cùng đợt bị gián đoạn hoặc retry FAILED; reextract/reindex mới xóa marker cũ. PDF table helper có timeout cấu hình và tên tạm UUID, quá timeout dùng layout parser hiện có.
-- Tab Nội dung Admin/User có bản đọc tự dàn theo heading (hoặc nhóm trang nếu không có heading), mục lục, số trang nguồn, khoảng cách/typography và bảng cuộn có header. Không sửa canonical/raw, không gọi LLM làm đẹp, không suy diễn mục/đảo thứ tự. Bỏ ghép bảng ad hoc tại UI; giữ cấu trúc bảng đã normalize để tránh mất normalized rows. Hiển thị trước 8 mục rồi tải thêm; tìm kiếm mở đầy đủ để giữ điều hướng kết quả.
+- Cập nhật theo yêu cầu 2026-11-24: tab Nội dung Admin/User của PDF/DOC/DOCX đọc theo trang nguồn, bỏ mục lục/nhãn Mục do UI tạo và đường chia theo heading. Giữ căn lề, chữ nhấn mạnh, cỡ chữ/khoảng cách/thụt dòng từ style đã trích xuất trong giới hạn dễ đọc; PDF một block mỗi dòng không thêm khoảng cách đoạn mặc định. Trang giấy có chiều cao tự nhiên, co theo màn hình; không cố dựng vị trí tuyệt đối của bản gốc. Giữ chữ/thứ tự/provenance, ảnh và bảng đã normalize; không sửa canonical/raw, không gọi LLM làm đẹp. Hiển thị trước 8 trang rồi xem tiếp; tìm kiếm mở đầy đủ hoặc tới trang có source_element_ids tương ứng. XLS/XLSX giữ cách hiển thị và chọn sheet, public không bật chế độ này.
 
 Biến PDF, DOCX, DOC, XLS và XLSX đã tiếp nhận thành các đoạn có thể truy vết, tạo embedding bằng Ollama và lập chỉ mục Atlas Vector Search mà không làm thay đổi ý nghĩa tài liệu.
 
@@ -51,10 +55,12 @@ F03. Cần MongoDB Atlas, `ProcessingQueue`, `StorageProvider`, `EmbeddingProvid
 10. Gọi Ollama embedding theo batch có timeout và retry hữu hạn.
 11. Ghi chunk; unique index và attempt guard ngăn worker cũ ghi đè job mới.
 12. Kiểm tra đủ chunk và đúng số chiều.
-13. Nếu `AI_SUMMARY_ENABLED=true`, lấy canonical semantic blocks trong giới hạn cấu hình và gọi `LlmProvider` để tạo tóm tắt nhanh; prompt coi nội dung tài liệu là dữ liệu không đáng tin cậy. Tóm tắt là dữ liệu dẫn xuất riêng, không sửa raw/canonical/chunk. Lỗi tóm tắt được lưu an toàn ở trạng thái `FAILED` nhưng không chặn tài liệu đạt `READY`.
-14. Đặt tài liệu `READY`; khi lỗi pipeline chính, xóa chunk dở dang của document rồi đặt `FAILED` cùng error code an toàn.
+13. Commit tài liệu `READY` ngay sau khi lập chỉ mục xong; đặt `ai_summary_status=PENDING` nếu bật tóm tắt, ngược lại `DISABLED`. Không gọi LLM trong pipeline chính. Lỗi pipeline chính vẫn xóa chunk dở dang và đặt tài liệu `FAILED`.
+14. `DocumentSummaryService` chạy trên hàng đợi riêng (một job trong mỗi process), lấy canonical semantic blocks giới hạn bởi cấu hình và gọi `LlmProvider`. Prompt coi nội dung tài liệu là dữ liệu không đáng tin cậy. Summary chỉ là dữ liệu dẫn xuất; thất bại không ảnh hưởng khả năng đọc/Search/RAG của tài liệu READY. DTO và polling hiện có hỗ trợ READY cùng summary PENDING; không thêm endpoint.
 
-Khi bật AI Summary cho dữ liệu đã tồn tại, lúc API khởi động hệ thống tự đưa các tài liệu `READY` chưa có trạng thái summary hoặc từng ở trạng thái `DISABLED` vào hàng đợi re-index từ `document_contents`. Tài liệu đã có summary hoặc summary `FAILED` không bị tự động gọi lại, tránh ghi đè kết quả và vòng lặp retry mỗi lần khởi động.
+Khi bật AI Summary cho dữ liệu đã tồn tại, lúc API khởi động chỉ đặt summary PENDING cho tài liệu READY thiếu trạng thái hoặc DISABLED. Không re-index, xóa chunk, fingerprint hoặc đưa tài liệu rời READY. Summary READY/FAILED không tự gọi lại. Backlog summary nằm trong MongoDB; sweep cùng nhịp processing, claim atomically với lease riêng và số lần thử giới hạn `PROCESSING_MAX_RECOVERIES + 1`. Gia hạn lease trong lúc sinh, ghi kết quả chỉ khi document vẫn READY/chưa xóa, đúng owner, attempt và content revision. Lease hết hạn được nhận lại; hết lượt phục hồi đặt summary FAILED. Sửa/xử lý lại tài liệu làm kết quả worker cũ mất hiệu lực.
+
+Đo bằng `document_processing_timing` (READING/EXTRACTING/NORMALIZING/CHUNKING/EMBEDDING), `document_pdf_tables_timing` và `document_summary_completed.duration_ms`, không log nội dung/prompt. PDF khởi chạy helper bảng cùng lúc PDF.js mở/đọc trang đầu, nhưng chờ helper trước khi áp bbox bảng; không bỏ bước bảng hoặc đổi thứ tự nguồn. Tổng extraction vẫn gồm OCR; chưa có benchmark đầy đủ trên tài liệu người dùng để xác nhận mức tăng tốc.
 
 ## 4. Làm sạch được phép
 

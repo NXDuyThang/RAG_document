@@ -128,7 +128,7 @@ test("different departments cannot infer hidden names, counts or excerpts", asyn
   expect(JSON.stringify(response.body)).not.toContain("Nội bộ phòng A");
 });
 
-test.each(["query=", "query=x&mode=UNKNOWN", "query=x&page=0", "query=x&limit=101", "query=x&department_id=bad", "query=x&file_types=TXT", "query=x&file_type=PDF&file_types=DOCX", "query=x&extra=true"])("rejects invalid query: %s", async (query) => {
+test.each(["query=", "query=x&mode=UNKNOWN", "query=x&page=0", "query=x&limit=101", "query=x&department_id=bad", "query=x&file_types=ZIP", "query=x&file_type=PDF&file_types=DOCX", "query=x&extra=true"])("rejects invalid query: %s", async (query) => {
   const { app, userAToken } = await fixture();
   expect((await request(app).get(`/api/v1/search?${query}`).set("authorization", `Bearer ${userAToken}`)).status).toBe(400);
 });

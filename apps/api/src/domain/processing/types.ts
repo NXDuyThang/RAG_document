@@ -21,7 +21,16 @@ export interface ProcessingClaim { document: DocumentRecord; lease_id: string; a
 export type AiSummaryResult =
   | { status: "READY"; text: string; model: string; contentRevision: number; updatedAt: Date }
   | { status: "FAILED"; error: { code: string; message: string }; updatedAt: Date }
-  | { status: "DISABLED"; updatedAt: Date };
+  | { status: "DISABLED" | "PENDING"; updatedAt: Date };
+export interface SummaryClaim { document: DocumentRecord; leaseId: string }
+export interface SummaryRepository {
+  claimSummary(documentId: string, leaseId: string, expiresAt: Date, maxAttempts: number): Promise<SummaryClaim | null>;
+  renewSummaryLease(claim: SummaryClaim, expiresAt: Date): Promise<boolean>;
+  completeSummary(claim: SummaryClaim, summary: AiSummaryResult): Promise<boolean>;
+  listPendingSummaryIds(): Promise<string[]>;
+  failExhaustedSummaries(maxAttempts: number): Promise<void>;
+  getStructuredDocument(documentId: string): Promise<StructuredDocument | null>;
+}
 export interface ProcessingRepository {
   ensureIndexes(): Promise<void>;
   claim(documentId: string, leaseId: string, leaseExpiresAt: Date): Promise<ProcessingClaim | null>;
@@ -36,7 +45,7 @@ export interface ProcessingRepository {
   fail(claim: ProcessingClaim, error: { code: string; message: string }): Promise<boolean>;
   markStale(now: Date, maxRecoveries?: number): Promise<number>;
   listPendingIds(): Promise<string[]>;
-  requestMissingSummaryReindexes?(): Promise<string[]>;
+  queueMissingSummaries?(): Promise<string[]>;
   getRawText(documentId: string): Promise<string | null>;
   getStructuredDocument(documentId: string): Promise<StructuredDocument | null>;
   requestContentReindex(documentId: string): Promise<"REQUESTED" | "NOT_FOUND" | "CONFLICT">;

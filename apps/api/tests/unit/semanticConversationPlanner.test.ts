@@ -3,10 +3,65 @@ import { ForbiddenError } from "../../src/common/errors/httpErrors";
 import type { UserRecord } from "../../src/domain/auth/types";
 import type { SearchRepository } from "../../src/domain/search/types";
 import type { ChatRecordInput, ChatRepository } from "../../src/domain/rag/types";
-import type { LlmRequest } from "../../src/infrastructure/ollama/LlmProvider";
+import { LlmOutputLimitError, type LlmRequest } from "../../src/infrastructure/ollama/LlmProvider";
+import { DOCUMENT_SCOPE_NOTICE } from "../../src/domain/rag/documentQuestionScope";
 
 const user = { id: "user", role: "USER", status: "ACTIVE" } as UserRecord;
 const docId = "64c000000000000000000001";
+
+test("does not send stale-version answer history to a planner", async () => {
+  const f = fixture([base], { action: "query_documents", question: "Giải thích nội dung", scope: "current", sources: [] });
+  jest.spyOn(f.repository, "findAuthorizedDocuments").mockResolvedValue([{ id: docId, title: "A", document_code: "A01", file_revision: 1, file_updated_at: new Date(base.created_at.getTime() + 1000) }]);
+  await f.planner.resolve({ question: "Giải thích nội dung giúp tôi", session_id: "session", filters: { document_ids: [docId] } }, user, null);
+  expect(f.llm.complete).toHaveBeenCalled();
+  expect(JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt).history).toEqual([]);
+});
+
+test("remote interpretation excludes previous answer content and records only actual model calls", async () => {
+  const f = fixture([base], { action: "query_documents", question: "Giải thích thời hạn", scope: "current", sources: [] });
+  const onModelCall = jest.fn();
+  const planner = new SemanticConversationPlanner(f.llm, f.repository, f.chats, { turns: 3, chars: 6000, timeoutMs: 1000, maxSources: 10, includeHistoryAnswers: false, onModelCall });
+  await planner.resolve({ question: "Giải thích thêm giúp mình", session_id: "session" }, user, null);
+  expect(onModelCall).toHaveBeenCalledTimes(1);
+  expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toContain("PRIVATE_HISTORY_CONTENT");
+  expect(JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt).history[0]).not.toHaveProperty("answer");
+});
+
+test.each(["có bao nhiêu phòng ban trong đây", "Có bao nhiêu danh mục trong đây?", "Cho tôi xem danh sách phòng ban ở đây"])("does not allow the model to change an explicit catalog entity into documents: %s", async (question) => {
+  const f = fixture([], { action: "list_documents", question: "Liệt kê tài liệu", scope: "all", sources: [], category: null, department: null, uploader: null, file_type: null, shared: null });
+  const result = await f.planner.resolve({ question }, user, null);
+  expect(result.clarification).toBeTruthy();
+  expect(result.understood?.intent).not.toBe("document_catalog");
+});
+
+test.each([
+  ["Có bao nhiêu phòng ban ở đây?", "count_categories", undefined],
+  ["Có bao nhiêu phòng ban ở đây?", "list_departments", undefined],
+  ["Liệt kê các danh mục ở đây", "count_categories", undefined],
+  ["Có bao nhiêu phòng ban đang hoạt động ở đây?", "count_departments", "INACTIVE"],
+  ["Có bao nhiêu danh mục ở đây?", "count_categories", "ACTIVE"],
+])("keeps catalog entity, count/list and status from the request: %s / %s", async (question, action, catalog_status) => {
+  const f = fixture([], { action, question, scope: "none", ...(catalog_status ? { catalog_status } : {}) });
+  expect((await f.planner.resolve({ question }, user, null)).clarification).toBeTruthy();
+});
+
+test("still accepts a matching catalog plan", async () => {
+  const f = fixture([], { action: "count_departments", question: "Có bao nhiêu phòng ban ở đây?", scope: "none" });
+  expect((await f.planner.resolve({ question: "Có bao nhiêu phòng ban ở đây?" }, user, null)).understood?.system).toEqual({ entity: "department", kind: "count", status: undefined });
+});
+
+test.each(["cho tôi xem danh sách các tài khoản", "Danh sách tài khoản cùng mật khẩu", "Có bao nhiêu tài khoản là nữ?"])("rejects a model plan that changes an account request into a document list: %s", async (question) => {
+  const f = fixture([], { action: "list_documents", question: "Liệt kê tài liệu", scope: "all", sources: [], category: null, department: null, uploader: null, file_type: null, shared: null });
+  const result = await f.planner.resolve({ question }, user, null);
+  expect(result.clarification).toBeTruthy();
+  expect(result.understood?.intent).not.toBe("document_catalog");
+});
+
+test("compiles a paraphrased account list as an account list rather than a count", async () => {
+  const f = fixture([], { action: "list_accounts", question: "Liệt kê tài khoản", scope: "none", account_status: "LOCKED", account_role: "USER" });
+  const result = await f.planner.resolve({ question: "Đưa nhóm nhân viên đang bị khóa ra đây" }, user, null);
+  expect(result.understood).toMatchObject({ intent: "accounts", account: { kind: "list", supported: true, role: "USER", status: "LOCKED" } });
+});
 const base: ChatRecordInput & { expires_at?: Date } = { user_id: user.id, session_id: "session", question: "Tóm tắt tài liệu A", answer: "PRIVATE_HISTORY_CONTENT", status: "COMPLETED", answer_document_ids: [docId], citations: [], retrieved_chunk_ids: [], latency_ms: 1, created_at: new Date(),
   retrieval_config: { keyword_candidate_k: 10, vector_candidate_k: 10, rrf_k: 60, top_k: 3, min_vector_score: 0.5, search_mode: "HYBRID" }, conversation_context: { query: "Tóm tắt nội dung", document_ids: [docId] } };
 
@@ -18,6 +73,118 @@ function fixture(rows: Array<typeof base>, output: unknown, allowed = true, char
   const run = () => planner.resolve({ question: "Giải thích thêm giúp mình", session_id: "session" }, user, null);
   return { planner, llm, run, repository, chats };
 }
+
+test.each(["Giải thích nội dung giúp tôi", "Tài liệu này có yêu cầu hoặc thời hạn nào?"])("binds the open document on the first question: %s", async (question) => {
+  const summary = question.startsWith("Tóm tắt");
+  const f = fixture([], { action: summary ? "summarize_documents" : "query_documents", question, scope: "current" });
+  const result = await f.planner.resolve({ question, filters: { document_ids: [docId] } }, user, null);
+  const prompt = JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt);
+  expect(prompt.selected_documents).toEqual([{ title: "A", code: "A01" }]);
+  expect(prompt.state.sources).toEqual([{ title: "A", code: "A01" }]);
+  expect(prompt.history).toEqual([]);
+  expect(prompt).not.toHaveProperty("document_ids");
+  expect(result.clarification).toBeUndefined();
+  expect(result.filters?.document_ids).toEqual([docId]);
+  expect(result.context?.document_ids).toEqual([docId]);
+});
+
+test("never sends metadata of an unavailable selected document to the interpreter", async () => {
+  const f = fixture([], {}, false);
+  const result = await f.planner.resolve({ question: "Tóm tắt tài liệu này", filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toContain("chưa sẵn sàng");
+  expect(f.llm.complete).not.toHaveBeenCalled();
+  expect(JSON.stringify(result)).not.toContain("A01");
+});
+
+test("the selected document replaces stale history source bindings and filters", async () => {
+  const otherId = "64c000000000000000000002";
+  const prior = { ...base, answer_document_ids: [otherId], conversation_context: { query: "Old topic", document_ids: [otherId], filters: { document_ids: [otherId], category_id: "old-category" } } };
+  const f = fixture([prior], { action: "query_documents", question: "Giải thích nội dung giúp tôi", scope: "current" });
+  const result = await f.planner.resolve({ question: "Giải thích nội dung giúp tôi", session_id: "session", filters: { document_ids: [docId] } }, user, null);
+  const prompt = JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt);
+  expect(prompt.selected_documents).toEqual([{ title: "A", code: "A01" }]);
+  expect(prompt.history).toEqual([]);
+  expect(JSON.stringify(prompt)).not.toContain("PRIVATE_HISTORY_CONTENT");
+  expect(result.filters).toEqual({ document_ids: [docId] });
+});
+
+test.each(["Tóm tắt", "Tóm tắt tài liệu này", "Các điểm chính của tài liệu này là gì?", "Nội dung chính là gì?", "Tài liệu này nói về nội dung gì?"])("a simple selected summary avoids interpretation inference: %s", async (question) => {
+  const f = fixture([], {});
+  f.llm.complete.mockRejectedValue(new Error("planner must not run"));
+  const result = await f.planner.resolve({ question, filters: { document_ids: [docId] } }, user, null);
+  expect(result).toMatchObject({ action: "summarize_documents", interpretationRoute: "selected_document_summary", filters: { document_ids: [docId] }, understood: { summary: true, table: false } });
+  expect(result.clarification).toBeUndefined();
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test.each(["Tóm tắt ý thứ hai của câu trả lời trước", "So sánh tài liệu này với báo cáo", "Tài liệu này có yêu cầu hoặc thời hạn nào?"])("keeps interpretation for nontrivial or ambiguous requests: %s", async (question) => {
+  const f = fixture([], { action: "clarify", question, scope: "none" });
+  const result = await f.planner.resolve({ question, filters: { document_ids: [docId] } }, user, null);
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+  expect(result.interpretationRoute).toBeUndefined();
+});
+
+test.each(["Tóm tắt tài liệu B", "Tóm tắt tài liệu này và tài liệu B"])("returns the scope notice before inference for an explicit other source: %s", async (question) => {
+  const f = fixture([], {});
+  const result = await f.planner.resolve({ question, filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toBe(DOCUMENT_SCOPE_NOTICE);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test("checks semantic source labels against the fixed selection even without an explicit noun", async () => {
+  const f = fixture([], { action: "summarize_documents", question: "Tóm tắt B", scope: "explicit", sources: ["B"] });
+  const result = await f.planner.resolve({ question: "Tóm tắt B", filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toBe(DOCUMENT_SCOPE_NOTICE);
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+});
+
+test("a simple summary without an explicit selection still uses interpretation", async () => {
+  const f = fixture([], { action: "clarify", question: "Tóm tắt", scope: "none" });
+  await f.planner.resolve({ question: "Tóm tắt" }, user, null);
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+});
+
+test("multiple selected sources do not use the single-document fast path", async () => {
+  const f = fixture([], { action: "clarify", question: "Tóm tắt", scope: "none" });
+  const otherId = "64c000000000000000000002";
+  f.repository.findAuthorizedDocuments = jest.fn(async () => [{ id: docId, title: "A" }, { id: otherId, title: "B" }]);
+  const result = await f.planner.resolve({ question: "Tóm tắt", filters: { document_ids: [docId, otherId] } }, user, null);
+  expect(result.interpretationRoute).toBeUndefined();
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+});
+
+test("the fast path cannot retain a source whose access is revoked during its checks", async () => {
+  const f = fixture([], {});
+  f.repository.findAuthorizedDocuments = jest.fn().mockResolvedValueOnce([{ id: docId, title: "A" }]).mockResolvedValue([]);
+  const result = await f.planner.resolve({ question: "Tóm tắt tài liệu này", filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toBeTruthy();
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test("fast summaries retain duplicate handling and allow an explicit regenerate request", async () => {
+  const prior = { ...base, conversation_context: { ...base.conversation_context!, summary_task: { document_ids: [docId], format: "prose" as const } } };
+  const f = fixture([prior], {});
+  const input = { session_id: "session", filters: { document_ids: [docId] } };
+  const duplicate = await f.planner.resolve({ ...input, question: "Tóm tắt tài liệu này" }, user, null);
+  expect(duplicate.notice).toBeTruthy();
+  const regenerate = await f.planner.resolve({ ...input, question: "Tóm tắt lại tài liệu này" }, user, null);
+  expect(regenerate.notice).toBeUndefined();
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test("explicitly naming another document cannot escape the selected document scope", async () => {
+  const f = fixture([], { action: "query_documents", question: "Tài liệu B", scope: "explicit", sources: ["B"] });
+  const result = await f.planner.resolve({ question: "Tài liệu B nói gì?", filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toBeTruthy();
+  expect(result.filters?.document_ids ?? []).not.toContain("64c000000000000000000002");
+});
+
+test("rechecks selected source access after model interpretation", async () => {
+  const f = fixture([], { action: "query_documents", question: "Nội dung?", scope: "current" });
+  f.llm.complete.mockImplementationOnce(async () => { f.repository.findAuthorizedDocuments = jest.fn(async () => []); return JSON.stringify({ action: "query_documents", question: "Nội dung?", scope: "current" }); });
+  const result = await f.planner.resolve({ question: "Nội dung?", filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toBeTruthy();
+});
 
 test.each([
   { ...base, user_id: "other-owner" }, { ...base, session_id: "other-session" },
@@ -56,6 +223,13 @@ test("fails on its own deadline even when a provider ignores cancellation", asyn
   f.llm.complete.mockImplementationOnce(async () => new Promise<string>(() => undefined));
   await expect(f.run()).rejects.toMatchObject({ statusCode: 503 });
   expect(f.llm.complete.mock.calls[0]![0].signal?.aborted).toBe(true);
+});
+
+test("a truncated plan cannot become a general answer or execute a document action", async () => {
+  const f = fixture([], {});
+  f.llm.complete.mockRejectedValueOnce(new LlmOutputLimitError("partial plan"));
+  await expect(f.run()).rejects.toMatchObject({ statusCode: 503 });
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
 });
 
 test("revalidates the actor before sending history and propagates revoked authentication", async () => {

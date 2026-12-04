@@ -1,0 +1,6 @@
+# Homepage hero asset
+
+`knowledge-hub-hero.webp` is an AI-generated decorative office photo, made with the built-in Imagegen tool using the user's supplied homepage screenshot as a composition reference. WebP quality 88; 1983 × 793 pixels. The dashboard inside the laptop is illustrative, not account data.
+
+Generation prompt:
+Create a website hero BACKGROUND PHOTO asset based on the attached website reference. Output only a wide 2.5:1 photorealistic office photograph, NOT a webpage screenshot. Preserve reference composition: left 40% is empty clean soft white/light blue wall and hazy desk for HTML text overlay; right 60% silver open laptop on light oak desk, green pothos plant behind, white pencil cup, books, soft daylight from window at right, black ceramic coffee mug at far right, notebook near bottom center. Laptop screen shows a tasteful white and blue internal knowledge hub dashboard with sidebar and three simple cards, small text AI Knowledge Hub. NO large heading or buttons floating outside the laptop, NO website header, NO feature cards below, no watermark. Main laptop screen large and prominent, same camera angle as reference, professional crisp realistic photograph. Save the generated asset for use in the local website project.

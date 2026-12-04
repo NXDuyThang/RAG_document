@@ -20,13 +20,18 @@ async function start(): Promise<void> {
   const summaryBackfillIds = await defaultRepositories.processingService.prepareMissingSummaries();
   if (summaryBackfillIds.length > 0) console.log(JSON.stringify({ event: "document_summary_backfill_queued", count: summaryBackfillIds.length }));
   const stopWorker = await startProcessingWorker(defaultRepositories.processingService, defaultRepositories.processingQueue, env.PROCESSING_SWEEP_INTERVAL_MS, () => console.error(JSON.stringify({ event: "processing_sweep_failed" })));
+  const stopSummaryWorker = await startProcessingWorker(defaultRepositories.summaryService, defaultRepositories.summaryQueue, env.PROCESSING_SWEEP_INTERVAL_MS, () => console.error(JSON.stringify({ event: "summary_sweep_failed" })));
   const server = app.listen(env.API_PORT, () => console.log(JSON.stringify({
     event: "server_started",
     port: env.API_PORT,
     auth_driver: env.ADMIN_AUTH_DRIVER,
+    llm_provider: defaultRepositories.generation.provider,
+    llm_model: defaultRepositories.generation.model,
+    planner_provider: defaultRepositories.planner.provider,
+    summary_provider: env.AI_SUMMARY_PROVIDER,
     revision: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "local",
   })));
-  const shutdown = () => { stopWorker(); server.close(() => { void closeDatabase().finally(() => process.exit(0)); }); };
+  const shutdown = () => { stopWorker(); stopSummaryWorker(); server.close(() => { void closeDatabase().finally(() => process.exit(0)); }); };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }

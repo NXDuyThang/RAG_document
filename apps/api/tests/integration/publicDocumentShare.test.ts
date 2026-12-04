@@ -123,6 +123,9 @@ describe("public document share", () => {
     expect((await request(app).post(path).set(userHeaders).send({ voice_id: "vieneu__vi" })).status).toBe(403);
     expect((await request(app).post(path).set(adminHeaders).send({ voice_id: 123 })).status).toBe(400);
     expect((await request(app).post(path).set(adminHeaders).send({ voice_id: "unknown" })).status).toBe(409);
+    for (const voice_id of ["elevenlabs__retired", "piper__retired"]) {
+      expect((await request(app).post(path).set(adminHeaders).send({ voice_id })).status).toBe(409);
+    }
     expect((await request(app).post(`/api/v1/documents/${new ObjectId().toHexString()}/audio`).set(adminHeaders).send({})).status).toBe(404);
     expect((await request(app).get(`/api/v1/documents/${linked.id}/audio`).set(userHeaders)).status).toBe(404);
     expect(synthesize).not.toHaveBeenCalled();
@@ -265,17 +268,16 @@ describe("public document share", () => {
     expect(provider.synthesize).not.toHaveBeenCalled();
   });
 
-  it("converts original Office bytes and rechecks the share after conversion", async () => {
-    const { app, ready, shares, converter, adminToken } = await fixture();
-    ready.file_type = "DOCX";
+  it("disables shared original previews even for legacy grants without converting Office bytes", async () => {
+    const { app, ready, adminToken, converter, shares } = await fixture(); ready.file_type = "DOCX";
     const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_original_view: true });
+    expect(created.body.data.allow_original_view).toBe(false);
+    shares.records[0]!.allow_original_view = true;
     const path = `/api/v1/public/documents/${created.body.data.short_code}/original`;
-    expect((await request(app).get(path)).status).toBe(200);
-    expect(converter.convert).toHaveBeenCalledWith(Buffer.from("original"), "DOCX");
-    converter.convert.mockImplementationOnce(async () => { shares.records[0]!.active = false; return Buffer.from("%PDF-rendition"); });
-    const revoked = await request(app).get(path);
-    expect(revoked.status).toBe(410);
-    expect(revoked.body.error.code).toBe("REVOKED");
+    expect((await request(app).get(path)).status).toBe(403);
+    expect(converter.convert).not.toHaveBeenCalled();
+    shares.records[0]!.active = false;
+    expect((await request(app).get(path)).status).toBe(410);
   });
 
   it("hides a user's managed share metadata after document access is removed", async () => {
@@ -289,9 +291,9 @@ describe("public document share", () => {
     const { app, ready, adminToken } = await fixture();
     const path = `/api/v1/documents/${ready.id}/public-share`;
     const created = await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false, allow_original_view: true });
-    expect(created.body.data.allow_original_view).toBe(true);
+    expect(created.body.data.allow_original_view).toBe(false);
     const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
-    expect((await request(app).get(`${publicPath}/original`)).status).toBe(200);
+    expect((await request(app).get(`${publicPath}/original`)).status).toBe(403);
     expect((await request(app).get(`${publicPath}/download`)).status).toBe(403);
     await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: true, allow_original_view: false });
     expect((await request(app).get(`${publicPath}/original`)).status).toBe(403);

@@ -1,6 +1,7 @@
 "use client";
 
 import AnimatedIcon from "../../components/AnimatedIcon";
+import WorkspaceFormDialog from "../../components/WorkspaceFormDialog";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 interface MasterRecord { id: string; name: string; code: string; status: "ACTIVE" | "INACTIVE"; parent_id?: string | null; description?: string | null }
@@ -22,6 +23,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [error, setError] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const request = useCallback(async <T,>(path: string, options?: RequestInit): Promise<T> => {
@@ -40,7 +42,9 @@ export default function MasterDataPage({ kind, title }: Props) {
   useEffect(load, [load]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); 
+    event.preventDefault();
+    if (creating) return;
+    setCreating(true); setError("");
     const formEl = event.currentTarget;
     const data = Object.fromEntries(new FormData(formEl)) as Record<string, any>;
     
@@ -52,7 +56,7 @@ export default function MasterDataPage({ kind, title }: Props) {
       load(); 
     } catch { 
       setError("Không thể tạo. Hãy kiểm tra dữ liệu, mã trùng hoặc quyền truy cập."); 
-    }
+    } finally { setCreating(false); }
   }
 
   async function toggle(record: MasterRecord) {
@@ -81,7 +85,7 @@ export default function MasterDataPage({ kind, title }: Props) {
       activePath={`/admin/${kind}`}
       sidebarAction={
         isAdmin ? (
-          <button className="primary-btn" onClick={() => setIsCreateOpen(true)}>
+          <button className="primary-btn" onClick={() => { setError(""); setIsCreateOpen(true); }}>
             <AnimatedIcon name="add" size={20} />
             Tạo mới
           </button>
@@ -134,17 +138,17 @@ export default function MasterDataPage({ kind, title }: Props) {
       </div>
 
       {isCreateOpen && isAdmin && (
-        <div className="modal-overlay">
+        <WorkspaceFormDialog titleId="master-data-create-title" busy={creating} onClose={() => setIsCreateOpen(false)}>
           <form className="modal" onSubmit={create}>
-            <h3>Tạo {title.toLowerCase()} mới</h3>
+            <h3 id="master-data-create-title">Tạo {title.toLowerCase()} mới</h3>
             {error && <p className="error" role="alert">{error}</p>}
             
             <label>Tên
-              <input name="name" required maxLength={200} placeholder={`Nhập tên ${title.toLowerCase()}...`} />
+              <input type="text" name="name" required maxLength={200} disabled={creating} placeholder={`Nhập tên ${title.toLowerCase()}...`} />
             </label>
             
             <label>Mã
-              <input name="code" required minLength={2} maxLength={kind === "departments" ? 30 : 50} pattern="[A-Za-z0-9_-]+" placeholder={`Nhập mã ${title.toLowerCase()} (viết liền không dấu)...`} />
+              <input type="text" name="code" required minLength={2} maxLength={kind === "departments" ? 30 : 50} pattern="[A-Za-z0-9_\-]+" disabled={creating} placeholder={`Nhập mã ${title.toLowerCase()} (viết liền không dấu)...`} />
             </label>
             
             {kind === "departments" ? (
@@ -161,11 +165,11 @@ export default function MasterDataPage({ kind, title }: Props) {
             )}
             
             <div className="modal-actions">
-              <button type="button" className="btn-cancel" onClick={() => setIsCreateOpen(false)}>Hủy bỏ</button>
-              <button type="submit" className="btn-submit">Tạo mới</button>
+              <button type="button" className="btn-cancel" disabled={creating} onClick={() => setIsCreateOpen(false)}>Hủy bỏ</button>
+              <button type="submit" className="btn-submit" disabled={creating}>{creating ? "Đang tạo…" : "Tạo mới"}</button>
             </div>
           </form>
-        </div>
+        </WorkspaceFormDialog>
       )}
     </Layout>
   );

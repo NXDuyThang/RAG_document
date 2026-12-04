@@ -1,5 +1,15 @@
 # Mô hình dữ liệu MongoDB
 
+ADR-050 (2026-12-04): generation mới chỉ dùng voice_id namespace vieneu__. Không đổi schema/collection, không rewrite voice_id/model/storage_key của Audio Version cũ; MP3/WAV cũ giữ nguyên và được nghe/tải theo quyền. Đổi catalogue provider có thể đổi hash model cho generation mới, không đổi file/version đã lưu.
+
+ADR-049 (2026-12-03): FileType bổ sung TXT/MD cho documents và file_versions. Không thêm collection/field/migration. allow_original_view giữ boolean legacy nhưng luôn false trong DTO/write; không cấp quyền đọc original public. Canonical/chunk của TXT/MD dùng schema hiện có, source parser plain-text-v1.
+
+F03 paginated reading (2026-11-26): không thêm field/collection/migration. PDF rendition của tab Nội dung lấy qua `/documents/{id}/preview?purpose=reading`, chỉ ở response và cache một tài liệu trong bộ nhớ API theo id/checksum/type. Số trang là page count của PDF dựng thực, không lưu vào canonical và không suy từ logical pages DOCX. Revision>0 giữ bản sửa tay; raw text/chunks/HTML nguồn/embedding không đổi.
+
+F03 source Word reading (2026-11-26): endpoint `/documents/{id}/reading` là rendition HTML chỉ đọc, không thêm collection/field MongoDB hay migration. HTML/ảnh data URI tồn tại trong response và cache một tài liệu trong bộ nhớ API; không lưu vào `document_contents`, chunks, source formatting hoặc raw text. `{ format, html }` là DTO của endpoint mới; không phải dữ liệu client được phép gửi vào structured-document. Nội dung sửa tay revision>0 tiếp tục hiển thị từ canonical.
+
+F03 reading layout (2026-11-26): không thêm collection/field hay sửa canonical. GET `/documents/{id}/text` có thể chiếu thêm giá trị style hiện có từ original DOCX chưa sửa tay; không thay raw text/documentId/element IDs/revision/content_hash. Chỉnh sửa revision>0 không bị ghi đè. `documentReadingFlow` chỉ tạo các thuộc tính `__readingStyle`/`__sourceElementIds` trong bộ nhớ UI, không nhận từ client ở API và không lưu vào document_contents. Dòng PDF được gộp hiển thị vẫn giữ tất cả ID/alias nguồn để search/focus. Tệp original/canonical/embedding/audio/relation không thay đổi khi xem.
+
 Cập nhật F07 chọn lại nguồn: `conversation_context.summary_task?: { format: "prose" | "table"; document_ids: string[] }` giữ nhóm nguồn và định dạng đã xác thực. FAILED giữ tác vụ này cùng pending_action để gửi lại; không đưa answer thất bại vào planner. COMPLETED xóa pending_action nhưng giữ summary_task; CONVERSATION cảnh báo trùng giữ state này. Mỗi lần dùng vẫn kiểm tra owner/session/TTL/ACL/READY của toàn bộ binding; không migration, không nhận state từ client. `listed_document_ids` giữ nguyên thứ tự danh sách gần nhất qua các lần chọn vùng; không đánh lại số khi mất quyền.
 
 ADR-039 mở rộng `conversation_context.pending_action.kind` thành `"document_summary" | "semantic_request"`. `semantic_request` giữ yêu cầu đang cần làm rõ qua `conversation_context.query` cùng format/filter; không lưu câu trả lời hoặc pipeline do model tạo. Kế hoạch được validate và dùng trong bộ nhớ cho lượt hiện tại, không thêm collection hoặc field plan công khai. `answer_document_ids` bao gồm cả nguồn lịch sử đã gửi vào planner có thể ảnh hưởng lượt hiện tại, kể cả không được trích dẫn; `conversation_context.document_ids` vẫn là nguồn đang chọn. History kiểm tra provenance cho cả CATALOG/CONVERSATION/NO_CONTEXT nếu có, không chỉ COMPLETED. Record cũ tiếp tục đọc được, cùng owner/session/TTL; không migration/reindex.
@@ -108,7 +118,7 @@ Chỉ mục: unique `{ code: 1 }`.
   description?: string;
   original_file_name: string;
   storage_key: string;            // opaque local key hoặc Google Drive file ID theo STORAGE_DRIVER
-  file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
+  file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX" | "TXT" | "MD";
   mime_type: string;
   file_size: number;
   checksum_sha256: string;
@@ -117,8 +127,13 @@ Chỉ mục: unique `{ code: 1 }`.
   access_level: "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
   allowed_department_ids: ObjectId[];
   allowed_user_ids: ObjectId[];
-  version?: string;
-  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  version?: string;              // tạo mới luôn v1; revision0 cũ thiếu nhãn có fallback v1 ở DTO, không backfill
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED" | "PENDING_REVIEW" | "REJECTED" | "WITHDRAWN";
+  submitted_at?: Date;            // marker luồng bản gửi, thiếu = tài liệu upload trực tiếp/cũ
+  reviewed_at?: Date;
+  reviewed_by?: string;           // ID tài khoản quyết định, như file_uploaded_by
+  review_decision?: "APPROVED" | "REJECTED" | "WITHDRAWN";
+  review_reason?: string;         // tối đa 2000 ký tự; bắt buộc khi REJECTED
   processing_attempts: number;
   processing_progress?: {          // DTO chỉ Admin; estimated stage progress
     stage: "READING" | "EXTRACTING" | "NORMALIZING" | "CHUNKING" | "EMBEDDING" | "SUMMARIZING" | "COMPLETED";
@@ -146,6 +161,9 @@ Chỉ mục: unique `{ code: 1 }`.
   ai_summary_model?: string;
   ai_summary_content_revision?: number;
   ai_summary_updated_at?: Date;
+  ai_summary_lease_id?: string;    // chỉ nội bộ worker; không trả qua DTO
+  ai_summary_lease_expires_at?: Date;
+  ai_summary_attempts?: number;   // reset khi bắt đầu processing; giới hạn phục hồi riêng cho summary
   ai_summary_error?: {             // lỗi an toàn, chỉ Admin nhận qua API
     code: string;
     message: string;
@@ -180,6 +198,8 @@ Chỉ mục:
 - `{ status: 1, access_level: 1, department_id: 1 }`.
 - `{ category_id: 1, created_at: -1 }`.
 - Text index cho `document_code`, `title`, `description` nếu phù hợp cách triển khai keyword search.
+
+ADR-047: documents có marker submitted_at được liệt kê qua endpoint bản gửi riêng. Index `document_submissions_owner` trên created_by/submitted_at DESC/_id, `document_submissions_queue` trên submitted_at DESC/_id, partial submitted_at exists. Unique checksum/code vẫn áp dụng với mọi bản chưa xóa. PENDING_REVIEW → PENDING (APPROVED), REJECTED hoặc WITHDRAWN; CAS theo updated_at/status/created_by/deleted_at. PENDING sau duyệt dùng worker hiện có. Các field review optional, không cần backfill tài liệu cũ. Tệp rejected/withdrawn còn private cho tới Admin xóa.
 
 ## 5.1. recently_opened_documents
 
@@ -230,7 +250,7 @@ Chỉ mục:
   short_code?: string;         // random URL-safe 144-bit; hiển thị lại link ổn định
   active: boolean;
   allow_download: boolean;
-  allow_original_view?: boolean; // thiếu trường ở record cũ: dùng allow_download
+  allow_original_view?: boolean; // legacy field: ignored, responses/writes always false (ADR-049)
   allow_audio?: boolean;         // ADMIN thay đổi; Audio Version READY đúng nguồn/revision; thiếu trường: false
   allow_audio_download?: boolean; // chỉ hợp lệ khi allow_audio=true
   expires_at?: Date;
@@ -489,7 +509,7 @@ Mỗi bản ghi tương ứng một lượt hỏi đáp; `session_id` dùng nhó
     min_vector_score: number;
     search_mode: "KEYWORD" | "SEMANTIC" | "HYBRID";
   };
-  llm_provider?: "ollama" | "gemini";
+  llm_provider?: "ollama" | "gemini" | "openai";
   llm_model?: string;
   latency_ms: number;
   error_code?: string;
@@ -591,3 +611,28 @@ Audio Version: voice_id cho generation mới có namespace piper__<voice> hoặc
 
 ## Audio Version history — ADR-030
 Mỗi document_audio vẫn có document_id unique, generation/CAS/lease hiện hành; thêm retained_versions optional (mảng snapshot READY gồm id, document_id, status, content_revision, source_hash, voice_id/name, model, sections/storage_key, duration, created_by/at, updated_at, error). Không lồng snapshot đệ quy. Nested created_by là string ID, top-level created_by là BSON ObjectId như trước. deleting_version_id optional đánh dấu bản đang xóa để không playback phần bị dọn. Bản ghi cũ thiếu các trường này được coi lịch sử rỗng, không cần migration. Xóa riêng giữ nguyên ID/timestamp/file các bản khác. Partial files của generation FAILED được cleanup khi retry; file READY cũ không đưa vào cleanup khi tạo lại.
+### OpenAI planner — 2026-11-30
+
+Không thêm collection hoặc field nghiệp vụ. `llm_provider/llm_model` của chat vẫn là Ollama sinh câu trả lời; không gán OpenAI vào hai field này. Key ở môi trường backend, không lưu database. Danh tính/thời gian/token của planner chỉ là telemetry `rag_timing`.
+### OpenAI generation — ADR-043, 2026-11-30
+
+Mở rộng giá trị `chat_messages.llm_provider` thêm `openai` cho lượt RAG do OpenAI sinh. `llm_model` lưu `OPENAI_CHAT_MODEL`, không gán model planner. Lịch sử Ollama/Gemini cũ giữ nguyên, không migration. `ai_summary.model` dùng model sinh tóm tắt đã cấu hình. Không thay embedding_model/vector/dimensions của chunk; vẫn dùng index Ollama hiện có. ADR-043 thay giới hạn “llm_provider luôn Ollama” ở phần planner-only ADR-042 khi bật remote generation. Key không lưu database.
+### Phiên bản tệp gốc — ADR-044, 2026-12-02
+
+Trong `documents` thêm các field tùy chọn, không cần migration:
+
+```typescript
+file_revision?: number; // mặc định0 với dữ liệu cũ; tăng nguyên tử mỗi lần thay tệp
+file_updated_at?: Date; // thời điểm thay tệp, không thay bởi sửa metadata hoặc background summary
+file_uploaded_by?: string;
+file_versions?: Array<{
+  revision: number; version?: string; original_file_name: string;
+  storage_key: string; file_type: FileType; mime_type: string;
+  file_size: number; checksum_sha256: string;
+  uploaded_at: Date; uploaded_by: string; replaced_at?: Date;
+}>;
+```
+
+Các ObjectId hiện có giữ nguyên; actor trong metadata snapshot file dùng string ID. Mỗi CAS thay current và push snapshot cũ; không lưu raw canonical/chunk/audio vào array này. Active checksum/code unique index giữ nguyên. content_revision reset0 vì nguồn mới chưa chỉnh tay; processing_attempts không reset. Tài liệu PENDING/PROCESSING/FAILED không tham gia RAG. Chunk/canonical được worker tạo lại và loại bỏ chunk attempt cũ trước READY.
+
+Trong `chats` thêm `source_read_at?: Date` nội bộ do server đặt lúc bắt đầu request, không đưa vào DTO/nhận từ client. Dùng cùng documents.file_updated_at để ngăn ngữ cảnh bản cũ sau thay file; dữ liệu cũ dùng created_at. Catalog SearchDocument nội bộ mang file_revision/file_updated_at/chunk_count, không mở thêm field bảo mật trong response. Lịch sử trả DTO file version không có storage_key, checksum hoặc actor nội bộ.

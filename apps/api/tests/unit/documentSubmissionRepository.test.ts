@@ -1,0 +1,41 @@
+import { ObjectId, MongoServerError, type Db } from "mongodb";
+import { MongoDocumentRepository } from "../../src/infrastructure/mongodb/documentRepository";
+import { MongoProcessingRepository } from "../../src/infrastructure/mongodb/processingRepository";
+import type { DocumentRecord } from "../../src/domain/documents/types";
+
+function fixture() {
+  const cursor = { sort: jest.fn().mockReturnThis(), skip: jest.fn().mockReturnThis(), limit: jest.fn().mockReturnThis(), toArray: jest.fn(async () => []) };
+  const collection = { find: jest.fn((..._args: unknown[]) => cursor), countDocuments: jest.fn(async (..._args: unknown[]) => 0), findOneAndUpdate: jest.fn(async (..._args: unknown[]) => null) };
+  const db = { collection: () => collection } as unknown as Db;
+  return { repository: new MongoDocumentRepository(db), processing: new MongoProcessingRepository(db), collection, cursor };
+}
+test("catalog status filters cannot overwrite READY/ACL restrictions", async () => {
+  const { repository, collection } = fixture();
+  const acl = { status: "READY", allowed_user_ids: new ObjectId() };
+  await repository.list({ page: 1, limit: 20, status: "PENDING_REVIEW" }, acl);
+  expect(collection.find.mock.calls[0]?.[0]).toEqual({ $and: [acl], deleted_at: { $exists: false }, status: "PENDING_REVIEW" });
+});
+test("member submission listing filters owner and approved current ACL before pagination/count", async () => {
+  const { repository, collection, cursor } = fixture();
+  const owner = new ObjectId().toHexString(), acl = { status: "READY", access_level: "PUBLIC" };
+  await repository.listSubmissions(owner, 2, 20, acl);
+  expect(collection.find).toHaveBeenCalledWith(expect.objectContaining({ created_by: new ObjectId(owner), submitted_at: { $exists: true }, deleted_at: { $exists: false }, $or: [{ review_decision: { $ne: "APPROVED" } }, acl] }));
+  expect(collection.countDocuments).toHaveBeenCalledWith(collection.find.mock.calls[0]?.[0]);
+  expect(cursor.skip).toHaveBeenCalledWith(20);
+});
+test("submission compare-and-swap guards status, actor, snapshot, marker and deletion", async () => {
+  const { repository, collection } = fixture();
+  const previous = { id: new ObjectId().toHexString(), created_by: new ObjectId().toHexString(), updated_at: new Date() } as DocumentRecord;
+  expect(await repository.updateSubmission(previous, { status: "PENDING" })).toBeNull();
+  expect(collection.findOneAndUpdate).toHaveBeenCalledWith({ _id: new ObjectId(previous.id), created_by: new ObjectId(previous.created_by), submitted_at: { $exists: true }, status: "PENDING_REVIEW", updated_at: previous.updated_at, deleted_at: { $exists: false } }, { $set: { status: "PENDING" } }, { returnDocument: "after" });
+});
+test("a duplicated edited submission code becomes a safe conflict", async () => {
+  const { repository, collection } = fixture();
+  collection.findOneAndUpdate.mockRejectedValueOnce(new MongoServerError({ code: 11000, message: "PRIVATE_DB" }) as never);
+  await expect(repository.updateSubmission({ id: new ObjectId().toHexString(), created_by: new ObjectId().toHexString(), updated_at: new Date() } as DocumentRecord, { title: "Safe" })).rejects.toMatchObject({ statusCode: 409 });
+});
+test("processing claims use PENDING only, never the review/rejected/withdrawn states", async () => {
+  const { processing, collection } = fixture();
+  await processing.claim(new ObjectId().toHexString(), "worker", new Date());
+  expect(collection.findOneAndUpdate.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ status: "PENDING", deleted_at: { $exists: false } }));
+});

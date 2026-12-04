@@ -1,5 +1,60 @@
 # Codebase Map
 
+## VieNeu-only — 2026-12-04
+
+- apps/api/src/infrastructure/speech/createDocumentAudioProvider.ts: factory generation chỉ VieNeu, giữ namespace vieneu__ để tương thích các bản đã lưu. app.ts không đăng ký engine/standalone speech legacy.
+- tests/unit/createDocumentAudioProvider.test.ts: catalogue, cờ retired, voice ngoài catalogue và local failure không fallback HTTP. env.test/documentAudioService/publicDocumentShare kiểm tra cấu hình chỉ VieNeu, giữ playback cũ và chặn voice retired.
+- Adapter SpeechProvider/error/parser legacy còn trong source để kiểm thử dữ liệu/lifecycle cũ, không được production factory nối tới dịch vụ ngoài.
+
+## Hồi quy form và ngày hết hạn — 2026-12-04
+
+- apps/web/src/components/WorkspaceFormDialog.tsx: native modal dùng cho upload Admin, tạo master data và sửa tài khoản; focus, Escape, busy và body scroll.
+- apps/web/src/components/shareExpiry.ts: ngày local, validate ngày tùy chọn và tính expiry tại thời điểm lưu; DocumentShareDialog gọi helper và khóa lưu trước khi tải settings.
+- apps/api/tests/unit/shareExpiry.test.ts: 12 ca ngày sai/quá khứ/nhuận/UTC-local/relative time. Browser QA và kết quả lệnh xem CURRENT_STATE mục2026-12-04; không thêm endpoint/module backend.
+
+## ADR-049 — bản đọc có liên kết và văn bản UTF-8
+
+- apps/api/src/domain/processing/PlainTextExtractor.ts: decode/validate UTF-8, canonical TXT/MD cho pipeline hiện có.
+- apps/web/src/components/pdfReadingLinks.ts: kiểm tra URL, khớp chữ và highlight, chỉ whole-document links.
+- apps/web/src/components/PdfReadingOverlay.tsx: đo vùng chữ PDF.js, overlay anchor/mark theo zoom/trang.
+- SourceDocumentReader.tsx + PaginatedPdfViewer.tsx: mặc định Nội dung PDF/Word, danh sách quan hệ được cấp quyền và fallback trích xuất.
+- PublicDocumentShareService.original: chặn xem nguồn công khai; Download vẫn độc lập.
+
+### Nhận diện trang chia sẻ công khai
+
+- `components/KnowledgeHubBrand.tsx`: logo SVG KnowledgeMark trích từ trang chủ và brand link AI Knowledge Hub; trang chủ reuse KnowledgeMark, PublicDocumentView reuse cả brand.
+- `PublicDocumentView.tsx` + styles.css: header/title/footer/read-only/tabs/error/loading và skip link responsive theo theme tokens, không thêm auth/workspace.
+- `app/public/layout.tsx`, `app/s/[shareToken]/page.tsx`: browser title AI Knowledge Hub và robots/referrer metadata cho cả hai đường dẫn public.
+
+### Hoàn thiện bản gửi / v1 / feedback Admin (ADR-048)
+
+- `contracts.INITIAL_DOCUMENT_VERSION`, `DocumentService.saveUpload`, `types.toDocumentDto`, `documentFileVersions`: gán v1 lúc tạo mới, fallback initial label cũ và kiểm tra trùng nhãn.
+- `DocumentSubmissions.tsx`/styles.css: dialog gửi/sửa/duyệt, focus/ESC/restore, list version/phân loại, validation reason và hành động chính/phụ.
+- `HistoryService.upsertFeedback` chỉ kiểm tra owner cho cả hai role; `QuestionAnswerView.tsx` rating ở history/live và trạng thái gửi.
+- Regression cập nhật/thêm trong documentService, documentDto, documentFileVersions, documentSubmissions, historyService, historyFeedback tests.
+
+### Gửi và duyệt tài liệu (ADR-047)
+
+- `DocumentService.submit/submissions/submission/downloadSubmission/changeSubmission`: upload riêng chưa enqueue, owner/Admin authorization, CAS duyệt/edit/hủy, queue sau approve.
+- `documentRepository.ts`: listSubmissions lọc owner/ACL/status trước count/paging; updateSubmission CAS; index bản gửi; catalog filter AND ACL.
+- `documentRoutes.ts`: `/document-submissions` GET/POST, PATCH `/:id`, POST `/:id/review` và `/withdraw`, GET `/:id/download`. Rate limit trước multipart, strict schema trong validation.ts.
+- `apps/web/src/components/DocumentSubmissions.tsx`: upload/progress, edit/hủy, review/reject/ACL, download, list/filter/pagination. Entry `/documents/submissions` và `/admin/documents/submissions`; liên kết từ kho User/Admin.
+- `tests/integration/documentSubmissions.test.ts`, `tests/unit/documentSubmissionRepository.test.ts`: ownership, validation, dedupe/cleanup, CAS race/idempotency, queue failure, rate limit, ACL isolation, repository query/worker guard.
+
+- F03 đọc từng trang: `components/PaginatedPdfViewer.tsx` xếp trang PDF thật, lazy canvas/text layer, nhập/chuyển trang và zoom. `SourceDocumentReader.tsx` fetch preview có `purpose=reading` cho Nội dung PDF/DOC/DOCX ở Admin/User. `domain/documents/DocumentPreviewService.ts` chứa cache một rendition, kiểm tra quyền lại và hàng đợi native Office; `validation.ts`/`documentRoutes.ts` validate query/revision. Unit `documentPreviewPagination.test.ts`, integration `pagedDocumentReading.test.ts`; renderer HTML cũ vẫn còn cho tương thích, không là mặc định Nội dung.
+
+- F03 source Word reading: `domain/documents/SourceWordHtml.ts` dựng HTML an toàn từ cây Word qua Mammoth/JSZip; `SourceDocumentReadingService.ts` quản lý ACL/revision/cache và luồng DOC→DOCX qua `LibreOfficeWordConverter` tại `DocumentPreviewService.ts`. Endpoint `/documents/:documentId/reading` ở `documentRoutes.ts`, khởi tạo ở `app.ts`. Frontend `components/SourceDocumentReader.tsx` dùng chung cho chi tiết Admin/User, CSS `.source-word-*` tại `styles.css`. Test: `sourceWordHtml.test.ts`, `wordReadingConverter.test.ts`, `sourceDocumentReading.test.ts` và JWT thực trong `documentManagement.test.ts`; fixture tổng hợp `helpers/sourceWordFixture.ts`.
+
+- `apps/web/src/components/documentReadingFlow.ts`: projection per-page cho Nội dung Admin/User: gộp dòng PDF thành đoạn, bbox vùng phải/hai cột, số trang và caption; giữ nguồn/alias. `documentReadingLayout.ts` áp typography và whitespace, `StructuredDocumentPresentation.tsx` opt-in bảng bố cục. GET text dùng `DocumentService.readingDocument` + `processing/SourceFormatting.ts` để phục hồi tab DOCX chỉ đọc, sau ACL và bảo toàn revision/DB. Tests: `documentReadingFlow`, `documentReadingFormatting` (unit/integration), `documentReadingLayout`; helper test `readingDocumentFixture` dùng nguồn giả lập, không đưa tệp người dùng vào test.
+
+- `apps/api/src/domain/rag/databaseQuestions.ts`: phân loại bảo thủ câu chỉ cần dữ liệu trước planner; dùng các executor catalog/metadata/accounts/shares hiện có. `conversationContext.ts` hỗ trợ `allowModelRewrite=false` cho tham chiếu dữ liệu rõ ràng; `RagTrace` đánh dấu `database_lookup`. Unit `databaseQuestions.test.ts` và integration `databaseAnswers.test.ts` kiểm chứng planner bật/Ollama lỗi vẫn trả số liệu đúng, phân quyền và tham chiếu hội thoại.
+
+- `apps/api/src/domain/rag/documentQuestionScope.ts`: đối chiếu tham chiếu nguồn với đúng tài liệu đã được kiểm tra quyền/READY, dùng chung cho semantic compile và guard legacy; trả thông báo phạm vi cố định, không tra tài liệu ngoài scope. QuestionAnswerView ẩn badge COMPLETED/NO_CONTEXT, giữ CitationList.
+
+- `apps/api/src/domain/processing/DocumentSummaryService.ts`: worker tóm tắt nền độc lập với READY/indexing, dùng summary lease/revision/attempt guard trong MongoProcessingRepository. `server.ts` chạy thêm summary queue/sweep; backlog bền vững vẫn nằm trong collection documents, không thêm dịch vụ ngoài.
+
+- Trang chủ theo ảnh mẫu (2026-11-25): `apps/web/src/app/page.tsx` + `home.css` chứa header, hero và ba thẻ tính năng; CSS `.hub-*` tách khỏi workspace. `apps/web/public/images/knowledge-hub-hero.webp` là ảnh nền minh họa được tạo bằng Imagegen, prompt/nguồn tại `images/README.md`. Link Bộ sưu tập dùng `/documents?view=bookmarks`, parse allowlist ở `documentListFilters.ts` và mở bộ lọc cá nhân hiện có trong `documents/page.tsx`; unit test tại `homeDocumentNavigation.test.ts`.
+
 - `apps/api/src/domain/rag/SemanticConversationPlanner.ts`: JSON Schema, gom history/state đã kiểm tra quyền, deadline, compiler kế hoạch chỉ đọc và đối chiếu tên/mã/filter. `RagService` dùng kết quả typed thay phân loại từ khóa khi flag bật; `LlmProvider` gửi schema native cho Ollama.
 - `apps/api/tests/integration/semanticConversation.test.ts` và `tests/unit/semanticConversationPlanner.test.ts` (dưới `apps/api/`): kiểm tra planner bật với model giả, kiểm tra quyền/history/filter và lỗi schema/deadline. `scripts/evaluate-semantic-planner.mjs`: đo diễn giải bằng Ollama thật với fixtures giả, không dùng Atlas hoặc lịch sử sản xuất.
 
@@ -8,7 +63,7 @@
 - `apps/api/src/domain/rag/queryUnderstanding.ts`: phân tích intent, đích nguồn/tham chiếu, bộ lọc thống kê, định dạng và nhu cầu Agent; dùng chung trong thực thi và đánh giá, không gọi model/database.
 - `apps/api/tests/datasets/rag-context.v1.json`, `tests/integration/ragEvaluation.test.ts` và `tests/helpers/ragFixture.ts` (dưới `apps/api/`): dataset giả, bộ chạy qua API và fixture dùng chung cho kiểm thử RAG. `scripts/evaluate-rag.mjs` chạy đánh giá theo split, lưu báo cáo JSON theo nhóm.
 
-- `apps/api/src/domain/rag/documentSummaryScope.ts`: đối chiếu tên/mã của một hoặc nhiều tài liệu cần tóm tắt với danh mục đã lọc quyền; hỗ trợ khác biệt dấu và khoảng trắng, yêu cầu làm rõ khi trùng tên hoặc thiếu nguồn.
+- `apps/api/src/domain/rag/documentSummaryScope.ts`: đối chiếu tên/mã của một hoặc nhiều tài liệu cần tóm tắt với danh mục đã lọc quyền; hỗ trợ khác biệt dấu và khoảng trắng, yêu cầu làm rõ khi trùng tên hoặc thiếu nguồn. Chọn prose/table theo số nguồn thật và làm sạch nhãn trích dẫn nội bộ trong answer, giữ mã/thuật ngữ nguồn thật.
 
 - `GET /api/v1/chat-sessions` trong `historyRoutes.ts` và `MongoChatRepository.listSessions`: gom lịch sử theo phiên của owner trước phân trang. `QuestionAnswerView` mở transcript qua GET `/chats?session_id=...`.
 
@@ -163,6 +218,7 @@ apps/
         gemini/GeminiLlmProvider.ts # Gemini REST adapter tùy chọn cho AI Summary/RAG
         gemini/GeminiEmbeddingProvider.ts # Gemini REST batch embedding, tách task document/query
         gemini/GeminiOcrProvider.ts # Gemini Vision OCR ảnh tùy chọn
+        tesseract/TesseractOcrProvider.ts # OCR CLI CPU local, giới hạn tiến trình/thread/output và dọn tệp tạm
         queue/ProcessingQueue.ts
         queue/InMemoryProcessingQueue.ts # Queue dedupe và worker handler trong process
       scripts/
@@ -321,5 +377,31 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - Audio history dùng DocumentAudioService.readyVersions/removeVersion, snapshots retained_versions trong domain/documentAudio/types và Mongo repository; không thêm collection/module. DocumentAudioPlayer chọn lịch sử, StoredDocumentAudioPlayer dùng typography đồng bộ tab. Contract GET Audio bổ sung versions, router thêm DELETE /audio/:audioId.
 - `apps/web/src/components/AnswerContent.tsx` và `answerPresentation.ts`: trình bày phản hồi Hỏi đáp mới/lịch sử theo đoạn, heading, list, quote, code và bảng Markdown. Bảng có header/căn cột/vùng cuộn bàn phím; React escape nội dung, không render raw HTML hoặc tự tạo link. Test parser: `apps/api/tests/unit/answerPresentation.test.ts`.
 - F04 background lifecycle: `apps/api/src/infrastructure/queue/ProcessingWorker.ts` sweep backlog Mongo/lease định kỳ, được `server.ts` khởi động/dừng; `InMemoryProcessingQueue.ts` chỉ điều phối số job cấu hình. `ProcessingService.ts` heartbeat/progress/dedup/batch checkpoints; `MongoProcessingRepository` giữ marker/cached chunk và kiểm tra owner/attempt/expiry.
-- F04 presentation: `DocumentProcessingStatus.tsx` ở danh sách/chi tiết Admin; `documentReadingLayout.ts` tạo sections và provenance không sửa nguồn; `StructuredDocumentSheetView.tsx` opt-in reflow cho tab Nội dung Admin/User, giữ tìm kiếm và sheet selection. `StructuredDocumentPresentation.tsx` bảng có th/căn header/vùng cuộn bàn phím. Tests: processingService/Queue/Worker/Repository, documentReadingLayout, documentDto, env và integration documentManagement.
+- F04 presentation: `DocumentProcessingStatus.tsx` ở danh sách/chi tiết Admin; `documentReadingLayout.ts` giữ provenance, chọn số trang cần mở và giới hạn source style cho bản đọc. `StructuredDocumentSheetView.tsx` opt-in trang giấy theo trang nguồn cho Nội dung PDF/DOC/DOCX Admin/User, giữ tìm kiếm và sheet selection của XLS/XLSX. `StructuredDocumentPresentation.tsx` bảng có th/căn header/vùng cuộn bàn phím. Tests: processingService/Queue/Worker/Repository, documentReadingLayout, documentDto, env và integration documentManagement.
 - OCR CPU/GPU: `apps/api/src/domain/processing/OcrPipeline.ts` giới hạn prefetch/backpressure/drain/error; `TextExtractor.ts` xếp OCR PDF chồng CPU/GPU và giữ slot trang nguồn; `DocumentMedia.createPdfOcrRenderer` dùng PDF.js lazy dùng chung + native async JPEG encoding. `OllamaOcrProvider.ts` semaphore inference và options OCR-only. Tests: `ocrPipeline.test.ts` mới, mở rộng pdfOcrFallback/ocrAndDocumentMedia/ollamaRuntime/env; setupEnv đặt runtime OCR trung lập độc lập `.env` local.
+### OpenAI planner — 2026-11-30
+
+- `apps/api/src/infrastructure/openai/OpenAiPlannerProvider.ts`: Responses API, key phía server, deadline, JSON và lỗi an toàn.
+- `apps/api/src/infrastructure/openai/createPlannerProvider.ts`: lựa chọn planner riêng, không thay answer/embedding provider.
+- `apps/api/src/scripts/benchmarkPlanner.ts`, `scripts/benchmark-planner.cjs`: so sánh planner bằng dữ liệu giả lập, báo cáo trong `tmp/planner-benchmark/`.
+- `apps/api/tests/unit/openAiPlannerProvider.test.ts`, `tests/integration/openAiPlannerRouting.test.ts`: provider, lỗi API, wiring, shortcut và quyền; bổ sung kiểm tra env/privacy/telemetry ở suite hiện có.
+### OpenAI generation — 2026-11-30
+
+- `apps/api/src/infrastructure/openai/OpenAiLlmProvider.ts`: Responses text/JSON, Chat Completions function tools, deadline/budget và metrics.
+- `apps/api/src/infrastructure/openai/createGenerationProvider.ts`: lựa chọn provider/model/budget cho RAG hoặc processing summary.
+- `apps/api/tests/unit/openAiLlmProvider.test.ts`, `tests/integration/openAiAnswers.test.ts`: text/JSON/tool transcript, schema, citation, lỗi, JWT/quyền/READY và wiring provider.
+- `app.ts`, `server.ts`, `config/env.ts`, `RagService.ts`, `RagTrace.ts`, `rag/types.ts`: wiring, startup/timing identity và lưu `llm_provider=openai`.
+### Phiên bản tệp và tóm tắt trải tài liệu — 2026-12-02
+
+- `apps/api/src/domain/documents/documentFileVersions.ts`: snapshot, chuyển trạng thái và DTO lịch sử tệp; `DocumentService.ts` điều phối validation/storage/CAS/queue/audit/download.
+- `infrastructure/mongodb/documentRepository.ts`: replaceFileVersion atomic CAS và archive push trong documents; `interfaces/http/documentRoutes.ts`, `validation.ts`: ba endpoint Admin versions.
+- `apps/web/src/components/DocumentFileVersions.tsx`: dialog form/progress/history/download; Admin detail toolbar tích hợp, styles.css dùng theme tokens.
+- `apps/api/src/domain/rag/sourceVersions.ts`: nhận biết source epoch/turn stale; planner/history/RAG/agent áp dụng.
+- `apps/api/src/domain/rag/summaryCandidates.ts`: lấy candidate đầu/giữa/cuối với tổng budget có giới hạn; SearchRepository projection nội bộ thêm chunk_count và epoch.
+- `apps/api/tests/helpers/documentVersionFixture.ts`, `tests/integration/documentFileVersions.test.ts`, `tests/unit/documentFileVersions.test.ts`, `tests/unit/sourceVersions.test.ts`, `tests/unit/summaryCandidates.test.ts`: lifecycle, conflict, lỗi/quyền và provenance; mở rộng regression history/planner/OpenAI mid-flight replacement.
+### Nội dung liên tục — 2026-12-02
+
+- `apps/web/src/app/documents/[documentId]/page.tsx`, `admin/documents/[documentId]/page.tsx`: TEXT dùng trực tiếp renderer structured và highlight/link, không mount SourceDocumentReader.
+- `StructuredDocumentSheetView.tsx`: non-spreadsheet reflow thành một luồng tất cả trang; sheet selection/public non-reflow giữ nguyên.
+- `documentReadingLayout.ts`: giữ buildReadingElements/provenance và typography; bỏ readingPageCount cũ không còn dùng. `styles.css`: document-continuous-view/content thay vùng giấy phân trang trong tab Nội dung.
+- `apps/api/tests/unit/documentReadingLayout.test.ts`: regression20trang, aliases trang cuối, thứ tự và bất biến canonical; Browser QA kiểm tra luồng User/Admin, highlight đoạn/bảng, điều hướng, clear, sheet và Bản gốc qua dữ liệu giả lập.

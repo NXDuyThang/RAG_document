@@ -33,6 +33,14 @@ class Search implements SearchRepository {
 
 function fixture() { const chats = new Chats(); const feedback = new Feedback(); const metrics = new Metrics(); const search = new Search(); const audits = new InMemoryAudits(); return { service: new HistoryService(chats, feedback, metrics, search, audits), chats, feedback, search, audits }; }
 
+test("does not display old answer text as current evidence after replacing the original file", async () => {
+  const f = fixture();
+  jest.spyOn(f.search, "findAuthorizedDocuments").mockResolvedValue([{ id: docId, title: "Updated document", file_revision: 1, file_updated_at: new Date(now.getTime() + 1000) }]);
+  const result = await f.service.list({ page: 1, limit: 20 }, user, "version-request");
+  expect(result.chats[0]).toMatchObject({ citations: [], citations_unavailable: true });
+  expect(result.chats[0]?.answer).not.toBe("Câu trả lời");
+});
+
 test("lists only the user's history and hides citations after access is revoked", async () => {
   const { service, search } = fixture();
   const own = await service.list({ page: 1, limit: 20 }, user, "request-1");
@@ -107,7 +115,15 @@ test("normalizes feedback and prevents Admin from responding for a user", async 
   const result = await service.upsertFeedback({ chat_id: "64f000000000000000000001", rating: "NOT_HELPFUL", reason: "OTHER", comment: "  Thiếu biểu mẫu  " }, user);
   expect(result).toMatchObject({ rating: "NOT_HELPFUL", reason: "OTHER", comment: "Thiếu biểu mẫu" });
   expect(feedback.records).toHaveLength(1);
-  await expect(service.upsertFeedback({ chat_id: "64f000000000000000000001", rating: "HELPFUL" }, admin)).rejects.toMatchObject({ statusCode: 403 });
+  await expect(service.upsertFeedback({ chat_id: "64f000000000000000000001", rating: "HELPFUL" }, admin)).rejects.toMatchObject({ statusCode: 404 });
+});
+
+test("Admin can rate own answer with the same upsert behavior as a User", async () => {
+  const { service, feedback } = fixture();
+  const input = { chat_id: "64f000000000000000000003", rating: "HELPFUL" as const };
+  const first = await service.upsertFeedback(input, admin);
+  const updated = await service.upsertFeedback({ ...input, rating: "NOT_HELPFUL", reason: "OTHER", comment: "  Cần rõ hơn  " }, admin);
+  expect(first.user_id).toBe(admin.id); expect(updated.id).toBe(first.id); expect(updated.comment).toBe("Cần rõ hơn"); expect(feedback.records).toHaveLength(1);
 });
 
 test("returns metrics only to Admin", async () => {

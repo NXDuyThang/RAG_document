@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 
-export type DocumentFileTypePresentation = { label: "PDF" | "DOC" | "DOCX" | "XLS" | "XLSX" | "FILE"; iconClass: "pdf" | "doc" | "xls" };
+export type DocumentFileTypePresentation = { label: "PDF" | "DOC" | "DOCX" | "XLS" | "XLSX" | "TXT" | "MD" | "FILE"; iconClass: "pdf" | "doc" | "xls" };
 
-const supportedDocumentTypes = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX"]);
+const supportedDocumentTypes = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "TXT", "MD"]);
 
 export function documentFileTypePresentation(fileType: string | undefined, originalFileName?: string): DocumentFileTypePresentation {
   const normalizedType = fileType?.trim().toUpperCase();

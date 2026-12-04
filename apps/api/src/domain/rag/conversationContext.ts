@@ -1,3 +1,4 @@
+import { hasStaleFileSources } from "./sourceVersions";
 import { answerDocumentIds } from "./answerSources";
 import { normalizeMetadata, isDocumentReference, documentSubjects } from "./metadataQuestions";
 import { requestsDocumentSummary, requestsSummaryTable, summaryName } from "./documentSummaryScope";
@@ -24,7 +25,7 @@ Nếu đủ rõ, trả {"question":"câu hỏi độc lập"}. Chỉ xuất JSON
 export async function resolveConversation(
   input: RagInput, user: UserRecord, anchor: Turn | null,
   chats: ChatRepository, repository: SearchRepository, llm: LlmProvider,
-  limits: { turns: number; chars: number; timeoutMs: number },
+  limits: { turns: number; chars: number; timeoutMs: number; maxOutputTokens?: number; allowModelRewrite?: boolean; onMetrics?: import("../../infrastructure/ollama/LlmProvider").LlmRequest["onMetrics"] },
 ): Promise<ConversationResolution> {
   const plain = normalizeMetadata(input.question).replace(/[?!.]+$/u, "");
   const labels = sourceReplyLabels(input.question);
@@ -66,6 +67,7 @@ export async function resolveConversation(
   const ids = [...new Set([...(context?.document_ids ?? []), ...(context?.listed_document_ids ?? []), ...(context?.filters?.document_ids ?? [])])];
   if (ids.length) {
     const allowed = await repository.findAuthorizedDocuments(user, { ...context?.filters, document_ids: ids });
+    if (base && hasStaleFileSources(base, allowed, ids)) return { question: input.question, clarification };
     if (allowed.length !== ids.length) return { question: input.question, clarification };
     if (input.filters?.document_ids && ids.some((id) => !input.filters!.document_ids!.includes(id))) return { question: input.question, clarification };
   }
@@ -86,13 +88,15 @@ export async function resolveConversation(
   if (context && focusedIds?.length === 1 && documentReference) return { question: input.question, context: { ...context, document_ids: focusedIds, filters: { ...context.filters, document_ids: focusedIds } } };
   if (documentReference) return { question: input.question, clarification };
 
+  if (limits.allowModelRewrite === false) return { question: input.question, clarification };
   const history: Array<{ question: string; answer?: string }> = [];
   let remaining = limits.chars;
   for (const row of recent) {
     const sourceIds = await answerDocumentIds(row, repository);
     if (sourceIds === null) continue;
     const historyIds = [...new Set([...sourceIds, ...(row.conversation_context?.document_ids ?? []), ...(row.conversation_context?.listed_document_ids ?? []), ...(row.conversation_context?.filters?.document_ids ?? [])])];
-    if (historyIds.length && (await repository.findAuthorizedDocuments(user, { document_ids: historyIds })).length !== historyIds.length) continue;
+    const historyDocuments = historyIds.length ? await repository.findAuthorizedDocuments(user, { document_ids: historyIds }) : [];
+    if (historyDocuments.length !== historyIds.length || hasStaleFileSources(row, historyDocuments, historyIds)) continue;
     // Catalog history deliberately contains no persisted statistics or private titles.
     const entry = { question: row.question, ...(row.status !== "CATALOG" ? { answer: row.answer } : {}) };
     const size = JSON.stringify(entry).length;
@@ -102,7 +106,7 @@ export async function resolveConversation(
   }
   if (!history.length) return { question: input.question, clarification };
   try {
-    const output = await llm.complete({ systemPrompt: rewritePrompt, userPrompt: JSON.stringify({ history: history.reverse(), question: input.question }), timeoutMs: limits.timeoutMs, signal: AbortSignal.timeout(limits.timeoutMs), responseFormat: "json" });
+    const output = await llm.complete({ systemPrompt: rewritePrompt, userPrompt: JSON.stringify({ history: history.reverse(), question: input.question }), timeoutMs: limits.timeoutMs, maxOutputTokens: limits.maxOutputTokens, onMetrics: limits.onMetrics, signal: AbortSignal.timeout(limits.timeoutMs), responseFormat: "json" });
     const parsed = JSON.parse(output) as { question?: unknown; clarify?: boolean };
     if (!parsed.clarify && typeof parsed.question === "string" && parsed.question.trim() && parsed.question.length <= input.question.length + limits.chars) {
       const named = documentSubjects(parsed.question);

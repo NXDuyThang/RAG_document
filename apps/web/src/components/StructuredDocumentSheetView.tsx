@@ -3,26 +3,23 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { StructuredPageDto } from "@document-rag/contracts";
 import { getStructuredSpreadsheetSheets, selectStructuredPages } from "./structuredDocumentSheets";
-import { buildDocumentReadingSections } from "./documentReadingLayout";
+import { isSpreadsheetDocumentType } from "./documentPresentation";
 
 interface StructuredDocumentSheetViewProps {
+  fileType?: string;
   reflow?: boolean;
-  expandAll?: boolean;
   pages: StructuredPageDto[];
   activeElementIds?: string[];
   containerStyle: CSSProperties;
   renderPages: (pages: StructuredPageDto[]) => ReactNode;
 }
 
-export default function StructuredDocumentSheetView({ pages, activeElementIds = [], containerStyle, renderPages, reflow = false, expandAll = false }: StructuredDocumentSheetViewProps) {
+export default function StructuredDocumentSheetView({ pages, activeElementIds = [], containerStyle, renderPages, reflow = false, fileType }: StructuredDocumentSheetViewProps) {
   const sheets = useMemo(() => getStructuredSpreadsheetSheets(pages), [pages]);
   const [selectedPageNumber, setSelectedPageNumber] = useState<number | null>(sheets[0]?.pageNumber ?? null);
   const visiblePages = selectStructuredPages(pages, selectedPageNumber);
   const visiblePageNumber = visiblePages[0]?.pageNumber ?? null;
-  const sections = useMemo(() => reflow ? buildDocumentReadingSections(pages) : [], [pages, reflow]);
-  const [visibleSections, setVisibleSections] = useState(8);
-  const activeSection = sections.findIndex((section) => section.elementIds.some((id) => activeElementIds.includes(id)));
-  const sectionCount = expandAll ? sections.length : Math.max(visibleSections, activeSection + 1);
+  const continuous = reflow && !isSpreadsheetDocumentType(fileType) && sheets.length === 0;
 
   useEffect(() => {
     if (sheets.length > 0 && !sheets.some((sheet) => sheet.pageNumber === selectedPageNumber)) {
@@ -37,9 +34,9 @@ export default function StructuredDocumentSheetView({ pages, activeElementIds = 
     if (matchingSheet) setSelectedPageNumber(matchingSheet.pageNumber);
   }, [activeElementIds, sheets]);
 
-  return <div data-search-document-content className={reflow ? "document-reading-view" : undefined} style={containerStyle}>
-    {reflow && <><div className="document-reading-toolbar"><div><span className="document-reading-eyebrow">Nội dung đã xử lý</span><strong>Bản đọc có cấu trúc</strong></div><span>{pages.length} {sheets.length ? "sheet" : "trang nguồn"}{!sheets.length && sections.length > 1 ? ` · ${sections.length} mục` : ""}</span></div>
-    <p className="document-reading-description">Tự dàn lại bố cục để dễ đọc, giữ nguyên nội dung và thứ tự từ tài liệu.</p></>}
+  return <div data-search-document-content className={reflow ? `document-reading-view${continuous ? " document-continuous-view" : ""}` : undefined} style={containerStyle}>
+    {reflow && <><div className="document-reading-toolbar"><div><span className="document-reading-eyebrow">Nội dung đã xử lý</span><strong>{continuous ? "Nội dung tài liệu" : "Bản đọc có cấu trúc"}</strong></div><span>{pages.length} {sheets.length ? "sheet" : "trang nguồn"}</span></div>
+    <p className="document-reading-description">{continuous ? "Căn lề và giãn dòng để dễ đọc, giữ thứ tự đoạn văn, tiêu đề, danh sách và bảng của tài liệu." : "Tự dàn lại bố cục để dễ đọc, giữ nguyên nội dung và thứ tự từ tài liệu."}</p></>}
     {sheets.length > 1 && <div role="tablist" aria-label="Các sheet trong tài liệu" className="structured-sheet-tabs">
       {sheets.map((sheet) => {
         const selected = sheet.pageNumber === visiblePageNumber;
@@ -53,13 +50,8 @@ export default function StructuredDocumentSheetView({ pages, activeElementIds = 
         >{sheet.name}</button>;
       })}
     </div>}
-    {!reflow ? renderPages(visiblePages) : sheets.length ? <div className="document-reading-body">{renderPages(visiblePages)}</div> : <>
-      {sections.length > 1 && <details className="document-reading-outline"><summary>Các mục trong nội dung ({sections.length})</summary><ol>{sections.map((section) => <li key={section.id}>{section.title}</li>)}</ol></details>}
-      <div className="document-reading-body">{sections.slice(0, sectionCount).map((section, index) => <section className="document-reading-section" key={section.id}>
-        <div className="document-reading-section-meta"><span>Mục {String(index + 1).padStart(2, "0")}</span><span>Trang nguồn {section.pages[0]?.pageNumber}{section.pages.length > 1 ? `–${section.pages[section.pages.length - 1]?.pageNumber}` : ""}</span></div>
-        {renderPages(section.pages)}
-      </section>)}</div>
-      {sectionCount < sections.length && <button type="button" className="document-reading-more" onClick={() => setVisibleSections(sectionCount + 8)}>Xem thêm nội dung · {sections.length - sectionCount} mục còn lại</button>}
-    </>}
+    {!reflow ? renderPages(visiblePages) : <div className={`document-reading-body${continuous ? " document-continuous-content" : ""}`}>
+      {renderPages(visiblePages)}
+    </div>}
   </div>;
 }

@@ -1,5 +1,78 @@
 # Decision Log
 
+## ADR-050 — Chỉ tạo phiên bản âm thanh bằng VieNeu (2026-12-04)
+
+Theo yêu cầu trực tiếp, VieNeu Nano CPU là engine tạo Audio Version duy nhất. createDocumentAudioProvider chỉ dựng route vieneu__<voice_id>; không khởi tạo ElevenLabs/Piper và không fallback ra dịch vụ ngoài. VIENEU_TTS_ENABLED=false thì ngừng generation nhưng vẫn nghe/tải các bản WAV/MP3 đã lưu theo ACL/grant. Gỡ cấu hình generation ElevenLabs/Piper và route speech legacy không còn được mount; cờ cũ không thể bật lại engine đã bỏ. Adapter/validator legacy còn trong source phục vụ kiểm thử tương thích, không được production factory nối vào ứng dụng.
+
+Không xóa/đổi giọng/lưu lại bản âm thanh cũ hoặc migration database. Giữ API Audio Version, quyền Admin, progress/lease/CAS/history và playback; UI chỉ cho chọn VieNeu kể cả khi server cũ còn trả catalogue khác. Cần deploy/restart backend/frontend cùng bản. Runtime/model VieNeu dùng thiết lập ADR-034; không tự tải/cài lại model trong lượt này.
+
+## ADR-049 — Nội dung theo trang gốc, liên kết và TXT/MD (2026-12-03)
+
+Theo yêu cầu mới nhất, thay phần hiển thị liên tục trong ADR-046: Nội dung PDF dùng PDF.js từ byte nguồn; DOC/DOCX dùng rendition PDF qua LibreOffice hiện có. Bỏ tab Bản gốc nội bộ và công khai; giữ nút Tải bản gốc theo quyền download. XLS/XLSX giữ giao diện sheet. Canonical đã sửa tay (revision > 0) hoặc lỗi rendition dùng bản trích xuất để không hiển thị bản nguồn cũ thay cho nội dung đã sửa.
+
+Chỉ dựng overlay từ quan hệ Admin đã tạo/xác nhận và backend đã lọc quyền. Khớp note hoặc mã/tên tài liệu trên text layer, đo DOM Range sau render, tính lại khi zoom/đổi trang; liên kết luôn tới toàn tài liệu. Danh sách liên kết ngay trong Nội dung bảo đảm thấy quan hệ khi PDF scan không có chữ hoặc không khớp từ. Không bật annotation URL tùy ý trong PDF, không tự tạo quan hệ, không chỉnh byte nguồn/chunk.
+
+allow_original_view giữ field tương thích nhưng luôn false, kể cả grant cũ. Endpoint public original kiểm tra token/hết hạn/thu hồi rồi trả 403, không đọc nguồn/convert. Download vẫn kiểm tra allow_download độc lập. Không cần migration.
+
+Thêm TXT/MD UTF-8: kiểm tra extension/MIME, UTF-8 fatal, từ chối tệp rỗng/control binary/PDF giả đuôi; chuẩn hóa newline, trích xuất/chunk/index qua pipeline hiện có. Markdown chỉ hỗ trợ heading văn bản, không chạy HTML hoặc tự kích hoạt URL. Không thêm dependency, OCR nâng cao hay model.
+
+## ADR-048 — Chuẩn hóa bản đầu v1 và đánh giá của Admin (2026-12-03)
+
+Yêu cầu người dùng mở rộng feedback cho Admin như User; bỏ chặn role ADMIN trong HistoryService.upsertFeedback và UI, giữ chat.user_id===actor.id, JWT/ACTIVE/TTL hiện có, validation reason/comment và upsert unique(chat_id,user_id). Không mở lịch sử User hoặc phản hồi thay người khác. Nút đánh giá áp dụng transcript lịch sử và lượt live cho cả hai vai trò; feedback panel ở sau câu trả lời, có trạng thái đang lưu. Không đổi schema feedback, không dùng phản hồi làm prompt/training.
+
+`INITIAL_DOCUMENT_VERSION=v1` là hằng nghiệp vụ shared contracts. saveUpload luôn lưu v1 khi tạo document mới, cả direct Admin và submission; trường initial version client cũ vẫn được validate nhưng không quyết định label. Bản revision0 cũ chưa đặt label dùng fallback DTO/current/archive v1, không sửa DB/tệp hoặc nhãn lịch sử đã tồn tại. Tải bản thay thế vẫn do Admin nhập nhãn mới; không tự đổi nhãn các version trước. Kiểm tra trùng coi fallback initial v1 là nhãn đã dùng, tránh tạo hai bản tên v1 cho dữ liệu cũ.
+
+Giao diện submission chuyển upload/edit/review vào dialog native, khóa đóng khi có request, giữ focus/restore/ESC và body scroll; nhãn phiên bản, tệp và phân loại trong bảng, hành động chính/phụ tách rõ. Reason required trong UI khi từ chối và backend vẫn validate. Không thay pipeline duyệt/ACL hoặc thêm dependency.
+
+## ADR-047 — Bản gửi tài liệu của mọi tài khoản và hàng đợi duyệt (2026-12-03)
+
+Theo xác nhận người dùng, cho ACTIVE USER/ADMIN POST `/document-submissions`; giữ POST `/documents` và upload phiên bản trực tiếp chỉ Admin. Tái sử dụng validation MIME/extension/magic/macro/encryption/size, private storage và unique checksum/code trong documents. Thêm PENDING_REVIEW/REJECTED/WITHDRAWN vào DocumentStatus, marker submitted_at và review fields. Tài liệu cũ không có marker không cần migration và không vào hàng đợi duyệt.
+
+Chỉ Admin/người tạo được quản lý bản gửi chưa duyệt, qua endpoint riêng không mở rộng CONSUME ACL. Chưa duyệt không enqueue, không OCR/AI/embedding. Đây là lựa chọn tiết kiệm CPU/dịch vụ cho VPS và giữ dữ liệu chưa duyệt ngoài RAG. Admin duyệt kèm ACL hợp lệ: CAS marker/creator/status PENDING_REVIEW/updated_at/deleted guard, chuyển PENDING cùng actor/time/decision/reason; lỗi queue không hoàn tác commit, sweep PENDING phục hồi. Từ chối cần lý do, hủy/edit/duyệt gửi lại hoặc race trả409; chỉ một thắng. CAS tránh duyệt snapshot metadata cũ. Không tự cấp thêm quyền hoặc phát hành liên kết chính thức.
+
+Sau duyệt, quyền sở hữu bản gửi không vượt ACL hiện tại: owner list lọc approved theo CONSUME trước count/pagination, download kiểm tra lại ACL/checksum sau đọc. Admin vẫn thấy lịch sử xử lý; người gửi thấy approved khi READY và có quyền. Bản từ chối/hủy giữ tệp riêng để Admin/người gửi kiểm tra, Admin có thể xóa qua quản lý tài liệu hiện có; không tự xóa vật lý khi hủy nên không có race với duyệt. Không có restore/resubmit rejected hoặc upload phiên bản của USER trong bước này. Unique checksum/code áp dụng cả bản đang chờ/từ chối/hủy: lỗi409 chung không tiết lộ tài liệu trùng; Admin xóa bản không dùng trước khi gửi lại đúng tệp/mã.
+
+Thêm SUBMISSION_RATE_LIMIT_PER_15_MINUTES mặc định10, limiter theo ID tài khoản trước multipart, giới hạn dung lượng hiện có. Thêm hai index phân trang bản gửi. Catalog Mongo dùng $and giữ access filter riêng, tránh status/category/access_level query ghi đè ACL. Nhật ký chỉ action/actor/resource/time, không nội dung tệp/prompt/bí mật. Không dependency hoặc dịch vụ mới.
+
+## ADR-046 — Nội dung cuộn liên tục và highlight trên cùng bản đọc (2026-12-02)
+
+Theo yêu cầu mới nhất, tab Nội dung User/Admin dùng canonical text/structured từ API đã xác thực cho PDF/DOC/DOCX, hiển thị toàn bộ trang nguồn theo thứ tự trong một luồng HTML. Bỏ cơ chế ưu tiên PDF preview/source-paged và fallback đổi kiểu xem khi tìm kiếm; bỏ giấy A4, footer số trang tự thêm, giới hạn8trang/nút Xem tiếp và scroller85vh cho tài liệu không phải bảng tính. Giữ bản gốc trong tab Bản gốc qua OriginalDocumentViewer, không đổi source file/API preview.
+
+Reuse highlightSearchPhrase/injectLinks, nguồn trang/element aliases, tìm tương đối/tuyệt đối, Trước/Sau vị trí và deep-link search navigation. Keyword trong đoạn/bảng được tô ngay trên bản đọc; xóa tìm kiếm không chuyển mode hoặc ẩn trang cuối. Không tự tạo liên kết chính thức, không thay canonical content/chunks/DB/API/ACL. XLS/XLSX vẫn theo sheet và giữ scroller hiện có; public reflow=false không đổi. Không dependency mới.
+
+## ADR-044 — Tải phiên bản tệp mới trên cùng tài liệu (2026-12-02)
+
+Theo yêu cầu ưu tiên của người dùng, Admin tải tệp thay thế qua POST `/documents/{id}/versions` với nhãn `version` mới và `expected_updated_at`. Giữ ID/mã/metadata/ACL/quan hệ và liên kết hiện tại; liên kết chia sẻ hiện có tiếp tục theo tài liệu hiện tại khi READY. Chỉ cho cập nhật READY/FAILED. MIME/extension/magic/size/macro/encryption dùng validation tải tệp hiện có. Tệp cùng checksum hiện tại, nhãn đã dùng, snapshot cũ hoặc tải đồng thời trả409. Không tự đặt nhãn phiên bản.
+
+Lưu tệp mới vào key riêng; một CAS Mongo trên documents kiểm tra updated_at/checksum/file_revision/status, $push metadata tệp cũ vào `file_versions` và chuyển hiện tại sang PENDING/ORIGINAL. Không transaction liên collection, dependency hoặc collection mới. `file_revision` tăng độc lập với content_revision (reset0 cho lần trích xuất tệp gốc mới); processing_attempts không reset, tránh worker cũ ghi vào bản mới. Xóa checkpoint/resume/summary/lease/fingerprint cũ. PENDING là backlog bền vững nếu enqueue lỗi. CAS thất bại xóa tệp mới; sau commit tuyệt đối không xóa file mới chỉ vì audit/queue lỗi. Lịch sử chỉ giữ tệp gốc/metadata, không snapshot canonical edit, chunk hay audio. GET versions/download lịch sử chỉ Admin; checksum/actor kiểm tra lại trước trả, không lộ storage_key trong DTO.
+
+Khi xóa tài liệu, xóa mọi tệp hiện tại/lịch sử trước khi xóa metadata tombstone, để còn key phục hồi nếu storage lỗi. RAG chỉ nhận READY, so sánh file_revision trước/sau model, bỏ lịch sử trước file_updated_at; `source_read_at` lưu thời điểm bắt đầu request để lượt thất bại sau cập nhật không hồi sinh ngữ cảnh cũ. Source timestamp này nội bộ, không nhận từ client. Agent cũng kiểm tra epoch nguồn. Preview/cache tiếp tục gắn checksum; ảnh xác thực fetch no-store. Không tự phục hồi bản cũ; Admin tải bản cũ rồi tải lại dưới nhãn mới nếu cần.
+
+## ADR-045 — Chọn mẫu tóm tắt trải theo tài liệu (2026-12-02)
+
+Sau chức năng phiên bản, cải thiện tóm tắt dài theo yêu cầu tiếp tục tối ưu: dùng chunk_count từ catalog đã lọc quyền, lấy các cửa sổ đầu/giữa/cuối (hai vị trí đầu/cuối khi chỉ có hai slot). Tổng candidate budget/topK/context budget giữ cấu hình hiện có, không thêm lượt LLM. Chọn đoạn có nội dung thay vì trang bìa ngắn, loại trùng/ngoài nguồn và giữ chunk/page provenance. Thiếu chunk_count thì dùng luồng cũ để tương thích; mỗi lần thay tệp vẫn kiểm tra epoch sau truy hồi. Đây là lấy mẫu tốt hơn, không phải bảo đảm đọc đầy đủ từng đoạn hoặc tóm tắt phân cấp toàn văn.
+
+## ADR-043 — Toàn bộ LLM hỏi đáp và tóm tắt tùy chọn OpenAI (2026-11-30)
+
+Người dùng yêu cầu chuyển cả sinh câu trả lời sang API sau khi đo Ollama khoảng 54 giây. Mở rộng ADR-042: `RAG_LLM_PROVIDER=openai` cho RAG, trả lời thông thường và agent chỉ đọc; `AI_SUMMARY_PROVIDER=openai` cho tóm tắt sau xử lý; planner có provider riêng. Embedding/query vector giữ Ollama cùng model/index hiện có, không cần reindex. OCR/TTS giữ cấu hình hiện có vì không thuộc bước LLM sinh câu trả lời này.
+
+Key backend dùng chung. `OPENAI_CHAT_MODEL`, timeout và output token budget có cấu hình riêng. Text/JSON qua Responses API; agent function tools qua Chat Completions với transcript tool ID dựng lại trong từng request, `OPENAI_TOOL_REASONING_EFFORT=none` tương thích gpt-6-luna. Không tạo remote conversation, không upload file, mọi request `store:false`, không tự fallback sang Ollama khi API lỗi. Provider không retry; vòng sửa JSON/citation tối đa hai lượt có sẵn của RagService vẫn áp dụng.
+
+Ở chế độ OpenAI trả lời, chunk/ngữ cảnh đã lọc quyền, lịch sử trả lời hợp lệ cho planner và text tóm tắt có giới hạn được gửi OpenAI. Đây là thay đổi luồng dữ liệu được người dùng xác nhận. Giữ backend JWT/session/TTL/ACL/READY trước và sau sinh; key/prompt/nội dung lỗi upstream không ghi log. `store:false` không là cam kết zero retention. Lịch sử mới ghi đúng `llm_provider=openai` và model thực dùng; dữ liệu cũ giữ nguyên. Không thêm dependency, dịch vụ nền hay thay Atlas.
+
+## ADR-041 — READY trước tóm tắt và runtime Ollama có cấu hình CPU/GPU (2026-11-26)
+
+Người dùng xác nhận tối ưu thời gian xử lý file và dùng CPU/GPU cho hỏi đáp. Lập chỉ mục thành công commit READY với summary PENDING, sau đó summary worker riêng nhận từ backlog Mongo bền vững; lỗi summary không đưa tài liệu khỏi READY. Không thêm hệ thống queue/dependency. Summary cần lease/heartbeat, giới hạn phục hồi, owner/processing attempt/revision và điều kiện READY/chưa xóa trước gửi ngữ cảnh và lưu. Backfill chỉ tạo summary, không tái embedding. Đổi metadata vận hành nội bộ, giữ DTO và ACL.
+
+Thêm thời gian từng công đoạn và helper bảng PDF; helper bảng chạy chồng với mở/đọc trang đầu, không tự bỏ bảng hoặc thay nội dung nguồn. Thêm CPU threads/GPU layers/keepalive cho Ollama complete và tool calls; mặc định auto offload để CPU-only VPS vẫn dùng được. Chỉ ép chia layer sau đo đối chứng, vì hybrid không mặc định nhanh hơn full GPU. Runtime local đã có CPU+GPU được kiểm chứng bằng VRAM/loaded size trên câu synthetic; không suy rộng thành cam kết latency cho RAG thật.
+
+## ADR-040 — Tùy chọn Tesseract cho OCR cơ bản tại máy (2026-11-25)
+
+- Theo yêu cầu người dùng thử Tesseract: thêm `OCR_PROVIDER=tesseract` dưới `OcrProvider`, giữ Gemini/Ollama và mặc định cũ cho các môi trường khác. Local chọn Tesseract, không tự chuyển cloud khi lỗi. Không đổi Node/Express, Atlas, JWT, embedding, Summary hoặc RAG; không thêm Python API, training hoặc OCR nâng cao.
+- Node gọi native CLI bằng `execFile` không shell, dùng tên tệp tạm do server tạo, nhận plain text và normalize như các provider cũ. Giới hạn ảnh/timeout/concurrency dùng cấu hình OCR chung; Tesseract có executable, data path, language, PSM, số thread và output byte budget riêng. Dọn thư mục tạm sau thành công/lỗi, không log stderr/nội dung/đường dẫn nguồn.
+- Dependency ngoài npm: Tesseract runtime và traineddata `vie`/`eng`. Windows local dùng bản UB Mannheim 5.4.0.20240606 (SHA-256 đối chiếu winget), giải nén riêng trong user bằng 7-Zip đã có, không đổi PATH/app mặc định. `tessdata_fast` được lấy từ repo chính thức tại commit `87416418657359cb625c412a48b6e1d6d41c29bd`. Ubuntu dùng gói phân phối và cấu hình riêng. Không thêm npm dependency. Rủi ro: lỗi nhận dạng dấu/bảng/ảnh mờ và tranh CPU với Ollama; phương án có sẵn là chọn lại Gemini/Ollama.
+- Thử nghiệm synthetic phân biệt với nghiệm thu: ba trang PNG và một PDF scan ba trang không có dữ liệu người dùng. Chỉ báo thời gian OCR/extraction và lỗi chữ mẫu, không suy ra tốc độ toàn bộ pipeline hoặc mức nhanh hơn Gemini khi chưa đo đối chứng.
+
 ## ADR-039 — Diễn giải hội thoại bằng model, backend thực thi kế hoạch chỉ đọc (2026-11-24)
 
 - Accepted theo yêu cầu trực tiếp mới nhất: thay bước phân loại chỉ dựa trên mẫu từ khóa bằng một lượt diễn giải qua `LlmProvider`, dùng câu hỏi, lịch sử đã lọc quyền và state hiện tại để tạo kế hoạch JSON Schema. Quyết định này thay giới hạn “không gọi model để chọn luồng” của F07 ngày 2026-11-11 khi bật `RAG_SEMANTIC_PLANNER_ENABLED`.
@@ -232,3 +305,8 @@ Dependency ngoài npm: `vieneu==3.8.3` CPU cùng ONNX Runtime và thư viện đ
 Theo yêu cầu người dùng, dùng `documents` PENDING làm backlog bền vững, sweep nền định kỳ và queue local giới hạn concurrency. Gia hạn lease suốt tác vụ, kiểm tra owner/attempt/expiry/deletion khi ghi; recover lease hết hạn về PENDING có giới hạn, vượt giới hạn cần Admin retry. Persist canonical marker và chunk batch, tái dùng extraction/vector phù hợp khi phục hồi. Không kéo dài JWT để giữ worker sống. Host phải chạy liên tục; không triển khai hoặc thay gói hosting trong lượt này.
 
 Tiến độ phần trăm là estimate theo công đoạn, upload progress là byte progress riêng. Tab Nội dung tạo bản đọc có hệ thống từ canonical đã cấp quyền, không ghi lại nguồn, không dùng LLM biên tập và không sinh liên kết cấp mục. Tối ưu số batch, giới hạn job đồng thời và timeout PDF helper; không tăng giới hạn file hoặc thay kiến trúc công nghệ.
+## ADR-042 — OpenAI diễn giải hội thoại, Ollama sinh câu trả lời (2026-11-30)
+
+Theo yêu cầu trực tiếp, cho phép tách semantic planner khỏi `RAG_LLM_PROVIDER=ollama`. `RAG_PLANNER_PROVIDER=ollama|openai|auto`, mặc định ollama; auto chỉ chọn OpenAI khi có key, không tự thử lại bằng Ollama sau lỗi API. OpenAI Responses qua HTTPS cố định, backend giữ key, `store:false`, reasoning low, JSON object được kiểm tra lại bằng schema Zod và công cụ chỉ đọc hiện có. Không thêm dependency, API endpoint công khai, công cụ ghi hay migration.
+
+Chỉ gửi câu hỏi, lịch sử câu hỏi có giới hạn, trạng thái tác vụ và tên/mã nguồn đã kiểm tra quyền. Không gửi câu trả lời trước, chunk, tệp hoặc embedding. Tên tài liệu và câu hỏi vẫn có thể là thông tin nhạy cảm: tổ chức phải chấp nhận việc gửi chúng ra dịch vụ ngoài; `store:false` không bảo đảm zero data retention. Câu tiếp nối dựa vào chi tiết trong câu trả lời cũ có thể cần hỏi rõ hơn. Answer generation, embeddings, summary và agent vẫn Ollama. Shortcut tóm tắt đang chọn và các truy vấn database rõ ràng giữ luồng trực tiếp. Đo riêng planner provider/model, thời gian và token; không hứa tổng thời gian dưới 10 giây khi Ollama còn là nút thắt.

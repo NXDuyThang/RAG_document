@@ -10,7 +10,7 @@ describe("document list filter query", () => {
   });
 
   it("exposes PDF, DOCX and XLSX as the visible filter options", () => {
-    expect(FILE_TYPE_FILTER_GROUPS.map((group) => group.label)).toEqual(["PDF", "DOCX", "XLSX"]);
+    expect(FILE_TYPE_FILTER_GROUPS.map((group) => group.label)).toEqual(["PDF", "DOCX", "XLSX", "TXT / MD"]);
   });
 
   it("omits empty filters and always sends pagination", () => {

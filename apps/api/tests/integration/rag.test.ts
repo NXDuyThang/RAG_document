@@ -1,7 +1,116 @@
 import request from "supertest";
+import { LlmOutputLimitError } from "../../src/infrastructure/ollama/LlmProvider";
+import { DOCUMENT_SCOPE_NOTICE } from "../../src/domain/rag/documentQuestionScope";
 import { ragFixture as fixture } from "../helpers/ragFixture";
 const category = "64d000000000000000000001";
 const departmentB = "64b000000000000000000002";
+
+test.each([
+  { planner: true, role: "userAToken" as const }, { planner: false, role: "userAToken" as const },
+  { planner: true, role: "adminToken" as const }, { planner: false, role: "adminToken" as const },
+])("a fixed document scope rejects another source with a clear notice (%j)", async ({ planner, role }) => {
+  const f = await fixture(100, false, planner);
+  const selected = f.repository.documents[0]!;
+  const send = (question: string, session_id?: string) => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f[role]}`).send({ question, filters: { document_ids: [selected.id] }, ...(session_id ? { session_id } : {}) });
+  const blocked = await send(`Tóm tắt tài liệu ${f.repository.documents[1]!.title}`);
+  expect(blocked.status).toBe(200);
+  expect(blocked.body.data).toMatchObject({ status: "NO_CONTEXT", answer: DOCUMENT_SCOPE_NOTICE, citations: [] });
+  expect(JSON.stringify(blocked.body)).not.toContain(f.repository.documents[1]!.title);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+  expect(f.repository.candidateCalls).toEqual([]);
+  const unknown = await send("Tóm tắt tài liệu UNKNOWN.999");
+  expect(unknown.body.data.answer).toBe(DOCUMENT_SCOPE_NOTICE);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+  f.llm.complete.mockResolvedValue(JSON.stringify({ status: "COMPLETED", answer: "Nhân viên nộp hồ sơ trong năm ngày làm việc.", citation_keys: ["C1"] }));
+  const resumed = await send("Tóm tắt tài liệu này", blocked.body.data.session_id);
+  expect(resumed.body.data.status).toBe("COMPLETED");
+  expect(resumed.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([selected.id]);
+});
+
+test("a semantic attempt to switch sources is refused before any content is retrieved", async () => {
+  const f = await fixture(100, false, true);
+  const selected = f.repository.documents[0]!;
+  f.llm.complete.mockResolvedValue(JSON.stringify({ action: "summarize_documents", question: "Tóm tắt AI", scope: "explicit", sources: ["AI"] }));
+  const response = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question: "Tóm tắt AI", filters: { document_ids: [selected.id] } });
+  expect(response.body.data).toMatchObject({ answer: DOCUMENT_SCOPE_NOTICE, citations: [], status: "NO_CONTEXT" });
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+  expect(f.repository.candidateCalls).toEqual([]);
+});
+
+test("standalone Q&A can still select another authorized source", async () => {
+  const f = await fixture(100, false, true);
+  const other = f.repository.documents[1]!;
+  f.llm.complete.mockResolvedValue(JSON.stringify({ status: "COMPLETED", answer: "Nội dung trong tài liệu phòng B.", citation_keys: ["C1"] }));
+  const response = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question: `Tóm tắt tài liệu ${other.title}` });
+  expect(response.body.data.status).toBe("COMPLETED");
+  expect(response.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([other.id]);
+});
+
+test.each(["userBToken", "adminToken"] as const)("the first embedded question uses the READY document while its summary is pending (%s)", async (role) => {
+  const f = await fixture(100, false, true);
+  const document = f.repository.documents[0]!;
+  Object.assign(document, { ai_summary_status: "PENDING" });
+  f.llm.complete.mockImplementation(async (input) => {
+    if (input.userPrompt.includes('"current_question"')) {
+      const prompt = JSON.parse(input.userPrompt);
+      return JSON.stringify(prompt.selected_documents?.[0]?.title === document.title
+        ? { action: "summarize_documents", question: prompt.current_question, scope: "current" }
+        : { action: "clarify", question: "Tài liệu nào?", scope: "none" });
+    }
+    return JSON.stringify({ status: "COMPLETED", answer: "Nhân viên nộp hồ sơ trong năm ngày làm việc.", citation_keys: ["C1"] });
+  });
+  const result = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f[role]}`).send({ question: "Tóm tắt tài liệu này", filters: { document_ids: [document.id] } });
+  expect(result.status).toBe(200);
+  expect(result.body.data.status).toBe("COMPLETED");
+  expect(result.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([document.id]);
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+  expect(f.llm.complete.mock.calls[0]![0].userPrompt).toContain("CONTEXT:");
+  expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toContain('"current_question"');
+});
+
+test("switching an embedded document in the same session replaces current source context", async () => {
+  const f = await fixture(100, false, true);
+  const [first, second] = f.repository.documents;
+  f.llm.complete.mockImplementation(async (input) => {
+    if (input.userPrompt.includes('"current_question"')) return JSON.stringify({ action: "query_documents", question: "Nội dung chính?", scope: "current" });
+    return JSON.stringify({ status: "COMPLETED", answer: "Nội dung theo tài liệu đang mở.", citation_keys: ["C1"] });
+  });
+  const ask = (id: string, session_id?: string) => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question: "Giải thích quy trình và các yêu cầu trong tài liệu này", filters: { document_ids: [id] }, ...(session_id ? { session_id } : {}) });
+  const initial = await ask(first!.id);
+  expect(initial.body.data.status).toBe("COMPLETED");
+  const next = await ask(second!.id, initial.body.data.session_id);
+  expect(next.body.data.status).toBe("COMPLETED");
+  expect(next.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([second!.id]);
+  const plannerCalls = f.llm.complete.mock.calls.filter(([input]) => input.userPrompt.includes('"current_question"'));
+  const prompt = JSON.parse(plannerCalls.at(-1)![0].userPrompt);
+  expect(prompt.selected_documents).toEqual([{ title: second!.title, code: second!.document_code }]);
+  expect(JSON.stringify(prompt)).not.toContain(first!.title);
+});
+
+test.each(["missing", "PROCESSING", "FAILED", "denied"])("an unavailable scoped source (%s) cannot reach the model", async (state) => {
+  const f = await fixture(100, false, true);
+  const document = f.repository.documents[1]!;
+  if (state === "PROCESSING" || state === "FAILED") document.status = state;
+  const id = state === "missing" ? "64c000000000000000000099" : document.id;
+  const token = state === "denied" ? f.userAToken : f.userBToken;
+  const result = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question: "Tóm tắt tài liệu này", filters: { document_ids: [id] } });
+  expect(result.status).toBe(200);
+  expect(result.body.data.status).toBe("NO_CONTEXT");
+  expect(result.body.data.citations).toEqual([]);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+  expect(JSON.stringify(result.body)).not.toContain(document.title);
+});
+
+test("token exhaustion returns an incomplete-response error without publishing a partial answer", async () => {
+  const f = await fixture();
+  f.llm.complete.mockRejectedValueOnce(new LlmOutputLimitError("SENSITIVE PARTIAL ANSWER"));
+  const result = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question: "Thời hạn nộp hồ sơ trong tài liệu là bao lâu?" });
+  expect(result.status).toBe(503);
+  expect(JSON.stringify(result.body)).not.toContain("SENSITIVE PARTIAL ANSWER");
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+  expect(f.chats.records.at(-1)).toMatchObject({ status: "FAILED", error_code: "LLM_OUTPUT_LIMIT", citations: [] });
+  expect(f.chats.records.at(-1)?.answer).toBeUndefined();
+});
 
 test("summarizes the literary document and AI using substantive context beyond short opening chunks", async () => {
   const f = await fixture();
@@ -14,7 +123,7 @@ test("summarizes the literary document and AI using substantive context beyond s
     { ...f.repository.chunks[1]!, key: "64e000000000000000000004", chunk_index: 1, content: "AI giúp xử lý ngôn ngữ, nhận diện hình ảnh và hỗ trợ ra quyết định. ".repeat(12) },
   );
   f.llm.complete.mockImplementation(async (input) => input.userPrompt.includes("AI giúp xử lý ngôn ngữ") && input.userPrompt.includes("Nguyễn Tuân khắc họa")
-    ? JSON.stringify({ status: "COMPLETED", answer: "Người lái đò sông Đà: vẻ đẹp con người. AI: ứng dụng trí tuệ nhân tạo.", citation_keys: ["C1", "C2"] }) : JSON.stringify({ status: "NO_CONTEXT" }));
+    ? JSON.stringify({ status: "COMPLETED", answer: "| Tài liệu | Tóm tắt |\n| --- | --- |\n| Người lái đò sông Đà | Vẻ đẹp con người. |\n| AI | Ứng dụng trí tuệ nhân tạo. |", citation_keys: ["C1", "C2"] }) : JSON.stringify({ status: "NO_CONTEXT" }));
   const result = await request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question: "tóm tắt tài liệu người lái đò sông đà và AI" });
   expect(result.body.data.status).toBe("COMPLETED");
   expect(result.body.data.citations.map((item: { document_id: string }) => item.document_id)).toEqual([a!.id, b!.id]);
@@ -26,7 +135,7 @@ test("inherits the summary operation from an unsuccessful turn when the user cor
   const ask = (question: string) => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question, session_id: "correct-summary" });
   f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "NO_CONTEXT" }));
   expect((await ask("tóm tắt tài liệu người lái đò sông đà và AI")).body.data.status).toBe("NO_CONTEXT");
-  f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "Người lái đò sông Đà: thiên nhiên. AI: công nghệ.", citation_keys: ["C1", "C2"] }));
+  f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "COMPLETED", answer: "| Tài liệu | Tóm tắt |\n| --- | --- |\n| Người lái đò sông Đà | Thiên nhiên. |\n| AI | Công nghệ. |", citation_keys: ["C1", "C2"] }));
   const correction = "ý của tôi là tài liệu người lái đò sông đà và tài liệu AI";
   const result = await ask(correction);
   expect(result.body.data.status).toBe("COMPLETED");

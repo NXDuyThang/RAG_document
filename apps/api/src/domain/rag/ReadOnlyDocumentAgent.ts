@@ -45,6 +45,7 @@ Nếu thiếu bằng chứng dùng NO_CONTEXT. Nếu chưa rõ tài liệu/mục
 export interface DocumentAgentConfig {
   maxSteps: number; maxToolCalls: number; timeoutMs: number; maxToolResultChars: number; maxEvidence: number;
   maxContextChars: number; maxAnswerChars: number; llmTimeoutMs: number;
+  maxOutputTokens?: number; plannerMaxOutputTokens?: number;
   topK: number; keywordCandidates: number; vectorCandidates: number; rrfK: number;
   dimensions: number; embeddingModel: string; minVectorScore: number;
 }
@@ -56,7 +57,7 @@ export class AgentLimitError extends Error {}
 export class AgentSourcesChangedError extends Error {}
 interface Evidence { key: string; citation: RagCitation; text: string }
 interface State {
-  historySources: Set<string>;
+  historySources: Set<string>; sourceVersions: Map<string, number>;
   evidence: Map<string, Evidence>; sources: Set<string>; relations: Map<string, DocumentRelationRecord>;
   filters: RagFilters; actor: UserRecord; check: () => void;
 }
@@ -76,7 +77,7 @@ export class ReadOnlyDocumentAgent {
     // Attach immediately, including when the request exits before its first tool.
     void deadline.catch(() => undefined);
     const check = () => { if (timedOut) throw new AgentLimitError("Agent deadline exceeded"); };
-    const state: State = { historySources: new Set(historySources), evidence: new Map(), sources: new Set(), relations: new Map(), filters, actor: { ...actor }, check };
+    const state: State = { sourceVersions: new Map(), historySources: new Set(historySources), evidence: new Map(), sources: new Set(), relations: new Map(), filters, actor: { ...actor }, check };
     const bounded = async <T>(operation: Promise<T>) => {
       try { const result = await Promise.race([operation, deadline]); check(); return result; }
       catch (error) { check(); throw error; }
@@ -89,7 +90,7 @@ export class ReadOnlyDocumentAgent {
         await bounded(this.verify(state));
         if (JSON.stringify(messages).length > this.config.maxContextChars) throw new AgentLimitError("Agent context budget exceeded");
         trace?.progress("finding");
-        const plan = () => bounded(this.llm.callTools!({ messages, tools: DOCUMENT_AGENT_TOOLS, timeoutMs: this.config.llmTimeoutMs, signal: controller.signal, onMetrics: trace?.modelMetrics }));
+        const plan = () => bounded(this.llm.callTools!({ messages, tools: DOCUMENT_AGENT_TOOLS, timeoutMs: this.config.llmTimeoutMs, signal: controller.signal, maxOutputTokens: this.config.plannerMaxOutputTokens, onMetrics: trace?.plannerMetrics }));
         const message = await (trace ? trace.measure("planner_ms", plan) : plan());
         const toolCalls = message.tool_calls ?? [];
         if (!toolCalls.length) { finished = true; break; }
@@ -116,7 +117,7 @@ export class ReadOnlyDocumentAgent {
       const buildPrompt = async () => JSON.stringify({ question, EVIDENCE: [...state.evidence.values()].map((e) => ({ citation_key: e.key, source_kind: e.citation.source_kind, document_id: e.citation.document_id, document_code: e.citation.document_code, title: e.citation.document_title, version: e.citation.version, text: e.text })) });
       const userPrompt = await (trace ? trace.measure("context_ms", buildPrompt) : buildPrompt());
       trace?.progress("generating");
-      const generate = () => bounded(this.llm.complete({ systemPrompt: `${ANSWER_PROMPT}\nGiới hạn answer tối đa ${this.config.maxAnswerChars} ký tự.`, userPrompt, timeoutMs: this.config.llmTimeoutMs, responseFormat: "json", signal: controller.signal, onMetrics: trace?.modelMetrics }));
+      const generate = () => bounded(this.llm.complete({ systemPrompt: `${ANSWER_PROMPT}\nGiới hạn answer tối đa ${this.config.maxAnswerChars} ký tự.`, userPrompt, timeoutMs: this.config.llmTimeoutMs, responseFormat: "json", maxOutputTokens: this.config.maxOutputTokens, signal: controller.signal, onMetrics: trace?.modelMetrics }));
       const output = await (trace ? trace.measure("model_ms", generate) : generate());
       const value = z.strictObject({ status: z.enum(["COMPLETED", "NO_CONTEXT", "NEEDS_CLARIFICATION"]), answer: z.string().max(this.config.maxAnswerChars).optional(), citation_keys: z.array(z.string()).max(this.config.maxEvidence).optional() }).parse(JSON.parse(output.trim().replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, "")));
       trace?.progress("checking");
@@ -142,6 +143,11 @@ export class ReadOnlyDocumentAgent {
     if (ids?.some((id) => state.filters.document_ids && !state.filters.document_ids.includes(id))) return [];
     const documents = await this.search.findAuthorizedDocuments(await this.actor(state), { ...state.filters, ...(ids ? { document_ids: ids } : {}) });
     state.check();
+    for (const document of documents) {
+      const revision = document.file_revision ?? 0;
+      if (state.sourceVersions.has(document.id) && state.sourceVersions.get(document.id) !== revision) throw new AgentSourcesChangedError();
+      state.sourceVersions.set(document.id, revision);
+    }
     return documents.filter((d) => (!ids || ids.includes(d.id)) && (!state.filters.document_ids || state.filters.document_ids.includes(d.id)));
   }
 

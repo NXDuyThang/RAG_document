@@ -7,13 +7,14 @@ import type { ChunkContentType } from "../../domain/processing/types";
 import { buildMongoReadableDocumentFilter, type MongoAccessDocument } from "./documentAccessFilters";
 
 interface SearchDocumentDb extends MongoAccessDocument {
+  file_revision?: number; file_updated_at?: Date; chunk_count?: number;
   document_code?: string;
   title: string;
   description?: string;
   version?: string;
   category_id: ObjectId;
   created_by?: ObjectId;
-  file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX";
+  file_type: "PDF" | "DOCX" | "DOC" | "XLS" | "XLSX" | "TXT" | "MD";
 }
 
 interface SearchChunkDb {
@@ -70,8 +71,8 @@ export class MongoSearchRepository implements SearchRepository {
     if (filters.file_type) query.file_type = filters.file_type;
     if (filters.file_types) query.file_type = { $in: filters.file_types };
     if (filters.document_ids) query._id = { $in: filters.document_ids.map((id) => new ObjectId(id)) };
-    const documents = await this.documents.find(query, { projection: { document_code: 1, title: 1, description: 1, version: 1, category_id: 1, department_id: 1, created_by: 1, file_type: 1 } }).sort({ _id: 1 }).toArray();
-    return documents.map((document) => ({ id: document._id.toHexString(), document_code: document.document_code, title: document.title, description: document.description, version: document.version, category_id: document.category_id?.toHexString(), department_id: document.department_id?.toHexString(), created_by: document.created_by?.toHexString(), file_type: document.file_type }));
+    const documents = await this.documents.find(query, { projection: { document_code: 1, title: 1, description: 1, version: 1, file_revision: 1, file_updated_at: 1, chunk_count: 1, category_id: 1, department_id: 1, created_by: 1, file_type: 1 } }).sort({ _id: 1 }).toArray();
+    return documents.map((document) => ({ id: document._id.toHexString(), document_code: document.document_code, title: document.title, description: document.description, version: document.version, ...(document.chunk_count !== undefined ? { chunk_count: document.chunk_count } : {}), ...(document.file_revision !== undefined ? { file_revision: document.file_revision } : {}), ...(document.file_updated_at ? { file_updated_at: document.file_updated_at } : {}), category_id: document.category_id?.toHexString(), department_id: document.department_id?.toHexString(), created_by: document.created_by?.toHexString(), file_type: document.file_type }));
   }
 
   async keywordCandidates(query: string, documentIds: string[], limit: number): Promise<SearchCandidate[]> {

@@ -16,7 +16,7 @@ const role = z.enum(["ADMIN", "USER"]);
 const masterStatus = z.enum(["ACTIVE", "INACTIVE"]);
 const departmentCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,30}$/);
 const categoryCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,50}$/);
-const documentStatus = z.enum(["PENDING", "PROCESSING", "READY", "FAILED"]);
+const documentStatus = z.enum(["PENDING", "PROCESSING", "READY", "FAILED", "PENDING_REVIEW", "REJECTED", "WITHDRAWN"]);
 const fileType = z.enum(FILE_TYPES);
 const queryFileTypes = z.preprocess(
   (value) => value === undefined ? undefined : (Array.isArray(value) ? value : String(value).split(",")),
@@ -113,6 +113,7 @@ const structuredDocument = z.strictObject({
 
 export const schemas = {
   emptyQuery: z.strictObject({}),
+  documentPreviewQuery: z.strictObject({ purpose: z.literal("reading").optional() }),
   adminMetrics: z.strictObject({ days: z.enum(["7", "30", "365"]).default("30").transform((value) => Number(value) as 7 | 30 | 365) }),
   login: z.strictObject({ username: loginIdentifier, password: loginPassword }),
   nksProfileUpdate: z.strictObject({ firstname: optionalProfileText(100), lastname: optionalProfileText(100), intro: optionalProfileText(2000), phone: optionalProfileText(30), gender: z.string().trim().pipe(z.enum(["", "0", "1", "male", "female"])).optional().transform((value) => value === "" ? undefined : value), website: optionalProfileText(500), dob: optionalProfileText(30), pob: optionalProfileText(300), id_number: optionalProfileText(50), id_date: optionalProfileText(30), id_place: optionalProfileText(300), province: optionalProfileText(100), administrative: optionalProfileText(100) }).refine((value) => Object.values(value).some((item) => item !== undefined), "At least one field is required"),
@@ -160,10 +161,16 @@ export const schemas = {
     if (value.rating === "HELPFUL" && value.reason) context.addIssue({ code: z.ZodIssueCode.custom, path: ["reason"], message: "Reason is only valid for NOT_HELPFUL feedback" });
     if (value.reason === "OTHER" && !value.comment) context.addIssue({ code: z.ZodIssueCode.custom, path: ["comment"], message: "Comment is required when reason is OTHER" });
   }),
+  documentFileRevision: z.strictObject({ documentId: objectId, fileRevision: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }),
+  uploadDocumentVersion: z.strictObject({ version: z.string().trim().min(1).max(50), expected_updated_at: z.iso.datetime() }),
+  listSubmissions: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), status: documentStatus.optional() }),
+  editSubmission: z.strictObject({ expected_updated_at: z.iso.datetime(), title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional(), category_id: objectId, department_id: objectId, access_level: accessLevel }),
+  reviewSubmission: z.strictObject({ expected_updated_at: z.iso.datetime(), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().trim().max(2000).optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional() }).refine(input => input.decision !== "REJECTED" || Boolean(input.reason), { message: "Cần ghi lý do từ chối", path: ["reason"] }),
+  withdrawSubmission: z.strictObject({ expected_updated_at: z.iso.datetime() }),
   uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
   updateDocument: z.strictObject({ document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), title: z.string().trim().min(1).max(300).optional(), description: z.string().trim().max(2000).nullable().optional().transform(v => v === "" ? undefined : v), category_id: objectId.optional(), department_id: objectId.optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional(), version: z.string().trim().max(50).nullable().optional().transform(v => v === "" ? undefined : v) }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   updateStructuredDocument: z.strictObject({ expected_revision: z.number().int().min(0), structured_document: structuredDocument }),
-  documentSpeech: z.strictObject({ text: z.string().trim().min(1).max(env.ELEVENLABS_MAX_INPUT_CHARS), voice_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/u).optional() }),
+  documentSpeech: z.strictObject({ text: z.string().trim().min(1).max(env.DOCUMENT_AUDIO_MAX_INPUT_CHARS), voice_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/u).optional() }),
 };
 
 export const createRelationSchema = z.strictObject({

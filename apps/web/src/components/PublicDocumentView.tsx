@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import type { PublicDocumentResponse } from "@document-rag/contracts";
 import DocumentAiSummary from "./DocumentAiSummary";
 import PublicDocumentAudioPlayer from "./PublicDocumentAudioPlayer";
-import PublicOriginalDocumentViewer from "./PublicOriginalDocumentViewer";
 import PublicStructuredDocumentView from "./PublicStructuredDocumentView";
 import ThemeControl from "./ThemeControl";
+import KnowledgeHubBrand from "./KnowledgeHubBrand";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 const errorMessages: Record<string, string> = {
@@ -17,7 +17,7 @@ const errorMessages: Record<string, string> = {
   REVOKED: "Liên kết này không còn khả dụng.",
   DOCUMENT_ARCHIVED: "Tài liệu hiện không còn khả dụng.",
 };
-type ViewMode = "INFO" | "TEXT" | "ORIGINAL";
+type ViewMode = "INFO" | "TEXT";
 type ContentPanel = "AUDIO" | "SUMMARY" | null;
 
 function formatBytes(bytes: number) {
@@ -48,25 +48,26 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
     return () => controller.abort();
   }, [shareToken]);
 
-  const canViewOriginal = document?.allow_original_view ?? document?.allow_download ?? false;
-  const canOpenOriginalTab = canViewOriginal || document?.allow_download === true;
 
   return <main className="public-document-page">
+    <a className="public-document-skip" href="#shared-document-content">Chuyển đến tài liệu</a>
     <header className="public-document-header">
-      <a className="landing-brand" href="/" aria-label="Hệ thống Tài liệu"><span aria-hidden="true"><AnimatedIcon animated name="document" size={22} /></span><strong>Hệ thống Tài liệu</strong></a>
-      <div className="public-document-theme"><ThemeControl /></div>
+      <KnowledgeHubBrand />
+      <div className="public-document-theme"><span className="public-document-share-label"><AnimatedIcon name="share" size={16} />Tài liệu được chia sẻ</span><ThemeControl /></div>
     </header>
-    {error ? <section className="public-document-error" role="alert"><h1>Không thể mở tài liệu</h1><p>{error}</p><a className="btn-secondary" href="/">Về trang chủ</a></section>
-      : !document ? <p className="public-document-loading">Đang tải tài liệu…</p>
-        : <article className="public-document-card">
+    {error ? <section id="shared-document-content" tabIndex={-1} className="public-document-error" role="alert"><span className="public-document-state-icon"><AnimatedIcon name="lock" size={28} /></span><h1>Không thể mở tài liệu</h1><p>{error}</p><a className="btn-secondary" href="/">Về trang chủ</a></section>
+      : !document ? <p id="shared-document-content" tabIndex={-1} className="public-document-loading" role="status">Đang tải tài liệu…</p>
+        : <article id="shared-document-content" tabIndex={-1} className="public-document-card">
           <header className="public-document-title">
-            <div className="public-document-title-actions"><span className="public-document-readonly">Chế độ chỉ đọc</span><h1 className="public-document-header-title">{document.title}</h1><span className="public-document-file-type">{document.file_type}</span></div>
+            <div className="public-document-title-meta"><span className="public-document-readonly"><AnimatedIcon name="eye" size={16} />Chế độ chỉ đọc</span><span className="public-document-file-type">{document.file_type}</span></div>
+            <h1 className="public-document-header-title">{document.title}</h1>
+            <p className="public-document-subtitle">{document.document_code || "Tài liệu được chia sẻ"}{document.version ? ` · ${document.version}` : ""}</p>
           </header>
           <div className="public-document-toolbar">
+          {document.allow_download && <a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><AnimatedIcon name="download" size={18} />Tải bản gốc</a>}
           <div className="public-document-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
             <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => { setViewMode("INFO"); setContentPanel(null); }}>Thông tin</button>
             <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}>Nội dung</button>
-            <button type="button" role="tab" aria-selected={viewMode === "ORIGINAL"} className={viewMode === "ORIGINAL" ? "active" : ""} disabled={!canOpenOriginalTab} title={!canOpenOriginalTab ? "Chủ liên kết chưa cho phép xem hoặc tải bản gốc" : undefined} onClick={() => { setViewMode("ORIGINAL"); setContentPanel(null); }}>Bản gốc</button>
           </div>
           </div>
           {viewMode === "INFO" ? <section className="public-document-panel public-document-info" role="tabpanel">
@@ -102,12 +103,9 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
             </div>}
             <PublicStructuredDocumentView apiBase={apiBase} shareToken={shareToken} document={document} />
           </section>
-            : viewMode === "ORIGINAL" && canOpenOriginalTab ? <section className="public-document-panel public-document-original" role="tabpanel">
-                {document.allow_download && <div className="public-original-actions"><a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><AnimatedIcon name="download" size={20} />Tải bản gốc</a></div>}
-                {canViewOriginal ? <PublicOriginalDocumentViewer apiBase={apiBase} shareToken={shareToken} title={document.title} /> : <p className="public-document-unavailable">Chủ liên kết chưa cho phép xem trước bản gốc. Bạn có thể tải tệp bằng nút phía trên.</p>}
-              </section>
-              : <p className="public-document-unavailable" role="tabpanel">Chế độ xem này không khả dụng với liên kết hiện tại.</p>}
-          <footer>Liên kết chỉ cho phép xem. {document.allow_download ? "Chủ sở hữu đã cho phép tải bản gốc." : "Tải bản gốc chưa được cấp quyền."}</footer>
+            : null}
+
+          <footer><span className="public-document-footer-brand"><AnimatedIcon name="share" size={16} />Chia sẻ qua AI Knowledge Hub</span><span>Liên kết chỉ cho phép xem. {document.allow_download ? "Chủ sở hữu đã cho phép tải bản gốc." : "Tải bản gốc chưa được cấp quyền."}</span></footer>
         </article>}
   </main>;
 }

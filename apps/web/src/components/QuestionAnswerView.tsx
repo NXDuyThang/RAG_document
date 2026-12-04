@@ -31,11 +31,11 @@ interface ChatTurn {
   retryAt?: number;
 }
 
-const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], string> = {
-  COMPLETED: "Có nguồn",
+const statusLabel: Record<ChatDto["status"] | RagResponse["data"]["status"], string | null> = {
+  COMPLETED: null,
   CATALOG: "Danh mục",
   CONVERSATION: "Trả lời thông thường",
-  NO_CONTEXT: "Không đủ nguồn",
+  NO_CONTEXT: null,
   FAILED: "Không thành công",
 };
 
@@ -61,6 +61,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const sending = useRef(false);
   const requestController = useRef<AbortController>();
   const [feedbackMode, setFeedbackMode] = useState(false);
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [reason, setReason] = useState<FeedbackReason>("WRONG_SOURCE");
   const [comment, setComment] = useState("");
   const [feedbackMessage, setFeedbackMessage] = useState("");
@@ -195,7 +196,8 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   }
 
   async function sendFeedback(rating: "HELPFUL" | "NOT_HELPFUL") {
-    if (!selected || admin) return;
+    if (!selected || feedbackBusy) return;
+    setFeedbackBusy(true);
     setFeedbackMessage("");
     try {
       const response = await fetch(`${apiBase}/feedback`, {
@@ -207,6 +209,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       if (!response.ok) throw new Error();
       setFeedbackMessage("Đã lưu phản hồi của bạn."); setFeedbackMode(false); setComment("");
     } catch { setFeedbackMessage("Không thể lưu phản hồi. Vui lòng kiểm tra lý do và thử lại."); }
+    finally { setFeedbackBusy(false); }
   }
 
   function submit(event: FormEvent) { event.preventDefault(); void sendQuestion(question.trim()); }
@@ -236,12 +239,12 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
         <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
           {historyTurns.length === 0 && turns.length === 0 && <div className="rag-chat-empty"><span aria-hidden="true"><AnimatedIcon name="chat" /></span><h4>Bạn muốn tìm hiểu điều gì?</h4><p>{documentScope ? "Đặt câu hỏi về nội dung tài liệu đang mở." : "Đặt câu hỏi về nội dung trong kho tài liệu của bạn."}</p><div className="rag-suggestions">{suggestions.map((sample) => <button key={sample} type="button" onClick={() => void sendQuestion(sample)} disabled={asking || openingHistory}>{sample}</button>)}</div></div>}
           {historyHasMore && sessionId && <button type="button" className="qa-retry-button" disabled={asking || openingHistory} onClick={() => void openChat(sessionId, true)}>Tải các lượt trước</button>}
-          {historyTurns.map((chat) => <div key={chat.id}><HistoricalAnswer chat={chat} documentBasePath={documentBasePath} />{!admin && selected?.id !== chat.id && <button type="button" className="qa-retry-button" disabled={asking || openingHistory} onClick={() => { setSelected(chat); setFeedbackMode(false); setFeedbackMessage(""); }}>Đánh giá câu trả lời</button>}</div>)}
-          {selected && !admin && <div className="history-feedback"><h4>Câu trả lời cho “{selected.question}” có hữu ích không?</h4><div><button className="secondary" onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
-            {feedbackMode && <div className="history-feedback-form"><label>Lý do<select value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={reason === "OTHER" && !comment.trim()} onClick={() => void sendFeedback("NOT_HELPFUL")}>Gửi phản hồi</button></div>}
+          {historyTurns.map((chat) => <div key={chat.id}><HistoricalAnswer chat={chat} documentBasePath={documentBasePath} />{selected?.id !== chat.id && <button type="button" className="qa-retry-button" disabled={asking || openingHistory} onClick={() => { setSelected(chat); setFeedbackMode(false); setFeedbackMessage(""); }}>Đánh giá câu trả lời</button>}</div>)}
+          {turns.map((turn) => <div key={turn.id}><LiveTurn turn={turn} documentBasePath={documentBasePath} retryDisabled={asking || openingHistory || cooldownSeconds > 0} retrySeconds={Math.max(0, Math.ceil(((turn.retryAt ?? 0) - now) / 1000))} onRetry={() => void sendQuestion(turn.question, turn.retryRequest)} />{turn.response && selected?.id !== turn.response.chat_id && <button type="button" className="qa-retry-button" disabled={asking || openingHistory || feedbackBusy} onClick={() => { const response = turn.response!; setSelected({ id: response.chat_id, session_id: response.session_id, question: turn.question, answer: response.answer, status: response.status, citations: response.citations, citations_unavailable: false, latency_ms: response.latency_ms, created_at: new Date().toISOString() }); setFeedbackMode(false); setFeedbackMessage(""); }}>Đánh giá câu trả lời</button>}</div>)}
+          {selected && <div className="history-feedback" aria-busy={feedbackBusy}><h4>Câu trả lời cho “{selected.question}” có hữu ích không?</h4><div><button className="secondary" disabled={feedbackBusy} onClick={() => void sendFeedback("HELPFUL")}>Hữu ích</button><button className="secondary" disabled={feedbackBusy} onClick={() => setFeedbackMode(true)}>Chưa chính xác</button></div>
+            {feedbackMode && <div className="history-feedback-form"><label>Lý do<select disabled={feedbackBusy} value={reason} onChange={(event) => setReason(event.target.value as FeedbackReason)}>{reasons.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Ghi chú<textarea disabled={feedbackBusy} maxLength={2000} rows={3} value={comment} onChange={(event) => setComment(event.target.value)} /></label><button className="btn-action" disabled={feedbackBusy || (reason === "OTHER" && !comment.trim())} onClick={() => void sendFeedback("NOT_HELPFUL")}>{feedbackBusy ? "Đang lưu…" : "Gửi phản hồi"}</button></div>}
             {feedbackMessage && <p aria-live="polite">{feedbackMessage}</p>}
           </div>}
-          {turns.map((turn) => <LiveTurn key={turn.id} turn={turn} documentBasePath={documentBasePath} retryDisabled={asking || openingHistory || cooldownSeconds > 0} retrySeconds={Math.max(0, Math.ceil(((turn.retryAt ?? 0) - now) / 1000))} onRetry={() => void sendQuestion(turn.question, turn.retryRequest)} />)}
           <div ref={conversationEndRef} />
         </div>
         <form className="rag-composer qa-composer" onSubmit={submit}>
@@ -295,9 +298,9 @@ function CitationList({ citations, documentBasePath }: { citations: RagCitationD
 
 function HistoricalAnswer({ chat, documentBasePath }: { chat: ChatDto; documentBasePath: string }) {
   const answer = chat.answer ?? "Không có câu trả lời.";
-  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[chat.status]}</span></div><AnswerContent content={answer} />{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
+  return <div className="qa-historical-answer"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{chat.question}</p></div><div className={`rag-message rag-message-assistant ${chat.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span>{statusLabel[chat.status] && <span className="rag-status">{statusLabel[chat.status]}</span>}</div><AnswerContent content={answer} />{chat.citations_unavailable && <p className="history-source-unavailable">Một hoặc nhiều nguồn không còn khả dụng do trạng thái hoặc quyền truy cập đã thay đổi.</p>}<CitationList citations={chat.citations} documentBasePath={documentBasePath} /></div></div>;
 }
 
 function LiveTurn({ turn, documentBasePath, onRetry, retryDisabled, retrySeconds }: { turn: ChatTurn; documentBasePath: string; onRetry: () => void; retryDisabled: boolean; retrySeconds: number }) {
-  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span><span className="rag-status">{statusLabel[turn.response.status]}</span></div><AnswerContent content={turn.response.answer} />{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p>{turn.retryRequest && <button type="button" className="qa-retry-button" disabled={retryDisabled} onClick={onRetry}>{retrySeconds > 0 ? `Thử lại sau ${retrySeconds} giây` : "Gửi lại câu hỏi"}</button>}</div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span role="status">{ragStageLabels[turn.stage ?? "finding"]}…</span></p></div>}</div>;
+  return <div className="rag-turn"><div className="rag-message rag-message-user"><span className="rag-message-label">Bạn</span><p>{turn.question}</p></div>{turn.response && <div className={`rag-message rag-message-assistant ${turn.response.status === "NO_CONTEXT" ? "no-context" : ""}`}><div className="rag-message-heading"><span className="rag-message-label">Hỏi đáp tài liệu</span>{statusLabel[turn.response.status] && <span className="rag-status">{statusLabel[turn.response.status]}</span>}</div><AnswerContent content={turn.response.answer} />{turn.response.documents && turn.response.documents.length > 0 && <ol className="rag-document-list">{turn.response.documents.map((document) => <li key={document.document_id}><a href={`${documentBasePath}/${document.document_id}`}>{document.document_title}</a>{document.document_code && <span> · {document.document_code}</span>}</li>)}</ol>}<CitationList citations={turn.response.citations} documentBasePath={documentBasePath} /></div>}{turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p>{turn.retryRequest && <button type="button" className="qa-retry-button" disabled={retryDisabled} onClick={onRetry}>{retrySeconds > 0 ? `Thử lại sau ${retrySeconds} giây` : "Gửi lại câu hỏi"}</button>}</div>}{!turn.response && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span role="status">{ragStageLabels[turn.stage ?? "finding"]}…</span></p></div>}</div>;
 }

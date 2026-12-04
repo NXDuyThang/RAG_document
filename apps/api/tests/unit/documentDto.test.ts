@@ -1,5 +1,12 @@
 import { toDocumentDto, type DocumentRecord } from "../../src/domain/documents/types";
 
+test("unnamed initial documents display v1 without rewriting later/custom version labels", () => {
+  const record = documentRecord("READY");
+  expect(toDocumentDto(record).version).toBe("v1");
+  expect(toDocumentDto({ ...record, file_revision: 1 }).version).toBeNull();
+  expect(toDocumentDto({ ...record, version: "Release 2026" }).version).toBe("Release 2026");
+});
+
 function documentRecord(status: DocumentRecord["status"]): DocumentRecord {
   const now = new Date("2026-09-10T00:00:00.000Z");
   return {

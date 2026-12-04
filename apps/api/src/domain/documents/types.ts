@@ -1,11 +1,24 @@
 import type { AccessLevel, DocumentStatus, FileType, ProcessingProgressDto } from "@document-rag/contracts";
+import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 
+export interface DocumentFileVersion {
+  revision: number; version?: string; original_file_name: string; storage_key: string;
+  file_type: FileType; mime_type: string; file_size: number; checksum_sha256: string;
+  uploaded_at: Date; uploaded_by: string; replaced_at?: Date;
+}
+export interface DocumentFileReplacement {
+  version: string; original_file_name: string; storage_key: string; file_type: FileType;
+  mime_type: string; file_size: number; checksum_sha256: string; uploaded_at: Date; uploaded_by: string;
+}
 export interface DocumentRecord {
   id: string; document_code?: string; title: string; description?: string;
   original_file_name: string; storage_key: string; file_type: FileType; mime_type: string;
   file_size: number; checksum_sha256: string; category_id: string; department_id: string;
   access_level: AccessLevel; allowed_department_ids: string[]; allowed_user_ids: string[];
   version?: string; status: DocumentStatus; processing_attempts: number;
+  submitted_at?: Date; reviewed_at?: Date; reviewed_by?: string; review_reason?: string;
+  review_decision?: "APPROVED" | "REJECTED" | "WITHDRAWN";
+  file_revision?: number; file_updated_at?: Date; file_uploaded_by?: string; file_versions?: DocumentFileVersion[];
   processing_lease_id?: string; processing_lease_expires_at?: Date; processing_started_at?: Date; processing_completed_at?: Date;
   processing_error?: { code: string; message: string }; chunk_count: number; created_by: string;
   embedding_model?: string;
@@ -23,6 +36,9 @@ export interface DocumentRecord {
   ai_summary_content_revision?: number;
   ai_summary_updated_at?: Date;
   ai_summary_error?: { code: string; message: string };
+  ai_summary_lease_id?: string;
+  ai_summary_lease_expires_at?: Date;
+  ai_summary_attempts?: number;
   created_at: Date; updated_at: Date; deleted_at?: Date; deleted_by?: string; cleanup_pending?: boolean;
   cleanup_error?: { code: string; message: string };
 }
@@ -35,6 +51,9 @@ export interface DocumentRepository {
   update(id: string, values: Partial<DocumentRecord>): Promise<DocumentRecord | null>; softDelete(id: string, actor: string): Promise<DocumentRecord | null>;
   retryFailed(id: string): Promise<DocumentRecord | null>; completeCleanup(id: string): Promise<void>;
   failCleanup(id: string, error: { code: string; message: string }): Promise<void>; cleanupResources(id: string): Promise<void>;
+  replaceFileVersion?(previous: DocumentRecord, replacement: DocumentFileReplacement): Promise<DocumentRecord | null>;
+  listSubmissions?(ownerId: string | undefined, page: number, limit: number, readable?: Record<string, unknown>, status?: DocumentStatus): Promise<{ documents: DocumentRecord[]; total: number }>;
+  updateSubmission?(previous: DocumentRecord, values: Partial<DocumentRecord>): Promise<DocumentRecord | null>;
 }
 export interface RecentlyOpenedRepository {
   ensureIndexes(): Promise<void>;
@@ -47,7 +66,7 @@ export interface DocumentBookmarkRepository {
   remove(userId: string, documentId: string): Promise<void>;
   list(userId: string, limit: number, accessFilter: Record<string, unknown>): Promise<Array<{ document: DocumentRecord; bookmarked_at: Date }>>;
 }
-export function toDocumentDto(d: DocumentRecord, includeAdminFields = false) {
+export function toDocumentDto(d: DocumentRecord, includeAdminFields = false, includeReviewFields = includeAdminFields) {
   const summaryIsCurrent = d.status === "READY";
   const summaryIsReady = summaryIsCurrent && d.ai_summary_status === "READY";
 
@@ -74,8 +93,9 @@ export function toDocumentDto(d: DocumentRecord, includeAdminFields = false) {
           ai_summary_error: summaryIsCurrent ? d.ai_summary_error ?? null : null,
         }
       : {}),
-    version: d.version ?? null,
+    version: d.version ?? ((d.file_revision ?? 0) === 0 ? INITIAL_DOCUMENT_VERSION : null),
     status: d.status,
+    ...(includeReviewFields && d.submitted_at ? { submitted_at: d.submitted_at.toISOString(), reviewed_at: d.reviewed_at?.toISOString() ?? null, reviewed_by: d.reviewed_by ?? null, review_reason: d.review_reason ?? null, review_decision: d.review_decision ?? null } : {}),
     chunk_count: d.chunk_count,
     ai_summary: summaryIsReady ? d.ai_summary ?? null : null,
     ai_summary_status: summaryIsCurrent ? d.ai_summary_status ?? "PENDING" : "PENDING",

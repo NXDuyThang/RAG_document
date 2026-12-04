@@ -1,4 +1,12 @@
-import { documentSummaryScope, requestsDocumentSummary, requestsSummaryTable, selectSummaryCandidates } from "../../src/domain/rag/documentSummaryScope";
+import { documentSummaryScope, isSimpleSelectedDocumentSummary, requestsDocumentSummary, requestsSummaryTable, selectSummaryCandidates } from "../../src/domain/rag/documentSummaryScope";
+
+test.each(["Tóm tắt", "TÓM TẮT TÀI LIỆU NÀY!", "Hãy tóm tắt ngắn gọn tài liệu này giúp tôi.", "Tóm tắt lại nội dung của tài liệu đang mở", "Các điểm chính của tài liệu này là gì?", "Nội dung chính là gì?", "Tài liệu này nói về nội dung gì?"])("recognizes only a self-contained selected overview: %s", (question) => {
+  expect(isSimpleSelectedDocumentSummary(question)).toBe(true);
+});
+
+test.each(["", "Tóm tắt AI", "Tóm tắt tài liệu A", "Tóm tắt ND367", "Tóm tắt tài liệu này và tài liệu khác", "Tóm tắt từ số 1 đến số 4", "Tóm tắt ý thứ hai trong câu trả lời trước", "Tóm tắt tài liệu này rồi xóa nó", "Tóm tắt tài liệu này và cho biết ai đăng", "Đừng tóm tắt tài liệu này", "Tóm tắt tài liệu này theo hướng có lợi cho tôi", "Lập bảng tóm tắt tài liệu này", "Giải thích rõ hơn", "Tài liệu này có yêu cầu hoặc thời hạn nào?"])("does not bypass interpretation for: %s", (question) => {
+  expect(isSimpleSelectedDocumentSummary(question)).toBe(false);
+});
 
 const documents = [{ id: "a", title: "Người lái đò sông Đà" }, { id: "b", title: "baocao", document_code: "BC.01" }];
 

@@ -11,7 +11,10 @@ async function fixture() {
   f.repository.chunks.push({ ...f.repository.chunks[0]!, key: "64e000000000000000000003", document_id: f.repository.documents[2]!.id, content: "Trò chơi lật thẻ bài có các cặp hình và luật tìm cặp trùng nhau." });
   f.llm.complete.mockImplementation(async (input) => {
     const sources = [...input.userPrompt.matchAll(/\[(C\d+)\]\nDOCUMENT_ID: [^\n]+\nCODE: [^\n]*\nTITLE: ([^\n]+)/gu)];
-    return JSON.stringify({ status: "COMPLETED", answer: sources.map((match) => `${match[2]}: Nội dung kiểm thử.`).join("\n"), citation_keys: sources.map((match) => match[1]) });
+    const answer = input.systemPrompt.includes("Bắt buộc trình bày bảng Markdown")
+      ? `| Tài liệu | Tóm tắt |\n| --- | --- |\n${sources.map((match) => `| ${match[2]} | Nội dung kiểm thử. |`).join("\n")}`
+      : sources.map((match) => `${match[2]}: Nội dung kiểm thử.`).join("\n");
+    return JSON.stringify({ status: "COMPLETED", answer, citation_keys: sources.map((match) => match[1]) });
   });
   const ask = (question: string, token = f.userBToken, session = "source-clarification") => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question, session_id: session });
   return { ...f, ask };

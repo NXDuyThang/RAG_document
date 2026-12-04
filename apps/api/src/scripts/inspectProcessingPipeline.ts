@@ -9,7 +9,7 @@ import { DefaultTextExtractor } from "../domain/processing/TextExtractor";
 import type { StructuredDocument } from "../domain/processing/types";
 
 const fileTypes = new Map<string, DocumentRecord["file_type"]>([
-  [".pdf", "PDF"], [".docx", "DOCX"], [".doc", "DOC"], [".xlsx", "XLSX"], [".xls", "XLS"],
+  [".pdf", "PDF"], [".docx", "DOCX"], [".doc", "DOC"], [".xlsx", "XLSX"], [".xls", "XLS"], [".txt", "TXT"], [".md", "MD"],
 ] as const);
 
 function elementText(element: StructuredDocument["pages"][number]["elements"][number]) {

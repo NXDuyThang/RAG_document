@@ -1,4 +1,7 @@
 "use client";
+import SourceDocumentReader from "../../../../components/SourceDocumentReader";
+
+import DocumentFileVersions from "../../../../components/DocumentFileVersions";
 
 import AnimatedIcon from "../../../../components/AnimatedIcon";
 import DocumentProcessingStatus from "../../../../components/DocumentProcessingStatus";
@@ -7,10 +10,9 @@ import { useCallback, useEffect, useState, FormEvent, useMemo, useRef } from "re
 import AdminLayout from "../../../../components/AdminLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../../components/StructuredDocumentPresentation";
-import { buildReadingElements } from "../../../../components/documentReadingLayout";
+import { buildReadingElements, documentReaderBlockStyle } from "../../../../components/documentReadingLayout";
 import StructuredDocumentSheetView from "../../../../components/StructuredDocumentSheetView";
 import StructuredDocumentEditor, { StructuredDocument } from "../../../../components/StructuredDocumentEditor";
-import OriginalDocumentViewer from "../../../../components/OriginalDocumentViewer";
 import DocumentContentSearch from "../../../../components/DocumentContentSearch";
 import { buildDocumentSearchSources } from "../../../../components/documentSearchQuery";
 import { isSpreadsheetDocumentType } from "../../../../components/documentPresentation";
@@ -51,7 +53,7 @@ function relationTargetLabel(document: Document) {
 }
 
 const accessLevelLabels: Record<string, string> = {
-  PUBLIC: "Công khai nội bộ",
+  PUBLIC: "Công khai",
   DEPARTMENT: "Theo phòng ban",
   RESTRICTED: "Hạn chế",
 };
@@ -94,7 +96,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<"INFO" | "ORIGINAL" | "TEXT" | "SUMMARY" | "AUDIO" | "QA">("TEXT");
+  const [viewMode, setViewMode] = useState<"INFO" | "TEXT" | "SUMMARY" | "AUDIO" | "QA">("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<StructuredDocument | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -344,10 +346,10 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       padding: embedded ? "24px" : "clamp(20px, 4vw, 48px)",
       background: "#fff", 
       borderRadius: "8px", 
-      maxHeight: embedded ? "100vh" : "85vh",
-      height: embedded ? "100vh" : undefined,
-      overflowY: "auto", 
-      overflowX: "auto",
+      maxHeight: isSpreadsheetDocumentType(doc?.file_type) ? (embedded ? "100vh" : "85vh") : undefined,
+      height: isSpreadsheetDocumentType(doc?.file_type) && embedded ? "100vh" : undefined,
+      overflowY: isSpreadsheetDocumentType(doc?.file_type) ? "auto" : "visible",
+      overflowX: isSpreadsheetDocumentType(doc?.file_type) ? "auto" : "visible",
       border: embedded ? "none" : "1px solid #e2e8f0",
       fontFamily: "Arial, Helvetica, sans-serif",
       fontSize: "16px",
@@ -389,14 +391,14 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
 
     const renderPages = (pages: StructuredDocument["pages"]) => {
-    const mergedElements = buildReadingElements(pages);
+    const mergedElements = buildReadingElements(pages, doc?.file_type);
 
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
-           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} forceLeftAlign={forceLeftAlign} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), activeHighlight)} />);
+           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} readingLayout={forceLeftAlign} forceLeftAlign={forceLeftAlign} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), activeHighlight)} />);
         } else if (el.type === "image" && el.media_ref) {
-           renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} forceLeftAlign={forceLeftAlign} /></div>);
+           renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} /></div>);
         } else {
            const text = String(el.text || "").trim();
            if (!text) return;
@@ -406,27 +408,40 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} data-block-type={el.type} {...sourceProps} style={forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, forceLeftAlign)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} data-block-type={el.type} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
     return renderedElements;
     };
 
-    return <StructuredDocumentSheetView
+    const extractedContent = <StructuredDocumentSheetView
+      fileType={doc?.file_type}
       reflow
-      expandAll={Boolean(activeHighlight)}
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
       containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, textAlign: "left" }}
       renderPages={renderPages}
     />;
+    return extractedContent;
+  }
+
+  function renderDocumentContent() {
+    const fallback = renderStructuredContent();
+    if (!doc || !["PDF", "DOC", "DOCX"].includes(doc.file_type) || isEditing) return fallback;
+    const links = relations.filter(({ relation }) => relation.source_document_id === documentId).flatMap(({ relation, targetDocument }) => {
+      const externalUrl = safeExternalUrl(relation.target_url);
+      const href = targetDocument ? `/admin/documents/${targetDocument.id}` : externalUrl;
+      const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
+      return href && matchText ? [{ href, matchText, label: targetDocument?.title ?? relation.note ?? externalUrl ?? "Link", external: Boolean(externalUrl && !targetDocument) }] : [];
+    });
+    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} revision={structuredDoc?.revision ?? 0} embedded={embedded} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
   }
 
   if (embedded) {
     return <main style={{ minHeight: "100vh", margin: 0, background: "#fff", color: "#1e293b" }}>
       {error ? <p role="alert" style={{ margin: 0, padding: "20px", color: "#b91c1c" }}>{error}</p>
-        : doc?.status === "READY" ? renderStructuredContent()
+        : doc?.status === "READY" ? renderDocumentContent()
         : <p style={{ margin: 0, padding: "20px", color: "#64748b" }}>{doc ? "Tài liệu chưa sẵn sàng để xem." : "Đang tải nội dung tài liệu…"}</p>}
     </main>;
   }
@@ -437,7 +452,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       {error && <p className="error" role="alert">{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
-      <div className={`admin-document-layout${!isEditing && viewMode === "ORIGINAL" ? " admin-document-layout--split" : ""}`}>
+      <div className="admin-document-layout">
         
         {/* Cột trái: Thông tin chung & Nội dung */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -455,18 +470,19 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 <button className={viewMode === "INFO" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("INFO")}>Thông tin</button>
                 {doc.status === "READY" && (
                   <>
-                    {doc.file_type === "PDF" && (
-                      <button className={viewMode === "ORIGINAL" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => { setDocumentHighlight(""); setViewMode("ORIGINAL"); }}>Bản gốc</button>
-                    )}
                     <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Nội dung</button>
                     <button className={viewMode === "AUDIO" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>
                     {doc.ai_summary_status !== "DISABLED" && (
                       <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>
                     )}
-                    <button className={viewMode === "QA" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("QA")}>Hỏi đáp</button>
+                    <button className={viewMode === "QA" ? "btn-action" : "btn-secondary"} disabled={isEditing || doc.status !== "READY"} onClick={() => setViewMode("QA")}>Hỏi đáp</button>
                   </>
                 )}
+                <DocumentFileVersions document={doc} apiBase={apiBase} token={token} disabled={busy || isEditing} onUploaded={async () => { setRawText(""); setStructuredDoc(null); setViewMode("INFO"); await load(); }} />
                 <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải bản gốc</button>
+                {viewMode === "TEXT" && !isEditing && (
+                  <button type="button" className="btn-action" disabled={busy} aria-haspopup="dialog" aria-expanded={showRelationForm} aria-controls="add-document-relation-dialog" onClick={() => { setRelationError(""); setShowRelationForm(true); }}>Thêm liên kết</button>
+                )}
               </div>
 
               {STRUCTURED_EDITING_ENABLED && viewMode === "TEXT" && structuredDoc && (
@@ -500,13 +516,11 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
               ) : viewMode === "SUMMARY" ? (
                  <DocumentAiSummary document={doc} />
               ) : viewMode === "QA" ? (
-                 <div className="document-question-tab document-question-tab--admin"><QuestionAnswerView admin documentScope={{ id: doc.id, title: doc.title }} /></div>
+                 <div className="document-question-tab document-question-tab--admin"><QuestionAnswerView key={doc.id} admin documentScope={{ id: doc.id, title: doc.title }} /></div>
               ) : doc.status === "READY" ? (
-                 viewMode === "ORIGINAL" ? (
-                     <OriginalDocumentViewer apiBase={apiBase} documentId={doc.id} fileType={doc.file_type} title={doc.title} token={token} />
-                 ) : (
+                 (
                      <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight} allowResultExpansion={!isSpreadsheetDocumentType(doc.file_type)}>
-                       {renderStructuredContent()}
+                       {renderDocumentContent()}
                      </DocumentContentSearch>
                  )
               ) : (
@@ -520,12 +534,6 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
         {/* Cột phải: Thêm & Xem liên kết */}
         <div style={{ display: isEditing || viewMode === "AUDIO" || viewMode === "QA" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
-          {viewMode === "TEXT" && (
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" className="btn-action" disabled={busy} aria-haspopup="dialog" aria-expanded={showRelationForm} aria-controls="add-document-relation-dialog" onClick={() => { setRelationError(""); setShowRelationForm(true); }}>Thêm liên kết</button>
-            </div>
-          )}
-
           {viewMode === "TEXT" && <dialog id="add-document-relation-dialog" ref={relationDialogRef} className="document-relation-dialog" aria-labelledby="relation-dialog-title" aria-describedby="relation-dialog-description" onCancel={(event) => { event.preventDefault(); closeRelationForm(); }} onClose={() => { setShowRelationForm(false); setRelationError(""); relationDialogRef.current?.querySelector("form")?.reset(); }} onClick={(event) => {
             if (event.target !== event.currentTarget) return;
             const bounds = event.currentTarget.getBoundingClientRect();

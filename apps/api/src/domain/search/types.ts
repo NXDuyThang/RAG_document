@@ -25,6 +25,9 @@ export interface AuthorizedDocumentFilters {
 
 export interface SearchDocument {
   id: string;
+  file_revision?: number;
+  file_updated_at?: Date;
+  chunk_count?: number;
   document_code?: string;
   title: string;
   description?: string;

@@ -4,7 +4,7 @@ ADR-039 (2026-11-24): `SemanticConversationPlanner` diễn giải lịch sử/st
 
 ADR-036 (2026-11-08): thêm `ReadOnlyDocumentAgent` trong domain/rag, được `RagService` gọi cho câu hỏi nội dung/phức hợp khi bật RAG_AGENT_ENABLED. `LlmProvider.callTools` là boundary native tool calling Ollama; tool handlers gọi SearchRepository, MetadataSources và RelationRepository dưới ACL/filter do backend dựng. Tổng hợp final JSON từ evidence riêng, giữ lịch sử chat và source provenance hiện có; citation có thể là nguồn cấp tài liệu với chunk_id null. Không thêm framework/queue/server/collection hoặc công cụ ghi/Internet.
 
-Cập nhật kiến trúc AI (ADR-035 và ADR-038): `createOllamaProviders` khởi tạo embedding, AI Summary và RAG qua Ollama. `createOcrProvider` chọn Gemini hoặc Ollama cho OCR khi bật. Mỗi capability dùng provider đã cấu hình và không tự chuyển khi lỗi. Giữ Next.js/Express/Atlas/JWT và Audio/TTS hiện có.
+Cập nhật kiến trúc AI (ADR-035/038/040): `createOllamaProviders` khởi tạo embedding, AI Summary và RAG qua Ollama. `createOcrProvider` chọn Gemini, Ollama hoặc Tesseract CLI CPU cho OCR khi bật. Mỗi capability dùng provider đã cấu hình và không tự chuyển khi lỗi. Tesseract chạy qua execFile, input tạm riêng, timeout/concurrency/output/thread budget; không thêm API hoặc service ngoài. Giữ Next.js/Express/Atlas/JWT và Audio/TTS hiện có.
 
 Quyết định Dudio hiện hành (DDR-028, 2026-10-06): Dudio Version do DDMIN tạo bằng Piper executable/model trên host Node qua SpeechProvider, lưu playlist private/Mongo metadata. Nội bộ/public phát file đã lưu sau DCL/grant; Play không gọi engine. hhông khởi tạo ElevenLabs. Thời lượng lấy WDV PCM, không giả lập alignment từng từ.
 
@@ -145,3 +145,9 @@ Document View dùng DocumentDudioPlayer quản lý/poll và StoredDocumentDudioP
 ## OCR CPU/GPU pipeline — 2026-11-10
 
 PDF text/layout tiếp tục qua extractor hiện có; chỉ các trang cần OCR được dựng bằng PDF.js server renderer lazy dùng chung theo file. Native async encoder dùng CPU thread pool; OcrPipeline cho phép chuẩn bị ảnh kế tiếp trong khi chờ Ollama inference, giới hạn số ảnh ở RAM. Shared OcrProvider giới hạn inference toàn process và gửi runtime OCR riêng; GPU offload do Ollama tự chọn theo tài nguyên. Không thêm service/dependency/provider hay thay quyền/READY/canonical rules.
+### Planner riêng cho OpenAI (ADR-042, 2026-11-30)
+
+`createPlannerProvider` lựa chọn `LlmProvider` cho `SemanticConversationPlanner`; `createOllamaProviders` vẫn cung cấp embeddings và LLM sinh câu trả lời/summary/agent. App inject hai provider độc lập vào RagService. Luồng: JWT/ACL/READY → shortcut hoặc semantic planner (câu hỏi + nhãn nguồn đã lọc) → Zod/kiểm tra quyền lại → công cụ database/RAG → Ollama trả lời. Remote planner dùng Responses JSON mode, `store:false`, timeout/token budget riêng; schema validation nằm ở backend. Không có endpoint mới hoặc database migration. Cấu hình mặc định giữ local, bật remote là lựa chọn vận hành rõ ràng.
+### OpenAI sinh câu trả lời — ADR-043, 2026-11-30
+
+`createGenerationProvider` chọn LLM và metadata thực thi cho RAG hoặc processing summary, độc lập với planner và embeddings. App đưa provider đã chọn cho RagService, read-only agent và summary generator; factory planner fallback đúng Ollama khi yêu cầu local, không lấy nhầm provider trả lời. `OpenAiLlmProvider.complete` dùng Responses text/JSON; `callTools` dùng Chat Completions function tools và dựng lại tool IDs mỗi lượt. Không giữ vendor conversation hoặc opaque reasoning state. Cả hai endpoint HTTPS cố định, store:false, deadline/budget/response cap, lỗi an toàn. Chỉ thay LLM; Atlas/vector và EmbeddingProvider hiện có giữ nguyên.

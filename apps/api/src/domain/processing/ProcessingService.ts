@@ -15,12 +15,14 @@ export class ProcessingService {
   private semanticConverter = new SemanticConverter();
   private structureNormalizer = new StructureNormalizer();
   private tableNormalizer = new TableNormalizer();
-  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean; batchSize?: number; maxRecoveries?: number; inputPrefix?: string }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined, private readonly summaryGenerator?: DocumentSummaryGenerator) {}
+  constructor(private readonly repository: ProcessingRepository, private readonly storage: StorageService, private readonly extractor: TextExtractor, private readonly embeddings: EmbeddingProvider, private readonly config: { chunkSize: number; overlap: number; dimensions: number; model: string; leaseMs: number; embeddingEnabled?: boolean; batchSize?: number; maxRecoveries?: number; inputPrefix?: string }, private readonly metrics = new ProcessingMetrics(), private readonly log: (event: Record<string, unknown>) => void = () => undefined, private readonly summaryGenerator?: DocumentSummaryGenerator, private readonly onIndexed?: (documentId: string) => Promise<void>) {}
   async process(documentId: string): Promise<void> {
     const leaseId = crypto.randomUUID();
     const claim = await this.repository.claim(documentId, leaseId, new Date(Date.now() + this.config.leaseMs));
     if (!claim) return;
     const startedAt = Date.now();
+    const stageDurations: Partial<Record<ProcessingProgressDto["stage"], number>> = {};
+    let stageStartedAt = startedAt;
     let progress: ProcessingProgressDto = { stage: "READING", percent: 3, updated_at: new Date().toISOString() };
     let leaseLost = false;
     let renewing: Promise<void> | undefined;
@@ -37,6 +39,10 @@ export class ProcessingService {
     };
     const report = async (stage: ProcessingProgressDto["stage"], percent: number, completed?: number, total?: number) => {
       if (renewing) await renewing;
+      if (stage !== progress.stage) {
+        stageDurations[progress.stage] = (stageDurations[progress.stage] ?? 0) + Date.now() - stageStartedAt;
+        stageStartedAt = Date.now();
+      }
       progress = { stage, percent, ...(completed !== undefined ? { completed_units: completed } : {}), ...(total !== undefined ? { total_units: total } : {}), updated_at: new Date().toISOString() };
       await heartbeat();
     };
@@ -144,16 +150,17 @@ export class ProcessingService {
       await heartbeat();
       if (incremental) await this.repository.finishChunkBatches!(claim, completedChunks);
       else await this.repository.replaceChunks(claim, records);
-      await report("SUMMARIZING", 94);
-      const summary = this.summaryGenerator
-        ? await this.summaryGenerator.generate(claim.document.title, semanticChunks.map((chunk) => chunk.text), contentRevision)
-        : { status: "DISABLED" as const, updatedAt: new Date() };
-      this.log({ event: "document_summary_completed", document_id: documentId, processing_attempt: claim.attempt, summary_status: summary.status, ...(summary.status === "READY" ? { model: summary.model } : {}), ...(summary.status === "FAILED" ? { error_code: summary.error.code } : {}) });
+      await report("EMBEDDING", 94);
+      const summary = { status: this.summaryGenerator?.isEnabled() ? "PENDING" as const : "DISABLED" as const, updatedAt: new Date() };
       const fingerprint = crypto.createHash("sha256").update([canonicalHash, claim.document.version ?? "", contentRevision, this.config.model, this.config.chunkSize, this.config.overlap].join(":"), "utf8").digest("hex");
       clearInterval(timer);
       if (renewing) await renewing;
       await heartbeat();
       if (!(await this.repository.complete(claim, drafts.length, this.config.model, fingerprint, contentRevision, summary))) throw new ProcessingError("LEASE_LOST", "Processing lease is no longer valid");
+      if (summary.status === "PENDING") {
+        try { await this.onIndexed?.(documentId); }
+        catch { this.log({ event: "document_summary_enqueue_deferred", document_id: documentId }); }
+      }
       this.metrics.recordSuccess(Date.now() - startedAt);
       this.log({ event: "document_processing_completed", document_id: documentId, processing_attempt: claim.attempt, chunk_count: drafts.length, duration_ms: Date.now() - startedAt });
     } catch (error) {
@@ -161,12 +168,16 @@ export class ProcessingService {
       await this.repository.fail(claim, safe);
       this.metrics.recordFailure(Date.now() - startedAt);
       this.log({ event: "document_processing_failed", document_id: documentId, processing_attempt: claim.attempt, error_code: safe.code, duration_ms: Date.now() - startedAt });
-    } finally { clearInterval(timer); if (renewing) await renewing.catch(() => undefined); }
+    } finally {
+      clearInterval(timer); if (renewing) await renewing.catch(() => undefined);
+      stageDurations[progress.stage] = (stageDurations[progress.stage] ?? 0) + Date.now() - stageStartedAt;
+      this.log({ event: "document_processing_timing", document_id: documentId, processing_attempt: claim.attempt, total_ms: Date.now() - startedAt, stages_ms: stageDurations });
+    }
   }
   async recoverOnStartup(): Promise<void> { await this.repository.markStale(new Date(), this.config.maxRecoveries ?? 3); }
   async prepareMissingSummaries(): Promise<string[]> {
-    if (!this.summaryGenerator?.isEnabled() || !this.repository.requestMissingSummaryReindexes) return [];
-    return this.repository.requestMissingSummaryReindexes();
+    if (!this.summaryGenerator?.isEnabled() || !this.repository.queueMissingSummaries) return [];
+    return this.repository.queueMissingSummaries();
   }
   async pendingDocumentIds() { return this.repository.listPendingIds(); }
   metricsSnapshot(queueDepth: number) { return this.metrics.snapshot(queueDepth); }

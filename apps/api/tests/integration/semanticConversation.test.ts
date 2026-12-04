@@ -83,9 +83,11 @@ test("preserves caller filters even when the model requests a source outside the
 });
 
 test("cannot reinterpret an internal account request or a bare code list as general knowledge", async () => {
-  const f = await fixture([plan("answer_general", { scope: "none" }), plan("answer_general", { scope: "none" })]);
-  for (const question of ["Có bao nhiêu tài khoản trong hệ thống?", "NLDSD, ND367, TCTTB"]) expect((await f.ask(question)).body.data.status).toBe("NO_CONTEXT");
-  expect(f.llm.complete).toHaveBeenCalledTimes(2);
+  const f = await fixture([plan("answer_general", { scope: "none" })]);
+  expect((await f.ask("Có bao nhiêu tài khoản trong hệ thống?")).status).toBe(403);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+  expect((await f.ask("NLDSD, ND367, TCTTB")).body.data.status).toBe("NO_CONTEXT");
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
   expect(f.embeddings.embedBatch).not.toHaveBeenCalled();
 });
 

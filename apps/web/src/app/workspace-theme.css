@@ -53,7 +53,14 @@
 .workspace .header-account { display: flex; align-items: center; margin-left: auto; }
 .workspace .header-account > a { min-height: 44px; padding: 4px 10px 4px 4px; border: 1px solid var(--ws-line); border-radius: 24px; font-size: 12px; }
 .workspace .header-search { flex: 1 1 360px; }
+.workspace .user-search input { color: var(--ws-text); background: var(--ws-canvas); border-color: var(--ws-line); caret-color: var(--ws-text); }
+.workspace .user-search input::placeholder { color: var(--ws-muted); opacity: 1; }
 .dark-theme.workspace .content { flex: 1; min-width: 0; padding: 34px 36px 40px; overflow: visible; }
+/* Library pagination shares the sidebar logout's bottom inset, without overlaying results. */
+.dark-theme.workspace .content:has(> .document-list-page) { display: flex; flex-direction: column; padding-bottom: 20px; }
+.workspace .document-list-page { flex: 1; min-width: 0; }
+.workspace .document-list-page > .user-pagination { flex: 0 0 auto; min-height: 68px; margin-top: auto; padding-top: 24px; }
+.workspace .document-list-page > .user-pagination button { min-height: 44px; margin: 0; }
 .workspace-page-heading { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
 .workspace-eyebrow { margin: 0 0 8px; color: var(--ws-accent); font-size: 10px; font-weight: 650; letter-spacing: 1.6px; }
 .workspace-page-heading h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0; color: var(--ws-text); font-size: clamp(24px, 2.4vw, 32px); line-height: 1.3; letter-spacing: -.8px; font-weight: 650; }
@@ -89,7 +96,9 @@
 .workspace .document-empty { padding: 48px 20px; border: 1px dashed #526781; border-radius: var(--ws-radius); background: var(--ws-surface); }
 .dark-theme.workspace .modal-overlay { padding: 20px; background: #020817bf; }
 .dark-theme.workspace .modal { width: min(560px, 100%); max-width: 100%; padding: 28px; border-color: var(--ws-line); background: var(--ws-surface); box-shadow: 0 24px 80px #0008; }
-.dark-theme.workspace .modal :is(input,select,textarea) { min-height: 44px; border-color: #526781; }
+.dark-theme.workspace .modal :is(input,select,textarea) { min-height: 44px; border-color: var(--ws-line); color: var(--ws-text); background: var(--ws-canvas); }
+.workspace dialog.workspace-form-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 20px; border: 0; color: var(--ws-text); }
+.workspace dialog.workspace-form-dialog::backdrop { background: transparent; }
 .workspace .workspace-menu { display: none; }
 
 /* Entry pages share the workspace palette without touching public documents. */
@@ -128,6 +137,7 @@
   .dark-theme.workspace > .workspace-sidebar { width: 224px; flex-basis: 224px; padding-inline: 12px; }
   .dark-theme.workspace .workspace-header { padding-inline: 24px; }
   .dark-theme.workspace .content { padding: 28px 24px; }
+  .dark-theme.workspace .content:has(> .document-list-page) { padding-bottom: 20px; }
   .workspace-context { flex-basis: 100%; order: 2; }
 }
 @media (max-width: 760px) {
@@ -149,6 +159,8 @@
   .workspace .header-account a > span { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .workspace .header-search { order: 2; flex-basis: 100%; }
   .dark-theme.workspace .content { padding: 24px 16px 32px; overflow: visible; }
+  .dark-theme.workspace .content:has(> .document-list-page) { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .workspace .document-list-page > .user-pagination { align-items: center; flex-direction: row; flex-wrap: wrap; row-gap: 12px; }
   .workspace-page-heading { margin-bottom: 24px; }
   .workspace .document-filters { padding: 16px; }
   .workspace .document-filter-primary { grid-template-columns: minmax(0,1fr); }

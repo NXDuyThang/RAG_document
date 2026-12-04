@@ -4,7 +4,7 @@ Ngoại lệ xã giao do người dùng yêu cầu 2026-11-08: lời chào/cảm
 
 Cập nhật Agent 2026-11-08 / ADR-036: Hỏi đáp có Agent chỉ đọc tự chọn công cụ tìm kiếm, đọc nội dung/metadata và quan hệ nội bộ chính thức, có thể tìm bổ sung hoặc phối hợp nhiều tài liệu để tổng hợp/so sánh. Backend giữ toàn bộ quyền, READY và filter, không giao quyết định quyền cho model. Bốn công cụ không sửa nghiệp vụ, không tự tạo liên kết, không gọi Internet; câu trả lời phải có nguồn với loại CHUNK/METADATA/RELATION rõ ràng. Nhánh metadata/danh mục đơn giản vẫn xác định, không gọi Agent. Không có tác vụ tự chạy nền hoặc workflow quản trị; chi tiết tại `features/F07-read-only-agent.md`.
 
-Cập nhật ADR-035 và ADR-038: embedding, Summary và RAG dùng Ollama. Riêng OCR cơ bản có thể dùng Gemini hoặc Ollama theo `OCR_PROVIDER`; không tự đổi provider khi gặp lỗi. Audio/TTS giữ provider riêng. Vector Gemini cũ cần reindex bằng Ollama.
+Cập nhật ADR-035/038/040: embedding, Summary và RAG dùng Ollama. Riêng OCR cơ bản có thể dùng Gemini, Ollama hoặc Tesseract CLI CPU theo `OCR_PROVIDER`; không tự đổi provider khi gặp lỗi. Audio/TTS giữ provider riêng. Vector Gemini cũ cần reindex bằng Ollama.
 
 ## 1. Tuyên bố vai trò
 

@@ -1,3 +1,4 @@
+import { sourceWordFixture } from "../helpers/sourceWordFixture";
 import bcrypt from "bcrypt";
 import request from "supertest";
 import { ObjectId } from "mongodb";
@@ -187,6 +188,16 @@ describe("F03 document lifecycle API", () => {
     const record = await documents.create({ title: "Tài liệu có tóm tắt", original_file_name: "summary.pdf", storage_key: "key", file_type: "PDF", mime_type: "application/pdf", file_size: 12, checksum_sha256: "summary-ready", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, ai_summary: "Đây là bản tóm tắt được phép xem.", ai_summary_status: "READY", ai_summary_model: "chat-model", ai_summary_content_revision: 0, ai_summary_updated_at: now, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
     const authorized = await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`);
     expect(authorized.status).toBe(200); expect(authorized.body.data).toEqual(expect.objectContaining({ ai_summary: "Đây là bản tóm tắt được phép xem.", ai_summary_status: "READY", ai_summary_model: "chat-model", ai_summary_content_revision: 0, ai_summary_updated_at: now.toISOString() }));
+    // An indexed document remains readable while background summary is pending or failed.
+    for (const summaryStatus of ["PENDING", "FAILED"] as const) {
+      record.ai_summary_status = summaryStatus;
+      record.ai_summary_lease_id = "private-worker-lease";
+      const pending = await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`);
+      expect(pending.status).toBe(200);
+      expect(pending.body.data).toMatchObject({ status: "READY", chunk_count: 1, ai_summary_status: summaryStatus, ai_summary: null });
+      expect(JSON.stringify(pending.body)).not.toContain("private-worker-lease");
+      expect((await request(app).post(`/api/v1/documents/${record.id}/open`).set("Authorization", `Bearer ${userToken}`)).status).toBe(204);
+    }
     record.access_level = "RESTRICTED";
     const denied = await request(app).get(`/api/v1/documents/${record.id}`).set("Authorization", `Bearer ${userToken}`);
     expect(denied.status).toBe(404); expect(JSON.stringify(denied.body)).not.toContain("bản tóm tắt");
@@ -275,11 +286,16 @@ describe("F03 document lifecycle API", () => {
     expect((await request(app).get(`/api/v1/documents/${forbidden.id}/media/${mediaRef}`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
   });
 
-  it("serves PDF renditions with authentication, READY-state and document ACL checks", async () => {
+  it.each([
+    ["DOC", "application/msword"],
+    ["DOCX", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["XLS", "application/vnd.ms-excel"],
+    ["XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  ] as const)("serves %s renditions with authentication, READY-state and document ACL checks", async (fileType, mimeType) => {
     const { app, documents, storage, previewConverter, adminToken, userToken } = await fixture();
     const now = new Date();
     const content = Buffer.from("demo office content");
-    const record = await documents.create({ title: "Office", original_file_name: "office.docx", storage_key: await storage.save({ content }), file_type: "DOCX", mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file_size: content.length, checksum_sha256: "office-checksum", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+    const record = await documents.create({ title: "Office", original_file_name: `office.${fileType.toLowerCase()}`, storage_key: await storage.save({ content }), file_type: fileType, mime_type: mimeType, file_size: content.length, checksum_sha256: "office-checksum", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
 
     expect((await request(app).get(`/api/v1/documents/${record.id}/preview`)).status).toBe(401);
     expect((await request(app).get("/api/v1/documents/not-an-object-id/preview").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
@@ -292,13 +308,29 @@ describe("F03 document lifecycle API", () => {
     expect(first.headers["content-type"]).toContain("application/pdf");
     expect(first.headers["content-disposition"]).toContain("office.pdf");
     expect(first.body).toEqual(Buffer.from("%PDF-1.7 office rendition"));
-    expect(previewConverter.convert).toHaveBeenCalledWith(content, "DOCX");
+    expect(previewConverter.convert).toHaveBeenCalledWith(content, fileType);
 
     record.access_level = "DEPARTMENT";
     record.department_id = otherDepartmentId;
     expect((await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
     record.status = "PENDING";
     expect((await request(app).get(`/api/v1/documents/${record.id}/preview`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(409);
+  });
+
+  it("serves source Word reading through real JWT auth and rechecks ACL on cache hits", async () => {
+    const { app, documents, storage, adminToken, userToken } = await fixture();
+    const content = await sourceWordFixture(), now = new Date();
+    const record = await documents.create({ title: "Word", original_file_name: "source.docx", storage_key: await storage.save({ content }), file_type: "DOCX", mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file_size: content.length, checksum_sha256: "reading-checksum", category_id: categoryId, department_id: departmentId, access_level: "PUBLIC", allowed_department_ids: [], allowed_user_ids: [], status: "READY", processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now });
+    const url = `/api/v1/documents/${record.id}/reading`;
+    expect((await request(app).get(url)).status).toBe(401);
+    expect((await request(app).get(url).set("Authorization", "Bearer invalid")).status).toBe(401);
+    const result = await request(app).get(url).set("Authorization", `Bearer ${userToken}`);
+    expect(result.status).toBe(200); expect(result.body.data.html).toContain("Nội dung tài liệu");
+    record.access_level = "DEPARTMENT"; record.department_id = otherDepartmentId;
+    expect((await request(app).get(url).set("Authorization", `Bearer ${userToken}`)).status).toBe(404);
+    expect((await request(app).get(url).set("Authorization", `Bearer ${adminToken}`)).status).toBe(200);
+    record.deleted_at = now;
+    expect((await request(app).get(url).set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
   });
 
   it("serves a PDF original without invoking the Office converter", async () => {

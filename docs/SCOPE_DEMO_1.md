@@ -1,5 +1,63 @@
 # Phạm vi Demo 1
 
+### Chỉ giữ VieNeu cho generation âm thanh — 2026-12-04
+
+Yêu cầu mới nhất thay phần lựa chọn nhiều engine trước đây: chỉ VieNeu tạo Audio Version. Bỏ ElevenLabs/Piper khỏi production factory, UI và cấu hình hiện hành; không fallback dịch vụ ngoài. Giữ nghe/tải các bản cũ theo quyền, không xóa dữ liệu. Xem ADR-050.
+
+### Nội dung theo trang nguồn và TXT/MD — yêu cầu 2026-12-03
+
+ADR-049 thay quy tắc hiển thị của ADR-046: Nội dung PDF/DOC/DOCX ưu tiên trang gốc/rendition PDF, giữ liên kết Admin đã xác nhận ngay trong tab; XLS/XLSX giữ sheet. Bỏ tab Bản gốc ở User/Admin/public, giữ Tải bản gốc theo quyền. Public original bị tắt cả backend, không phụ thuộc grant cũ. Upload và thay phiên bản nhận thêm TXT/MD UTF-8, đưa vào canonical/Search/RAG hiện có.
+
+### Đồng bộ thương hiệu trang chia sẻ bên ngoài — yêu cầu 2026-12-03
+
+Public viewer `/s/{shareToken}` và `/public/documents/{shareToken}` dùng logo SVG và tên AI Knowledge Hub như trang chủ, typography/màu sắc/chế độ sáng tối thống nhất. Giữ viewer ẩn danh read-only, các quyền xem/tải/audio/tóm tắt và trạng thái hết hạn/thu hồi; không thêm workspace/Admin layout, JWT hoặc CRUD/RAG vào trang public.
+
+### Hoàn thiện gửi/duyệt, bản đầu v1 và feedback Admin — 2026-12-03
+
+Theo xác nhận mới nhất, làm gọn giao diện gửi/duyệt bằng hộp thoại native có focus/ESC, bảng rõ hành động và nhãn phiên bản. Mọi lần tạo tài liệu mới (Admin trực tiếp hoặc bản gửi) lưu version=v1 ở backend, không lấy nhãn phiên bản đầu do client đặt. Bản cũ revision0 chưa có nhãn được trình bày v1 mà không backfill; nhãn cũ đã đặt giữ nguyên. Admin được đánh giá câu trả lời trong hội thoại của chính mình như User, bao gồm lượt vừa trả lời và lịch sử; vẫn cấm đánh giá thay tài khoản khác. Chi tiết ADR-048.
+
+### Gửi tài liệu và duyệt trước khi đưa vào kho — yêu cầu 2026-12-03
+
+Mọi tài khoản ACTIVE được gửi tài liệu nội bộ, đề xuất danh mục/phòng ban/phạm vi. Bản gửi PENDING_REVIEW chỉ người gửi và Admin quản lý, chưa chạy xử lý/OCR/AI hay dùng trong search/RAG. Người gửi sửa metadata/hủy khi còn chờ; Admin tải tệp gốc, chỉnh metadata/phạm vi, duyệt hoặc từ chối bắt buộc lý do. Duyệt chuyển nguyên tử sang PENDING để worker hiện có xử lý, chỉ READY tham gia tra cứu theo ACL. Admin upload trực tiếp vẫn giữ. Bổ sung chống gửi trùng, hạn mức gửi theo tài khoản, audit và CAS để xử lý đồng thời; không thêm vai trò, OCR nâng cao hoặc chia sẻ tự động. Quyết định ADR-047 thay giới hạn upload chỉ Admin cho riêng luồng bản gửi này.
+
+### Nối dòng mềm trong Nội dung — yêu cầu 2026-12-03
+
+Trong đoạn văn của tab Nội dung, nối các dòng bị ngắt theo khổ giấy thành văn bản liền mạch, tự xuống dòng theo chiều rộng màn hình. Giữ các block riêng, dòng trống, tiêu đề, danh sách, bảng và vùng ký; chỉ là projection hiển thị, không sửa tệp gốc/canonical/RAG. Không ép cả câu dài vào một dòng vượt màn hình.
+
+### Nội dung đọc liên tục — yêu cầu 2026-12-02
+
+Tab Nội dung cuộn từ đầu đến cuối bằng structured/text đã xử lý; highlight và liên kết đã xác nhận hiển thị trực tiếp như bản trích xuất (ADR-046). Thay yêu cầu phân trang PDF/Word trước đó cho tab này. Tab Bản gốc vẫn xem tệp gốc; XLS/XLSX giữ thao tác sheet. Không thay dữ liệu nguồn, OCR/RAG/chunk hoặc mở rộng liên kết dưới cấp tài liệu.
+
+### Bổ sung được người dùng xác nhận — 2026-12-02
+
+Ưu tiên tải phiên bản tệp mới cho cùng tài liệu rồi tiếp tục cải thiện RAG (ADR-044/045). Admin giữ metadata/quyền/ID/quan hệ, lưu tệp cũ để tải lại, đưa tệp mới qua worker/indexing trước khi READY. Không xây liên kết dưới cấp tài liệu hoặc tự xác nhận liên kết. Trong cùng yêu cầu này, bổ sung kiểm tra ngữ cảnh theo phiên bản và lấy mẫu tóm tắt dài trải đầu/giữa/cuối với budget hiện có; không triển khai OCR nâng cao/fine-tuning hoặc mở rộng công cụ ghi từ chat.
+
+### Bổ sung được người dùng xác nhận — OpenAI sinh câu trả lời, 2026-11-30
+
+Theo ADR-043, cho phép dùng OpenAI cho toàn bộ LLM Hỏi đáp: hiểu ngữ cảnh, trả lời RAG/thông thường, agent chỉ đọc và tóm tắt tài liệu sau xử lý. Nội dung/chunk và lịch sử có giới hạn, đã qua quyền, được gửi API khi bật. Embedding và vector index hiện có giữ nguyên Ollama; OCR và TTS độc lập. Đây là mở rộng được yêu cầu trực tiếp, thay giới hạn “OpenAI chỉ diễn giải” của ADR-042 khi chọn chế độ OpenAI generation.
+
+Yêu cầu mới nhất ngày 2026-11-26: tab Nội dung phải có từng trang như trình đọc Studocu, giữ trang bìa và vùng ký theo tệp nguồn, áp dụng chung nhiều tài liệu. PDF dùng trang gốc; DOC/DOCX dùng PDF rendition từ LibreOffice local thay bản HTML liền mạch. Giữ lớp chữ chọn/sao chép, điều hướng số trang, lazy render để giảm tải. Không dựng ngắt trang giả từ số paragraph của RAG; thiếu bản gốc phải báo và giữ bản trích xuất. XLS/XLSX giữ cách xem sheet hiện tại.
+
+Yêu cầu đã xác nhận ngày 2026-11-26: cải thiện tab Nội dung theo hướng giữ định dạng nguồn. Bước đầu áp dụng DOC/DOCX: dựng HTML riêng trực tiếp từ bản gốc, giữ đoạn/bảng/ảnh/kiểu chữ/vùng ký, tách khỏi bản trích xuất RAG. DOC chuyển qua LibreOffice local hiện có. PDF và XLS/XLSX giữ luồng hiện tại trong bước này; không dùng AI viết lại hoặc gửi tài liệu ra bên ngoài.
+
+Yêu cầu ngày 2026-11-26: kiểm tra bố cục trên toàn bộ nội dung tài liệu đã tải lên, không chỉ bản mẫu. Bản đọc cần nối dòng PDF thành đoạn để căn đều hai lề, giữ vùng ký riêng ở bên phải theo vị trí nguồn, bố cục hai cột và vị trí tab của Word khi còn bản gốc. Chỉ tạo projection khi đọc; không ghi đè canonical/tệp gốc, không reindex hoặc suy diễn nội dung bị thiếu. Nguồn cũ không đọc được phải giữ bản trích xuất hiện có và báo rõ giới hạn đối chiếu.
+
+Yêu cầu ngày 2026-11-26: câu “cho tôi xem danh sách các tài khoản” phải đọc danh sách users, không trả danh sách tài liệu. Chỉ Admin được xem, gồm tên đăng nhập/tên hiển thị/vai trò/trạng thái và bộ lọc vai trò/ACTIVE/LOCKED hiện có; không trả mật khẩu/token/email hoặc lưu chi tiết danh sách vào lịch sử. Dùng nhánh database cho mẫu rõ ràng, kiểm chứng kế hoạch để không đổi đối tượng tài khoản thành tài liệu.
+
+Yêu cầu ngày 2026-11-26: các câu tra cứu dữ liệu quản lý rõ ràng (đếm/liệt kê tài liệu, lọc danh mục/định dạng, metadata nguồn, danh mục/phòng ban, thống kê tài khoản và chia sẻ) đọc database và trả mẫu cố định, bỏ cả model diễn giải lẫn tổng hợp. Giữ READY/ACL, phạm vi tài liệu đang mở, quyền Admin cho thống kê tài khoản và quyền quản lý liên kết chia sẻ. Câu nội dung hoặc điều kiện chưa hỗ trợ giữ luồng diễn giải hiện tại; không đoán dữ liệu thiếu.
+
+Yêu cầu ngày 2026-11-26: hỏi trong tab một tài liệu chỉ trả lời trong phạm vi nguồn đang mở. Khi nhận diện yêu cầu sang nguồn khác, trả nhắc cố định mở tài liệu đó hoặc sang Hỏi đáp chung; không lấy nội dung/metadata nguồn ngoài phạm vi hoặc xác nhận nguồn đó tồn tại. Bỏ nhãn “Có nguồn”/“Không đủ nguồn” khỏi câu trả lời mới và lịch sử, vẫn giữ liên kết nguồn, nội dung thông báo, trạng thái lỗi và tiến trình.
+
+Yêu cầu ngày 2026-11-26: tối ưu câu tóm tắt/ý chính đơn giản khi đã chọn đúng một tài liệu bằng filters.document_ids. Backend xác thực nguồn READY/quyền rồi chạy executor tóm tắt trực tiếp, không cần gọi model diễn giải. Chỉ áp dụng mẫu yêu cầu tự đủ nghĩa, không có tên/mã nguồn khác, thao tác bổ sung hoặc tham chiếu câu trả lời cũ. Giữ planner cho các trường hợp còn lại, giữ kiểm tra ACL/nguồn/trích dẫn và chống gửi trùng; không giảm model, context hoặc cắt nguồn để tăng tốc.
+
+Yêu cầu ngày 2026-11-25: tóm tắt một tài liệu bằng đoạn văn, từ hai tài liệu dùng bảng với tên nguồn thật. Không hiển thị nhãn trích dẫn nội bộ C1/C2 trong phần trả lời; nguồn vẫn liên kết toàn tài liệu. Quy tắc này thay lựa chọn định dạng tóm tắt cũ theo prompt/state; giữ nội dung/mã tài liệu thật và kiểm tra quyền/citation.
+
+Yêu cầu ngày 2026-11-25: thử Tesseract OCR cơ bản qua provider cấu hình, cài runtime/tiếng Việt-Anh local và chạy mẫu có kiểm soát. Giữ các lựa chọn Gemini/Ollama, không fallback tự động hoặc xử lý lại hàng loạt tài liệu. Giữ Node/Express/Atlas/JWT và pipeline hiện có; không thêm OCR nâng cao, Python API hoặc huấn luyện model.
+
+Yêu cầu ngày 2026-11-24: mở tab Bản gốc cho DOC/DOCX/XLS/XLSX bên cạnh PDF ở Admin/User. Tái dùng preview có JWT/READY/ACL, chuyển Office thành PDF trên host API bằng LibreOffice hiện có trong thiết kế. Không dùng dịch vụ viewer bên ngoài hoặc công khai URL tệp riêng tư; không sửa tệp nguồn. Đây là bản xem bố cục, không thêm trình chỉnh sửa Office.
+
+Yêu cầu ngày 2026-11-24: tab Nội dung PDF/DOC/DOCX trình bày dễ đọc gần bố cục bản gốc, không chia thành các mục do giao diện tạo. Giữ trang nguồn, thứ tự, tiêu đề, đoạn văn, ảnh và bảng; áp dụng định dạng trích xuất trong giới hạn responsive. XLS/XLSX giữ giao diện sheet hiện tại. Không sửa canonical/raw, không dùng LLM viết lại hoặc bổ sung OCR nâng cao; độ giống phụ thuộc định dạng đã trích xuất.
+
 Yêu cầu được xác nhận ngày 2026-11-24: cho model diễn giải ý định từ câu hỏi/lịch sử/state thành kế hoạch có cấu trúc, backend xác thực và gọi công cụ chỉ đọc theo quyền. Bổ sung đánh giá model thật, giữ Ollama và các repository hiện có. Khi bật semantic planner, thay quyết định ngày 2026-11-11 về phân loại không qua model; giữ khả năng quay lui bằng cấu hình. Không huấn luyện/fine-tuning hay mở công cụ ghi/shell/Internet.
 
 Yêu cầu ngày 2026-11-24: khi Hỏi đáp yêu cầu làm rõ nguồn của tác vụ tóm tắt, lượt người dùng trả tên/mã tài liệu phải tiếp tục tác vụ đang chờ trong cùng phiên, không bị giải nghĩa như kiến thức chung. Mã đối chiếu dữ liệu thật theo ACL/READY; sai/thiếu nguồn hỏi lại, không bịa tên hoặc nghĩa mã. Ghi trạng thái chờ nội bộ cùng TTL/owner/session, không huấn luyện model, không đổi provider.
@@ -110,3 +168,6 @@ Demo 1 chỉ được xem là hoàn thành khi người không có quyền khôn
 Vai trò, trạng thái triển khai và ranh giới của từng capability AI được định nghĩa tại `docs/AI_ROLE.md`; tài liệu này không mở rộng các mục ngoài phạm vi nêu trên.
 
 Theo ADR-031 và yêu cầu mới nhất, deployment hiện hành chỉ dùng ElevenLabs cho Audio Version; tắt Piper/VAIS1000 bằng TTS_ENABLED=false. Giữ toàn bộ cơ chế lưu file/lịch sử/nghe/tải/ACL đã triển khai.
+### Bổ sung được người dùng xác nhận — 2026-11-30
+
+Cho phép OpenAI API riêng cho diễn giải ngữ cảnh Hỏi đáp theo ADR-042. Câu trả lời, embedding, tóm tắt và agent vẫn dùng Ollama; không gửi chunk/tệp/câu trả lời cũ cho OpenAI. Không thay đổi phạm vi công cụ, phân quyền hoặc liên kết toàn tài liệu.

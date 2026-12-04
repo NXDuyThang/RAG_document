@@ -1,5 +1,15 @@
 # F03.2 — Chia sẻ tài liệu
 
+### Tắt xem bản gốc — ADR-049, 2026-12-03
+
+Public viewer không có tab Bản gốc và không gọi original endpoint; nút Tải bản gốc hiển thị độc lập khi allow_download=true. allow_original_view trong request cũ bị bỏ qua, lưu và trả false. GET original trả 403 ORIGINAL_NOT_ALLOWED cho share hợp lệ kể cả grant cũ true; token sai/không tìm thấy/hết hạn/thu hồi giữ response hiện có. Không đọc tệp hoặc gọi converter. Không thay quyền text/summary/audio/relations.
+
+## Đồng bộ AI Knowledge Hub — 2026-12-03
+
+- Header public dùng KnowledgeHubBrand/KnowledgeMark chung với logo trang chủ, thay tên “Hệ thống Tài liệu” bằng AI Knowledge Hub. Footer, browser title, kiểu chữ và các thành phần read-only/tabs/error/loading cùng nhận diện, theme sáng/tối theo token hiện có. Thẻ tài liệu có title trái, nhãn định dạng/chế độ xem và mã/version dễ đọc; không đổi nội dung gốc hoặc structured renderer.
+- Có skip link tới nội dung chính; brand là link trang chủ, SVG trang trí ẩn khỏi screen reader. Hai URL public có metadata chung về tên, noindex/nofollow/nocache/no-referrer; không đưa token/tên tài liệu riêng vào metadata. Mobile giữ brand/theme và không ép tràn ngang.
+- Không đổi API/DB/ACL/grants hoặc cấp thêm thao tác. Logo hiện ở loading và expired/revoked/notfound như khi tài liệu sẵn sàng. Không dùng WorkspaceLayout/AccountIdentity hoặc gọi API xác thực ở viewer public. Trang chủ chỉ thay local SVG bằng shared KnowledgeMark với cùng artwork, không thay thiết kế trang chủ.
+
 ## Mục tiêu
 
 Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL và phát hành URL public read-only cho tài liệu `READY` mà họ đang có quyền đọc. Admin có thể quản lý mọi liên kết.

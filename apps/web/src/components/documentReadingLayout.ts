@@ -1,36 +1,50 @@
-import type { StructuredPageDto } from "@document-rag/contracts";
+import type { CSSProperties } from "react";
+import type { StructuredElementDto, StructuredPageDto } from "@document-rag/contracts";
+import { extractedBlockStyle, extractedSourceStyle } from "./extractedContentPresentation";
+import { readingFlow } from "./documentReadingFlow";
 
-export interface ReadingSection { id: string; title: string; pages: StructuredPageDto[]; elementIds: string[] }
-
-export function buildReadingElements(pages: StructuredPageDto[]) {
-  return pages.flatMap((page) => page.elements.map((element) => ({
-    ...element, __pageNumber: page.pageNumber,
-    __sourceElementIds: [...new Set([element.id, ...(element.source_element_ids ?? [])])],
-  })));
+export function buildReadingElements(pages: StructuredPageDto[], fileType?: string) {
+  if (fileType === "TXT" || fileType === "MD") return pages.flatMap(page => page.elements.map(element => ({ ...element, __pageNumber: page.pageNumber, __sourceElementIds: [...new Set([element.id, ...(element.source_element_ids ?? [])])] })));
+  return pages.flatMap(readingFlow);
 }
 
-/** A derived view only: keeps text, element IDs, order and source pages unchanged. */
-export function buildDocumentReadingSections(pages: StructuredPageDto[]): ReadingSection[] {
-  const hasHeadings = pages.some((page) => page.elements.some((element) => element.type === "heading"));
-  const hasMajorHeadings = pages.some((page) => page.elements.some((element) => element.type === "heading" && (element.heading_level ?? 1) <= 2));
-  const sections: ReadingSection[] = [];
-  let current: ReadingSection | undefined;
-  for (const page of pages) {
-    if (!hasHeadings) current = undefined;
-    for (const element of page.elements) {
-      const startsSection = element.type === "heading" && (!hasMajorHeadings || (element.heading_level ?? 1) <= 2);
-      if (!current || startsSection) {
-        current = { id: `${page.pageNumber}:${element.id}`, title: startsSection && element.text?.trim() ? element.text.trim() : hasHeadings ? "Nội dung mở đầu" : `Trang nguồn ${page.pageNumber}`, pages: [], elementIds: [] };
-        sections.push(current);
-      }
-      let targetPage = current.pages[current.pages.length - 1];
-      if (!targetPage || targetPage.pageNumber !== page.pageNumber) {
-        targetPage = { ...page, elements: [] };
-        current.pages.push(targetPage);
-      }
-      targetPage.elements.push(element);
-      current.elementIds.push(element.id, ...(element.source_element_ids ?? []));
-    }
+/** Content tab only. Keep trustworthy source formatting within readable responsive bounds. */
+export function documentReaderBlockStyle(element: Pick<StructuredElementDto, "type" | "heading_level" | "style" | "line_id" | "source_line_ids">): CSSProperties {
+  const source = element.style;
+  const style: CSSProperties = { ...extractedBlockStyle(element.type, element.heading_level), ...extractedSourceStyle(source), whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
+  if (element.type === "paragraph") { style.textAlign = "justify"; style.textAlignLast = "start"; style.textIndent = "1.5em"; }
+  if (element.type === "list") { style.textAlign = "justify"; style.textAlignLast = "start"; }
+  if (element.line_id || element.source_line_ids?.length) style.whiteSpace = "normal";
+  // PDF text can contain one block per visual line. Do not add paragraph gaps to every line.
+  const physicalLine = Boolean(element.line_id && element.type === "paragraph");
+  const physicalList = Boolean(element.line_id && element.type === "list");
+  if (physicalLine) { style.margin = "6px 0"; style.lineHeight = 1.6; style.textIndent = 0; style.paddingLeft = 0; style.paddingRight = 0; }
+  if (!source) return style;
+  if (element.type === "heading" && ["left", "center", "right", "justify"].includes(source.alignment ?? "")) style.textAlign = source.alignment;
+  // A source's centered paragraph or PDF line is not a centered document title.
+  // Keep deliberate left/right/justified Word paragraphs, never center body text.
+  if (element.type === "paragraph" && !physicalLine && source.alignment === "right") style.textAlign = "right";
+  if (element.type === "paragraph" && !physicalLine && source.alignment === "right") { style.textAlignLast = "auto"; style.textIndent = 0; }
+  if (typeof source.fontSize === "number" && Number.isFinite(source.fontSize) && source.fontSize >= 7 && source.fontSize <= 36) {
+    style.fontSize = `clamp(1rem, ${Number((source.fontSize / 12).toFixed(3))}rem, ${element.type === "heading" ? "2rem" : "1.5rem"})`;
   }
-  return sections;
+  // PDF geometry describes each original line, not padding for a reflowed page.
+  if (physicalLine || physicalList) return style;
+  if (typeof source.lineSpacing === "number" && Number.isFinite(source.lineSpacing)) style.lineHeight = Math.max(1.5, Math.min(1.9, source.lineSpacing));
+  for (const [field, css] of [["spaceBefore", "marginTop"], ["spaceAfter", "marginBottom"]] as const) {
+    const value = source[field];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) style[css] = `${Math.min(24, value)}pt`;
+  }
+  for (const [field, css] of [["indentLeft", "paddingLeft"], ["indentRight", "paddingRight"]] as const) {
+    const value = source[field];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) style[css] = `min(${Math.min(48, value)}pt, 8%)`;
+  }
+  const indent = source.firstLineIndent;
+  if (typeof indent === "number" && Number.isFinite(indent) && indent >= 0) style.textIndent = `min(${Math.min(36, indent)}pt, 8%)`;
+  // Preserve hanging lists without letting negative indentation escape the paper on mobile.
+  if (typeof indent === "number" && Number.isFinite(indent) && indent < 0) {
+    style.paddingLeft = `min(${Math.min(36, -indent)}pt, 8%)`;
+    style.textIndent = `max(${-Math.min(36, -indent)}pt, -8%)`;
+  }
+  return style;
 }

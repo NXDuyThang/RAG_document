@@ -1,5 +1,7 @@
 # F08 — Lịch sử, phản hồi và số liệu
 
+Yêu cầu mới nhất 2026-12-03 (ADR-048): Admin có thể gửi/cập nhật đánh giá cho lượt hỏi của chính mình như User. Bỏ chặn role tổng quát, giữ kiểm tra chat.user_id và trả404 cho người khác. Giao diện cả hai vai trò có feedback ở lịch sử và ngay sau câu trả lời mới, gồm Hữu ích/Chưa chính xác/reason/comment và trạng thái đang lưu. Không mở quyền đánh giá thay người khác, không đổi collection/API body hoặc dùng feedback làm dữ liệu huấn luyện.
+
 Ngày 2026-11-24, thanh lịch sử Hỏi đáp hiển thị một mục cho mỗi `session_id` của tài khoản hiện tại. GET `/chat-sessions` gom các lượt còn TTL trước phân trang và dùng câu hỏi đầu tiên còn lưu làm tiêu đề. Hỏi tiếp cập nhật số lượt và thời gian của mục đó. Khi mở lại, giao diện tải các lượt cùng phiên qua GET `/chats?session_id=...`, hiển thị theo thứ tự thời gian và cho tải thêm các lượt cũ. Gửi tiếp giữ transcript đang mở. Hỏi mới tạo phiên mới từ lần gửi đầu tiên. Client cấp session ID trước POST để lỗi/thử lại không tự tách phiên. Mỗi lượt vẫn lưu riêng cho context, kiểm tra nguồn và feedback.
 
 ## 1. Mục tiêu

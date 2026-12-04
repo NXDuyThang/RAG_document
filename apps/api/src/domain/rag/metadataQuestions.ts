@@ -34,7 +34,7 @@ export function documentSubject(question: string): string {
   const quoted = plain.match(/(?:tai lieu|van ban)\s+["“]([^"”]+)["”]/u)?.[1];
   if (quoted && !/\b(?:loai|the loai) (?:tai lieu|van ban)\s+["“]/u.test(plain)) return quoted;
   const explicit = plain.match(/(?:tai lieu|van ban)\s+(.+?)(?=\s+(?:thuoc|la (?:loai|the loai)|do|duoc|cua phong|cua don vi|co (?:noi dung|phien ban))|$)/u)?.[1];
-  if (!explicit || /^(nay|do|tren|vua|nao|gi|thi|trong|cua|loai|thuoc|do|duoc|co|la|ve|toi|ma toi|pdf|docx?|xlsx?|dang|dinh dang|nguoi (?:dang|tai|tao))(?:\s|$)/u.test(explicit)
+  if (!explicit || /^(nay|do|tren|vua|nao|gi|thi|trong|cua|loai|thuoc|do|duoc|co|la|ve|toi|ma toi|pdf|docx?|xlsx?|txt|md|dang|dinh dang|nguoi (?:dang|tai|tao))(?:\s|$)/u.test(explicit)
     || /\b(loai|the loai) (?:tai lieu|van ban)\b/u.test(plain)) return "";
   return explicit.replace(/["“”']/gu, "").trim();
 }
@@ -85,10 +85,12 @@ export interface SystemCatalogQuestion {
 
 export function parseSystemCatalogQuestion(question: string): SystemCatalogQuestion | null {
   const plain = normalizeMetadata(question);
-  if (isDocumentReference(question) || documentSubject(question) || asksDocumentContent(question) || /\b(thuoc|cua phong|nguoi dang|do ai|pdf|docx?|xlsx?)\b/u.test(plain)) return null;
-  const entity = /\b(loai (?:tai lieu|van ban)|the loai)\b/u.test(plain) ? "category" : /\b(phong ban|don vi)\b/u.test(plain) && !/\b(tai lieu|van ban)\b/u.test(plain) ? "department" : null;
+  if (isDocumentReference(question) || documentSubject(question) || asksDocumentContent(question) || /\b(thuoc|cua phong|nguoi dang|do ai|pdf|docx?|xlsx?|txt|md)\b/u.test(plain)) return null;
+  const category = /\b(loai (?:tai lieu|van ban)|the loai)\b/u.test(plain)
+    || (/\bdanh muc\b/u.test(plain) && !/\b(tai lieu|van ban|ho so)\b/u.test(plain) && !/\b(?:trong|thuoc|o) danh muc\b/u.test(plain));
+  const entity = category ? "category" : /\b(phong ban|don vi)\b/u.test(plain) && !/\b(tai lieu|van ban)\b/u.test(plain) ? "department" : null;
   if (!entity || (entity === "category" && /\b(phong ban|don vi)\b/u.test(plain))) return null;
-  const countedEntity = entity === "category" ? "(?:loai (?:tai lieu|van ban)|the loai)" : "(?:phong ban|don vi)";
+  const countedEntity = entity === "category" ? "(?:loai (?:tai lieu|van ban)|the loai|danh muc)" : "(?:phong ban|don vi)";
   const kind = new RegExp(`\\b(?:bao nhieu|may) ${countedEntity}\\b|\\b(?:so luong|tong so|dem)\\b`, "u").test(plain) ? "count"
     : /\b(nhung|cac|danh sach|liet ke|nao|gom)\b/u.test(plain) ? "list" : null;
   if (!kind) return null;
@@ -110,7 +112,7 @@ export function parseMetadataQuestion(question: string, includeContentFilters = 
   if (/\b(phong ban|don vi|thuoc phong|cua phong)\b/u.test(plain)) fields.push("department");
   if (/\b(ai (?:la nguoi |duoc )?(dang|tai|tao)|do ai|nguoi (dang|tai|tao)|duoc ai (dang|tai)|(?:do|duoc) .+ (dang|tai)(?: len)?)\b/u.test(plain)) fields.push("uploader");
   if (/\b(phien ban|version)\b/u.test(plain)) fields.push("version");
-  if (/\b(dinh dang|duoi tep|loai tep|file type|pdf|docx?|xlsx?)\b/u.test(plain)) fields.push("file_type");
+  if (/\b(dinh dang|duoi tep|loai tep|file type|pdf|docx?|xlsx?|txt|md)\b/u.test(plain)) fields.push("file_type");
   if (!fields.length) return null;
   const countsDocuments = /\b(?:(?:bao nhieu|may) (?:tai lieu|van ban|ho so|loai (?:tai lieu|van ban)|phong ban)|so luong|tong so|dem)\b/u.test(plain);
   if (!includeContentFilters && /\b(bao nhieu|may)\b/u.test(plain) && !countsDocuments && !fields.every((field) => field === "version" || field === "file_type")) return null;
@@ -120,7 +122,7 @@ export function parseMetadataQuestion(question: string, includeContentFilters = 
   const criteria: MetadataQuestion["criteria"] = {};
   const end = "(?=\\s+(?:va|thuoc|do|cua phong|cua don vi|co bao nhieu|co may|co nhung|co cac|la gi|la ai)|[,?;!]|$)";
   const patterns: [Field, RegExp][] = [
-    ["category", new RegExp(`(?:thuoc (?:loai|the loai)|loai tai lieu|the loai|tai lieu loai)\\s+(.+?)${end}`, "u")],
+    ["category", new RegExp(`(?:thuoc (?:loai|the loai|danh muc)|(?:trong )?danh muc|loai tai lieu|the loai|tai lieu loai)\\s+(.+?)${end}`, "u")],
     ["department", new RegExp(`(?:phong ban|don vi|phong)\\s+(.+?)${end}`, "u")],
     ["uploader", new RegExp(`(?:do|duoc|nguoi (?:dang|tai|tao)(?: len)?(?: la)?)\\s+(.+?)(?:\\s+(?:dang|tai|tao)(?:\\s+len)?)?${end}`, "u")],
   ];
@@ -130,7 +132,7 @@ export function parseMetadataQuestion(question: string, includeContentFilters = 
     else if (value && !/^(nao|gi|ai|cac|nhung|bao nhieu|cua|tai lieu|ve|lien quan|trong|thuoc)(?:\s|$)/u.test(value)) criteria[field] = value;
   }
   if (fields.includes("file_type")) {
-    const format = plain.replace(documentSubject(question) || /$^/u, "").match(/\b(pdf|docx?|xlsx?)\b/u)?.[1];
+    const format = plain.replace(documentSubject(question) || /$^/u, "").match(/\b(pdf|docx?|xlsx?|txt|md)\b/u)?.[1];
     if (format && documentSubjects(question).length <= 1) criteria.file_type = format;
   }
   const subjects = documentSubjects(question);

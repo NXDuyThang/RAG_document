@@ -1,3 +1,4 @@
+import { hasStaleFileSources } from "../rag/sourceVersions";
 import { DependencyUnavailableError, ForbiddenError } from "../../common/errors/httpErrors";
 import { NotFoundError } from "../../common/errors/AppError";
 import type { AuditRepository, UserRecord } from "../auth/types";
@@ -40,7 +41,6 @@ export class HistoryService {
   }
 
   async upsertFeedback(input: FeedbackInput, actor: UserRecord): Promise<FeedbackDto> {
-    if (actor.role === "ADMIN") throw new ForbiddenError("Admin không thể phản hồi thay người dùng");
     const chat = await this.chats.findById(input.chat_id);
     if (!chat || chat.user_id !== actor.id) throw new NotFoundError("Không tìm thấy lượt hỏi đáp");
     const normalized: FeedbackInput = {
@@ -65,8 +65,9 @@ export class HistoryService {
     const readableIds = new Set(readable.map((document) => document.id));
     return chats.map((chat, index) => {
       const citations = chat.citations.filter((citation) => readableIds.has(citation.document_id) && (!citation.related_document_id || readableIds.has(citation.related_document_id)));
-      const unavailable = citations.length < chat.citations.length || (sources[index] === null ? chat.status === "COMPLETED" : sources[index]!.some((id) => !readableIds.has(id)));
-      return { id: chat.id, session_id: chat.session_id, question: chat.question, answer: unavailable ? "Câu trả lời không còn khả dụng vì trạng thái hoặc quyền truy cập nguồn đã thay đổi." : chat.answer ?? null, status: chat.status, citations, citations_unavailable: unavailable, latency_ms: chat.latency_ms, created_at: chat.created_at.toISOString() };
+      const staleVersion = hasStaleFileSources(chat, readable, sources[index] ?? []);
+      const unavailable = staleVersion || citations.length < chat.citations.length || (sources[index] === null ? chat.status === "COMPLETED" : sources[index]!.some((id) => !readableIds.has(id)));
+      return { id: chat.id, session_id: chat.session_id, question: chat.question, answer: staleVersion ? "Tài liệu đã có phiên bản mới. Hãy hỏi lại để nhận câu trả lời theo nội dung hiện tại." : unavailable ? "Câu trả lời không còn khả dụng vì trạng thái hoặc quyền truy cập nguồn đã thay đổi." : chat.answer ?? null, status: chat.status, citations: staleVersion ? [] : citations, citations_unavailable: unavailable, latency_ms: chat.latency_ms, created_at: chat.created_at.toISOString() };
     });
   }
 

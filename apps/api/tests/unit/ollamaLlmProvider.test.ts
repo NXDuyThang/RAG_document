@@ -1,7 +1,61 @@
-import { OllamaLlmProvider } from "../../src/infrastructure/ollama/LlmProvider";
+import { LlmOutputLimitError, OllamaLlmProvider } from "../../src/infrastructure/ollama/LlmProvider";
 
 const response = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 afterEach(() => jest.restoreAllMocks());
+
+test("forwards per-stage output budgets to both Ollama entry points", async () => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { done: true, done_reason: "stop", message: { role: "assistant", content: "ok" } }));
+  const provider = new OllamaLlmProvider("http://127.0.0.1:11434", "model", 1);
+  await provider.complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000, maxOutputTokens: 512 });
+  await provider.callTools({ messages: [], tools: [], timeoutMs: 1000, maxOutputTokens: 384 });
+  expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).options.num_predict).toBe(512);
+  expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).options.num_predict).toBe(384);
+});
+
+test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("rejects invalid completion budget %s before sending input", async (maxOutputTokens) => {
+  const fetchMock = jest.spyOn(global, "fetch");
+  const provider = new OllamaLlmProvider("http://127.0.0.1:11434", "model");
+  await expect(provider.complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000, maxOutputTokens })).rejects.toThrow("token budget");
+  await expect(provider.callTools({ messages: [], tools: [], timeoutMs: 1000, maxOutputTokens })).rejects.toThrow("token budget");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test.each(["complete", "tools"])("rejects length-limited %s responses, reports counters and never retries", async (mode) => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { done: true, done_reason: "length", eval_count: 32, prompt_eval_count: 100, eval_duration: 2e9, message: { role: "assistant", content: '{"answer":"PRIVATE PARTIAL' } }));
+  const onMetrics = jest.fn();
+  const provider = new OllamaLlmProvider("http://127.0.0.1:11434", "model", 3);
+  const work = mode === "complete" ? provider.complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000, maxOutputTokens: 32, onMetrics }) : provider.callTools({ messages: [], tools: [], timeoutMs: 1000, maxOutputTokens: 32, onMetrics });
+  await expect(work).rejects.toBeInstanceOf(LlmOutputLimitError);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(onMetrics).toHaveBeenCalledWith({ ollama_generated_tokens: 32, ollama_prompt_tokens: 100, ollama_generate_ms: 2000, ollama_output_limit_hits: 1 });
+  expect(JSON.stringify(onMetrics.mock.calls)).not.toContain("PRIVATE");
+});
+
+test("rejects explicitly unfinished responses even if their content is valid JSON", async () => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { done: false, message: { content: '{"answer":"partial"}' } }));
+  await expect(new OllamaLlmProvider("http://127.0.0.1:11434", "model", 3).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 })).rejects.toThrow("unfinished");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test.each([-1, NaN, Infinity, 1.5, "100"])("does not report invalid token counter %s", async (count) => {
+  jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: { content: "ok" }, eval_count: count, prompt_eval_count: count }));
+  const onMetrics = jest.fn();
+  await new OllamaLlmProvider("http://127.0.0.1:11434", "model", 1).complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000, onMetrics });
+  expect(onMetrics).toHaveBeenCalledWith({});
+});
+
+test.each([-1, 0, 16])("applies CPU threads, GPU offload %s and keep-alive to completion and tool calls", async (gpuLayers) => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: { role: "assistant", content: "ok" } }));
+  const provider = new OllamaLlmProvider("http://127.0.0.1:11434", "model", 1, 4096, { numThreads: 6, gpuLayers, keepAliveSeconds: 900 });
+  await provider.complete({ systemPrompt: "s", userPrompt: "u", timeoutMs: 1000 });
+  await provider.callTools({ messages: [], tools: [], timeoutMs: 1000 });
+  for (const call of fetchMock.mock.calls) {
+    const body = JSON.parse(String(call[1]?.body));
+    expect(body).toMatchObject({ keep_alive: 900, options: { num_ctx: 4096, num_thread: 6 } });
+    if (gpuLayers < 0) expect(body.options).not.toHaveProperty("num_gpu");
+    else expect(body.options.num_gpu).toBe(gpuLayers);
+  }
+});
 
 test("reports only allowlisted finite model durations in milliseconds", async () => {
   jest.spyOn(global, "fetch").mockResolvedValue(response(200, { message: { content: "PRIVATE ANSWER" }, load_duration: 12_000_000, prompt_eval_duration: 3_000_000, eval_duration: 80_000_000, total_duration: "PRIVATE", prompt: "PRIVATE INPUT" }));

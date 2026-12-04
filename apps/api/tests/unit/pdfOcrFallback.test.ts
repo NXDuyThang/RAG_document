@@ -28,6 +28,15 @@ import { createPdfOcrRenderer } from "../../src/domain/processing/DocumentMedia"
 
 afterEach(() => { mockPdfPageCount = 1; jest.restoreAllMocks(); });
 
+test("records safe table-helper timing even when Camelot falls back", async () => {
+  mockPdfItems.length = 0;
+  const log = jest.fn();
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  await new PdfTextExtractor(undefined, { maxPages: 2, minTextCharacters: 40 }, 1000, log).extract({ id: "doc", file_type: "PDF" } as DocumentRecord, Buffer.from("%PDF-mocked"));
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: "document_pdf_tables_timing", document_id: "doc", duration_ms: expect.any(Number), table_count: 0 }));
+  expect(JSON.stringify(log.mock.calls)).not.toContain("%PDF-mocked");
+});
+
 test("preserves source page order when prefetched OCR completes out of order", async () => {
   mockPdfItems.length = 0;
   mockPdfPageCount = 2;

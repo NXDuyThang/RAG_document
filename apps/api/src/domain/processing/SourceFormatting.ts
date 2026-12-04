@@ -26,7 +26,7 @@ function twips(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function paragraphStyle(xml: string, runs: StructuredTextRunDto[]): StructuredElementStyleDto | undefined {
+function paragraphStyle(xml: string, runs: StructuredTextRunDto[], contentWidth: number): StructuredElementStyleDto | undefined {
   const properties = /<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/iu.exec(xml)?.[1] ?? "";
   const alignmentValue = attribute(properties, "jc");
   const alignment = alignmentValue === "both" || alignmentValue === "distribute" ? "justify"
@@ -51,6 +51,17 @@ function paragraphStyle(xml: string, runs: StructuredTextRunDto[]): StructuredEl
     ...(firstLine !== undefined || hanging !== undefined ? { firstLineIndent: firstLine ?? -hanging! } : {}),
     ...(uniform("bold") ? { bold: true } : {}), ...(uniform("italic") ? { italic: true } : {}), ...(uniform("underline") ? { underline: true } : {}),
   };
+  // Word often places signatures using leading tab stops rather than w:jc.
+  // Project a right-side tab into the existing alignment fields, not text.
+  const stops = [...properties.matchAll(/<w:tab\b[^>]*w:pos="([^"]+)"[^>]*\/?\s*>/giu)].map(match => twips(match[1])).filter((value): value is number => value !== undefined).sort((a, b) => a - b);
+  let leadingTabs = 0;
+  for (const token of xml.replace(/<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>/giu, "").matchAll(/<w:tab\b[^>]*\/>|<w:t\b[^>]*>([\s\S]*?)<\/w:t>/giu)) {
+    if (token[1]?.trim()) break;
+    if (token[0].startsWith("<w:tab")) leadingTabs += 1;
+  }
+  const stop = stops[Math.min(leadingTabs - 1, stops.length - 1)];
+  const textLength = runs.map(run => run.text).join("").trim().length;
+  if (!alignment && textLength > 0 && textLength <= 160 && leadingTabs > 0 && stop !== undefined && stop >= contentWidth * .55) Object.assign(style, { alignment: "right", firstLineIndent: 0, indentLeft: 0, indentRight: 0 });
   return Object.keys(style).length ? style : undefined;
 }
 
@@ -73,17 +84,33 @@ function paragraphRuns(xml: string): StructuredTextRunDto[] {
   return runs.filter((run) => run.text);
 }
 
-export async function extractDocxParagraphFormatting(content: Buffer): Promise<DocxParagraphFormatting[]> {
+export async function extractDocxParagraphFormatting(content: Buffer, options: { includeTableParagraphs?: boolean; resolveStyles?: boolean } = {}): Promise<DocxParagraphFormatting[]> {
   const archive = await JSZip.loadAsync(content);
   const documentXml = await archive.file("word/document.xml")?.async("string");
   if (!documentXml) return [];
   const body = /<w:body\b[^>]*>([\s\S]*?)<\/w:body>/iu.exec(documentXml)?.[1] ?? "";
-  return [...body.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>|<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>/giu)].flatMap((match) => {
+  const section = /<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>/iu.exec(body)?.[1] ?? "";
+  const pageWidth = Number(section.match(/<w:pgSz\b[^>]*w:w="([^"]+)"/iu)?.[1] ?? 12240) / 20;
+  const margins = section.match(/<w:pgMar\b([^>]*)/iu)?.[1] ?? "";
+  const contentWidth = Math.max(1, pageWidth - Number(margins.match(/w:left="([^"]+)"/iu)?.[1] ?? 1440) / 20 - Number(margins.match(/w:right="([^"]+)"/iu)?.[1] ?? 1440) / 20);
+  const stylesXml = options.resolveStyles ? await archive.file("word/styles.xml")?.async("string") ?? "" : "";
+  const styles = new Map([...stylesXml.matchAll(/<w:style\b[^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/giu)].map(match => [match[1]!, match[2]!]));
+  const defaults = /<w:docDefaults\b[^>]*>([\s\S]*?)<\/w:docDefaults>/iu.exec(stylesXml)?.[1] ?? "";
+  const inherited = (styleId: string | undefined, seen = new Set<string>()): StructuredElementStyleDto => {
+    if (!styleId || seen.has(styleId)) return {};
+    seen.add(styleId);
+    const xml = styles.get(styleId) ?? "";
+    return { ...inherited(attribute(xml, "basedOn"), seen), ...paragraphStyle(xml, [], contentWidth) };
+  };
+  const blocks = options.includeTableParagraphs ? /<w:p\b[^>]*>[\s\S]*?<\/w:p>/giu : /<w:p\b[^>]*>[\s\S]*?<\/w:p>|<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>/giu;
+  return [...body.matchAll(blocks)].flatMap((match) => {
     const xml = match[0];
     if (/^<w:tbl\b/iu.test(xml)) return [];
     const runs = paragraphRuns(xml);
     const text = runs.map((run) => run.text).join("").trim().normalize("NFC");
-    if (!text) return [];
-    return [{ text, style: paragraphStyle(xml, runs), runs }];
+    if (!text && !options.includeTableParagraphs) return [];
+    const base = options.resolveStyles ? { ...paragraphStyle(defaults, [], contentWidth), ...inherited(attribute(xml, "pStyle")) } : {};
+    const direct = paragraphStyle(xml, runs, contentWidth);
+    return [{ text, style: options.resolveStyles ? { ...base, ...direct } : direct, runs }];
   });
 }

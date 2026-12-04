@@ -55,7 +55,8 @@ export interface ChatRecordInput {
     min_vector_score: number;
     search_mode: "HYBRID";
   };
-  llm_provider?: "ollama" | "gemini";
+  source_read_at?: Date;
+  llm_provider?: "ollama" | "gemini" | "openai";
   llm_model?: string;
   latency_ms: number;
   error_code?: string;

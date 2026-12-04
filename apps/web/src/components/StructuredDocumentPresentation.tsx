@@ -25,6 +25,7 @@ interface TableProps {
   };
   htmlForText: (text: string) => string;
   forceLeftAlign?: boolean;
+  readingLayout?: boolean;
 }
 
 export type StructuredTableRole = ExtractedTableRole;
@@ -63,7 +64,7 @@ export function AuthenticatedDocumentImage({ apiBase, documentId, element, token
     let objectUrl: string | undefined;
     setFailed(false);
     setSource(undefined);
-    void fetch(`${apiBase}/documents/${documentId}/media/${encodeURIComponent(element.media_ref)}`, { headers: { authorization: `Bearer ${token}` } })
+    void fetch(`${apiBase}/documents/${documentId}/media/${encodeURIComponent(element.media_ref)}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Image unavailable");
         objectUrl = URL.createObjectURL(await response.blob());
@@ -87,12 +88,13 @@ export function AuthenticatedDocumentImage({ apiBase, documentId, element, token
   </figure>;
 }
 
-export function StructuredDocumentTable({ element, htmlForText }: TableProps) {
+export function StructuredDocumentTable({ element, htmlForText, readingLayout = false }: TableProps) {
   const presentationRows = normalizedPresentationRows(element);
   const role = classifyStructuredTable(presentationRows.map((row) => row.cells.map((cell) => cell.text)));
   const isKeyValue = role === "key-value";
+  const layout = readingLayout && element.rows.length === 1 && element.rows[0]?.length === 2 && element.rows[0].every(text => text.split(/\r?\n/u).filter(line => line.trim()).length >= 3);
 
-  return <div className="document-reading-table" role="region" tabIndex={0} aria-label="Bảng nội dung, có thể cuộn ngang" data-table-role={role} data-source-page={element.__pageNumber} data-source-element-ids={element.__sourceElementIds.join(" ")} style={{ margin: "18px 0", overflowX: "auto" }}>
+  return <div className="document-reading-table" role="region" tabIndex={0} aria-label="Bảng nội dung, có thể cuộn ngang" data-table-role={layout ? "layout" : role} data-source-page={element.__pageNumber} data-source-element-ids={element.__sourceElementIds.join(" ")} style={{ margin: "18px 0", overflowX: "auto", ...(layout ? { border: 0, borderRadius: 0 } : {}) }}>
     <table className={isKeyValue ? "structured-key-value-table" : "structured-data-table"} style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
       <tbody>
         {presentationRows.map((row) => <tr key={row.id} data-source-page={row.page} className={row.type === "group_header" ? "structured-table-group-row" : undefined}>
@@ -113,6 +115,7 @@ export function StructuredDocumentTable({ element, htmlForText }: TableProps) {
               top: headerCell ? 0 : undefined,
               zIndex: headerCell ? 1 : undefined,
               ...sourceElementStyle(cell.style),
+              ...(layout ? { border: 0, width: "50%", background: "transparent", position: "static" as const, textAlign: /^\s*[-•]/mu.test(cell.text) ? "left" as const : "center" as const, textAlignLast: "auto" as const, fontWeight: 400 } : {}),
             };
             const Cell = headerCell ? "th" : "td";
             return <Cell key={`${cell.column}-${columnIndex}`} scope={headerCell ? "col" : undefined} rowSpan={cell.rowspan} colSpan={cell.colspan} style={style}>

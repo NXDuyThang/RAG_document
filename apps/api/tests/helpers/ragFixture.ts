@@ -40,7 +40,7 @@ class RagRepository implements SearchRepository {
   async countIdentifierOccurrences() { return 0; }
 }
 
-export async function ragFixture(ragLimit = 100, withShares = false, plannerEnabled = false) {
+export async function ragFixture(ragLimit = 100, withShares = false, plannerEnabled = false, planner?: import("../../src/infrastructure/openai/createPlannerProvider").PlannerProviderSelection, generation?: import("../../src/infrastructure/openai/createGenerationProvider").GenerationProviderSelection) {
   const now = new Date();
   const users: UserRecord[] = [
     { id: "64a000000000000000000001", username: "usera", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User A", role: "USER", department_id: departmentA, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
@@ -78,7 +78,7 @@ export async function ragFixture(ragLimit = 100, withShares = false, plannerEnab
     findActiveByTokenHash: async () => null, findByCodeOrTokenHash: async () => null, listRecent: async () => [],
     createActive: async () => null, updateActive: async () => null, revokeActive: async () => false,
   };
-  const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentA, departmentB]), audits: new InMemoryAudits(), masterData, searchRepository: repository, embeddingProvider: embeddings, chatRepository: chats, ragLlmProvider: llm, ragLimit, ...(withShares ? { publicDocumentShares: shares } : {}), jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }, plannerEnabled);
+  const app = createApp({ planner, generation, users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentA, departmentB]), audits: new InMemoryAudits(), masterData, searchRepository: repository, embeddingProvider: embeddings, chatRepository: chats, ragLlmProvider: generation?.llm ?? llm, ragLimit, ...(withShares ? { publicDocumentShares: shares } : {}), jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }, plannerEnabled);
   const login = async (username: "usera" | "userb" | "admin") => (await request(app).post("/api/v1/auth/login").send({ username, password: "UserPass123!" })).body.data.access_token as string;
   return { app, repository, chats, embeddings, llm, masterData, userAToken: await login("usera"), userBToken: await login("userb"), adminToken: await login("admin"), shareRecords };
 }

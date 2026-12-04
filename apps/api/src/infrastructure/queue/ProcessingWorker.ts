@@ -2,7 +2,7 @@ import type { ProcessingService } from "../../domain/processing/ProcessingServic
 import type { ProcessingQueue } from "./ProcessingQueue";
 
 /** Polls the durable Mongo backlog even when no browser or authenticated request exists. */
-export async function startProcessingWorker(service: ProcessingService, queue: ProcessingQueue, intervalMs: number, onError: () => void = () => undefined): Promise<() => void> {
+export async function startProcessingWorker(service: Pick<ProcessingService, "recoverOnStartup" | "pendingDocumentIds">, queue: ProcessingQueue, intervalMs: number, onError: () => void = () => undefined): Promise<() => void> {
   let running = false;
   let stopped = false;
   const sweep = async () => {

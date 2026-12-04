@@ -1,5 +1,33 @@
 import { parseElevenLabsVoices, parseNksAdminIdentifiers, parsePiperVoices, validateEnv } from "../../src/config/env";
 
+test("submission rate limits have a backward-compatible default and reject invalid values", () => {
+  expect(validateEnv(validEnvironment()).SUBMISSION_RATE_LIMIT_PER_15_MINUTES).toBe(10);
+  expect(validateEnv({ ...validEnvironment(), SUBMISSION_RATE_LIMIT_PER_15_MINUTES: "20" }).SUBMISSION_RATE_LIMIT_PER_15_MINUTES).toBe(20);
+  for (const value of ["0", "-1", "1.5", "Infinity"]) expect(() => validateEnv({ ...validEnvironment(), SUBMISSION_RATE_LIMIT_PER_15_MINUTES: value })).toThrow();
+});
+
+test.each(["RAG_LLM_PROVIDER", "AI_SUMMARY_PROVIDER"])("validates OpenAI generation configuration for %s", (provider) => {
+  const source = { ...validEnvironment(), [provider]: "openai" };
+  expect(() => validateEnv(source)).toThrow("OPENAI_API_KEY");
+  expect(() => validateEnv({ ...source, OPENAI_API_KEY: "test" })).toThrow("OPENAI_CHAT_MODEL");
+  expect(validateEnv({ ...source, OPENAI_API_KEY: "test", OPENAI_CHAT_MODEL: "configured" }).OPENAI_CHAT_MAX_OUTPUT_TOKENS).toBe(2048);
+  expect(() => validateEnv({ ...source, OPENAI_API_KEY: "test", OPENAI_CHAT_MODEL: "configured", OPENAI_CHAT_MAX_OUTPUT_TOKENS: "0" })).toThrow();
+});
+
+test("remote planner requires a private key and configured model only when selected", () => {
+  const base = validEnvironment();
+  expect(validateEnv({ ...base, RAG_PLANNER_PROVIDER: "auto" }).RAG_PLANNER_PROVIDER).toBe("auto");
+  expect(() => validateEnv({ ...base, RAG_PLANNER_PROVIDER: "openai" })).toThrow("OPENAI_API_KEY");
+  expect(() => validateEnv({ ...base, RAG_PLANNER_PROVIDER: "auto", OPENAI_API_KEY: "test-key" })).toThrow("OPENAI_PLANNER_MODEL");
+  expect(() => validateEnv({ ...base, RAG_PLANNER_PROVIDER: "openai", OPENAI_API_KEY: "bad\nkey", OPENAI_PLANNER_MODEL: "model" })).toThrow("OPENAI_API_KEY");
+  expect(validateEnv({ ...base, RAG_PLANNER_PROVIDER: "openai", OPENAI_API_KEY: "test-key", OPENAI_PLANNER_MODEL: "model" }).OPENAI_PLANNER_TIMEOUT_MS).toBe(10000);
+});
+
+test.each(["RAG_MAX_OUTPUT_TOKENS", "RAG_PLANNER_MAX_OUTPUT_TOKENS"])("validates positive integer budget %s", (key) => {
+  expect(validateEnv({ ...validEnvironment(), [key]: "512" })[key as "RAG_MAX_OUTPUT_TOKENS"]).toBe(512);
+  for (const value of ["0", "-1", "1.5", "Infinity"]) expect(() => validateEnv({ ...validEnvironment(), [key]: value })).toThrow();
+});
+
 function validEnvironment(): NodeJS.ProcessEnv {
   return {
     NODE_ENV: "test",
@@ -61,6 +89,18 @@ function validEnvironment(): NodeJS.ProcessEnv {
   };
 }
 
+test.each(["-2", "1.5", "NaN", "9007199254740992"])("rejects unsafe chat GPU layer value %s", (value) => {
+  expect(() => validateEnv({ ...validEnvironment(), OLLAMA_CHAT_GPU_LAYERS: value })).toThrow("OLLAMA_CHAT_GPU_LAYERS");
+});
+
+test.each(["-1", "0", "16"])("accepts chat GPU offload %s and CPU thread settings", (value) => {
+  expect(validateEnv({ ...validEnvironment(), OLLAMA_CHAT_GPU_LAYERS: value, OLLAMA_CHAT_NUM_THREADS: "6", OLLAMA_CHAT_KEEP_ALIVE_SECONDS: "900" })).toMatchObject({ OLLAMA_CHAT_GPU_LAYERS: value, OLLAMA_CHAT_NUM_THREADS: 6, OLLAMA_CHAT_KEEP_ALIVE_SECONDS: 900 });
+});
+
+test.each([{ OLLAMA_CHAT_NUM_THREADS: "-1" }, { OLLAMA_CHAT_NUM_THREADS: "1.5" }, { OLLAMA_CHAT_KEEP_ALIVE_SECONDS: "0" }])("rejects invalid chat runtime settings %j", (settings) => {
+  expect(() => validateEnv({ ...validEnvironment(), ...settings })).toThrow();
+});
+
 test.each(["PROCESSING_CONCURRENCY", "PROCESSING_EMBEDDING_BATCH_SIZE", "PROCESSING_SWEEP_INTERVAL_MS", "PDF_TABLE_EXTRACTION_TIMEOUT_MS"])("rejects nonpositive worker setting %s", (key) => {
   expect(() => validateEnv({ ...validEnvironment(), [key]: "0" })).toThrow();
 });
@@ -110,15 +150,15 @@ describe("environment configuration", () => {
   it.each([{ VIENEU_PYTHON: "" }, { VIENEU_MODEL_ID: "" }, { VIENEU_PRESET: "" }, { VIENEU_VOICE_ID: "bad voice" }, { VIENEU_THREADS: "13" }, { VIENEU_STEPS: "33" }, { VIENEU_THREADS: "0" }, { DOCUMENT_AUDIO_LEASE_MS: "120000" }])("rejects invalid VieNeu settings %j", (settings) => {
     expect(() => validateEnv({ ...validEnvironment(), ...vieneu, ...settings })).toThrow("Invalid environment variables");
   });
-  it("enables ElevenLabs independently from Piper", () => {
-    expect(validateEnv({ ...validEnvironment(), ELEVENLABS_TTS_ENABLED: "true", ELEVENLABS_API_KEY: "test-key", ELEVENLABS_VOICE_ID: "test-voice" }).ELEVENLABS_TTS_ENABLED).toBe(true);
-  });
   it.each([
-    { ELEVENLABS_API_KEY: "", ELEVENLABS_VOICE_ID: "voice" },
-    { ELEVENLABS_API_KEY: "key", ELEVENLABS_VOICE_ID: "" },
-    { ELEVENLABS_API_KEY: "key", ELEVENLABS_VOICE_ID: "voice", DOCUMENT_AUDIO_LEASE_MS: "60000" },
-  ])("rejects incomplete or unsafe ElevenLabs configuration %j", (settings) => {
-    expect(() => validateEnv({ ...validEnvironment(), ELEVENLABS_TTS_ENABLED: "true", ...settings })).toThrow("Invalid environment variables");
+    { ELEVENLABS_TTS_ENABLED: "true", ELEVENLABS_API_KEY: "", ELEVENLABS_API_BASE_URL: "invalid" },
+    { TTS_ENABLED: "true", PIPER_EXECUTABLE: "", PIPER_TIMEOUT_MS: "invalid" },
+    { ELEVENLABS_TTS_ENABLED: "true", ELEVENLABS_PRONUNCIATION_DICTIONARY_ID: "retired" },
+  ])("ignores retired speech provider settings %j", settings => {
+    const validated = validateEnv({ ...validEnvironment(), ...settings });
+    expect(validated.VIENEU_TTS_ENABLED).toBe(false);
+    expect(Object.keys(validated)).not.toContain("ELEVENLABS_TTS_ENABLED");
+    expect(Object.keys(validated)).not.toContain("TTS_ENABLED");
   });
   it("accepts a complete valid configuration", () => {
     const validated = validateEnv(validEnvironment());
@@ -177,24 +217,14 @@ describe("environment configuration", () => {
     expect(validateEnv(source).AI_SUMMARY_PROVIDER).toBe("ollama");
   });
 
-  it("requires a configured local engine when Audio Version generation is enabled, without ElevenLabs keys", () => {
-    const disabled = validEnvironment();
-    expect(validateEnv(disabled).TTS_ENABLED).toBe(false);
-    const enabled = validEnvironment();
-    enabled.TTS_ENABLED = "true";
-    expect(() => validateEnv(enabled)).toThrow("PIPER_EXECUTABLE");
-    Object.assign(enabled, { PIPER_EXECUTABLE: "piper", PIPER_MODEL_PATH: "/models/voice.onnx", PIPER_VOICE_ID: "vi", PIPER_VOICE_NAME: "Tiếng Việt" });
-    expect(validateEnv(enabled).TTS_ENABLED).toBe(true);
-    enabled.ELEVENLABS_API_KEY = "server-secret";
-    enabled.ELEVENLABS_VOICE_ID = "voice-fixed";
-    expect(validateEnv(enabled).TTS_ENABLED).toBe(true);
+  it("requires VieNeu paths only when VieNeu generation is enabled", () => {
+    expect(validateEnv(validEnvironment()).VIENEU_TTS_ENABLED).toBe(false);
+    expect(() => validateEnv({ ...validEnvironment(), VIENEU_TTS_ENABLED: "true" })).toThrow("VIENEU configuration");
+    expect(validateEnv({ ...validEnvironment(), ...vieneu }).VIENEU_TTS_ENABLED).toBe(true);
   });
-
-  it("requires the audio lease to exceed the local synthesis timeout", () => {
-    const enabled = { ...validEnvironment(), TTS_ENABLED: "true", PIPER_EXECUTABLE: "piper", PIPER_MODEL_PATH: "/models/voice.onnx", PIPER_VOICE_ID: "vi", PIPER_VOICE_NAME: "Tiếng Việt", DOCUMENT_AUDIO_LEASE_MS: "1000", PIPER_TIMEOUT_MS: "2000" };
-    expect(() => validateEnv(enabled)).toThrow("DOCUMENT_AUDIO_LEASE_MS must exceed PIPER_TIMEOUT_MS");
+  it("checks the VieNeu generation lease against its own timeout", () => {
+    expect(() => validateEnv({ ...validEnvironment(), ...vieneu, DOCUMENT_AUDIO_LEASE_MS: "1000", VIENEU_TIMEOUT_MS: "2000" })).toThrow("DOCUMENT_AUDIO_LEASE_MS must exceed VIENEU_TIMEOUT_MS");
   });
-
   it("parses named ElevenLabs voices, keeps the default first and rejects malformed IDs", () => {
     expect(parseElevenLabsVoices("voice-default", "Giọng nữ|voice-female,Giọng nam|voice-male")).toEqual([
       { id: "voice-default", name: "Giọng mặc định" }, { id: "voice-female", name: "Giọng nữ" }, { id: "voice-male", name: "Giọng nam" },
@@ -256,6 +286,23 @@ describe("environment configuration", () => {
     expect(validated.OCR_PROVIDER).toBe("gemini");
     expect(validated.GEMINI_OCR_MODEL).toBe("gemini-3.5-flash-lite");
     expect(validated.RAG_LLM_PROVIDER).toBe("ollama");
+  });
+
+  it("accepts local Tesseract without cloud credentials or a vision model", () => {
+    const validated = validateEnv({ ...validEnvironment(), OCR_PROVIDER: "tesseract", OLLAMA_OCR_MODEL: "", GEMINI_API_KEY: "" });
+    expect(validated.TESSERACT_LANGUAGES).toBe("vie+eng");
+    expect(validated.TESSERACT_THREADS).toBe(2);
+  });
+
+  it.each([
+    [{ TESSERACT_EXECUTABLE: " " }, "TESSERACT_EXECUTABLE"],
+    [{ TESSERACT_LANGUAGES: "vie;malicious" }, "TESSERACT_LANGUAGES"],
+    [{ TESSERACT_THREADS: "9" }, "TESSERACT_THREADS"],
+    [{ TESSERACT_THREADS: "0" }, "TESSERACT_THREADS"],
+    [{ TESSERACT_PSM: "0" }, "TESSERACT_PSM"],
+    [{ TESSERACT_MAX_OUTPUT_BYTES: "0" }, "TESSERACT_MAX_OUTPUT_BYTES"],
+  ])("rejects invalid Tesseract configuration %j", (settings, field) => {
+    expect(() => validateEnv({ ...validEnvironment(), OCR_PROVIDER: "tesseract", ...settings })).toThrow(field);
   });
 
   it.each([

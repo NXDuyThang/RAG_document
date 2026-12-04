@@ -24,13 +24,13 @@ export class PublicDocumentShareService {
     private readonly users?: UserRepository,
     private readonly audio?: DocumentAudioService,
     private readonly masterData?: MasterDataRepository,
-    private readonly previewConverter?: PdfRenditionConverter,
-  ) {}
+    _previewConverter?: PdfRenditionConverter,
+  ) { void _previewConverter; }
 
   async status(documentId: string, actor: UserRecord) {
     await this.assertReadableDocument(documentId, actor);
     const share = await this.shares.findActiveByDocumentId(documentId);
-    return { active: Boolean(share), can_manage: !share || actor.role === "ADMIN" || share.created_by === actor.id, short_code: share?.short_code ?? null, allow_download: share?.allow_download ?? false, allow_original_view: share?.allow_original_view ?? share?.allow_download ?? false, allow_audio: share?.allow_audio ?? false, allow_audio_download: share?.allow_audio_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
+    return { active: Boolean(share), can_manage: !share || actor.role === "ADMIN" || share.created_by === actor.id, short_code: share?.short_code ?? null, allow_download: share?.allow_download ?? false, allow_original_view: false, allow_audio: share?.allow_audio ?? false, allow_audio_download: share?.allow_audio_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
   }
 
   async list(actor: UserRecord) {
@@ -51,7 +51,7 @@ export class PublicDocumentShareService {
       if (!isAdmin && (!document || document.deleted_at || !this.access.canReadDocument(actor, document, "CONSUME"))) continue;
       const state = !share.active || share.revoked_at ? "REVOKED" : share.expires_at && share.expires_at.getTime() <= Date.now() ? "EXPIRED" : !document || document.deleted_at || document.status !== "READY" ? "DOCUMENT_ARCHIVED" : "ACTIVE";
       const sharedBy = sharers.get(share.created_by);
-      result.push({ id: share.id, document_id: share.document_id, document_title: document?.title ?? "Tài liệu không còn khả dụng", document_code: document?.document_code ?? null, short_code: share.short_code ?? null, state, allow_download: share.allow_download, allow_original_view: share.allow_original_view ?? share.allow_download, allow_audio: share.allow_audio ?? false, allow_audio_download: share.allow_audio_download ?? false, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString(), revoked_at: share.revoked_at?.toISOString() ?? null, ...(isAdmin ? { shared_by: sharedBy ? { display_name: sharedBy.display_name, username: sharedBy.username, email: sharedBy.email ?? null } : null } : {}) });
+      result.push({ id: share.id, document_id: share.document_id, document_title: document?.title ?? "Tài liệu không còn khả dụng", document_code: document?.document_code ?? null, short_code: share.short_code ?? null, state, allow_download: share.allow_download, allow_original_view: false, allow_audio: share.allow_audio ?? false, allow_audio_download: share.allow_audio_download ?? false, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString(), revoked_at: share.revoked_at?.toISOString() ?? null, ...(isAdmin ? { shared_by: sharedBy ? { display_name: sharedBy.display_name, username: sharedBy.username, email: sharedBy.email ?? null } : null } : {}) });
     }
     return result;
   }
@@ -65,14 +65,14 @@ export class PublicDocumentShareService {
     if (options.allow_audio_download && !options.allow_audio) throw new AppError(400, "INVALID_SHARE_OPTIONS", "Quyền tải âm thanh yêu cầu quyền nghe");
     if (options.allow_audio && !await this.audio?.sharedAudio(documentId, document.content_revision ?? 0, document.title)) throw new AppError(409, "AUDIO_NOT_READY", "Hãy tạo phiên bản âm thanh hiện tại trước khi chia sẻ");
     if (existing) {
-      const updated = await this.shares.updateActive(documentId, options.allow_download, options.expires_at, options.allow_audio ?? false, options.allow_audio_download ?? false, options.allow_original_view ?? options.allow_download);
+      const updated = await this.shares.updateActive(documentId, options.allow_download, options.expires_at, options.allow_audio ?? false, options.allow_audio_download ?? false, false);
       if (!updated?.short_code) throw new AppError(409, "LEGACY_SHARE_RECREATE_REQUIRED", "Hãy thu hồi liên kết cũ trước khi tạo liên kết có thể hiển thị lại");
       return this.createdResponse(updated);
     }
 
     const shortCode = crypto.randomBytes(18).toString("base64url");
     const createdAt = new Date();
-    const share = await this.shares.createActive(documentId, this.hashToken(shortCode), shortCode, actor.id, createdAt, options.allow_download, options.expires_at, options.allow_audio ?? false, options.allow_audio_download ?? false, options.allow_original_view ?? options.allow_download);
+    const share = await this.shares.createActive(documentId, this.hashToken(shortCode), shortCode, actor.id, createdAt, options.allow_download, options.expires_at, options.allow_audio ?? false, options.allow_audio_download ?? false, false);
     if (!share) throw new AppError(409, "SHARE_CONFLICT", "Tài liệu đã có liên kết đang hoạt động");
     await this.audit("DOCUMENT_PUBLIC_SHARE_CREATED", actor.id, documentId);
     return this.createdResponse(share);
@@ -108,7 +108,7 @@ export class PublicDocumentShareService {
       ai_summary_updated_at: document.ai_summary_updated_at?.toISOString() ?? null,
       content,
       allow_download: share.allow_download,
-      allow_original_view: share.allow_original_view ?? share.allow_download,
+      allow_original_view: false,
       allow_audio: share.allow_audio ?? false,
       allow_audio_download: share.allow_audio_download ?? false,
       audio: share.allow_audio ? await this.audio?.sharedAudio(document.id, document.content_revision ?? 0, document.title) ?? null : null,
@@ -124,16 +124,9 @@ export class PublicDocumentShareService {
     return { document, content };
   }
 
-  async original(token: string) {
-    const { share, document } = await this.resolve(token);
-    if (!(share.allow_original_view ?? share.allow_download)) throw new AppError(403, "ORIGINAL_NOT_ALLOWED", "Liên kết này chưa cấp quyền xem bản gốc");
-    const source = await this.storage.read(document.storage_key);
-    const content = document.file_type === "PDF" ? source : await this.previewConverter?.convert(source, document.file_type);
-    if (!content) throw new AppError(503, "DEPENDENCY_UNAVAILABLE", "Bản xem trước tạm thời không khả dụng");
-    // Conversion may take time; recheck grants before returning any bytes.
-    const current = await this.resolve(token);
-    if (!(current.share.allow_original_view ?? current.share.allow_download)) throw new AppError(403, "ORIGINAL_NOT_ALLOWED", "Quyền xem bản gốc đã thay đổi");
-    return content;
+  async original(token: string): Promise<Buffer> {
+    await this.resolve(token);
+    throw new AppError(403, "ORIGINAL_NOT_ALLOWED", "Chức năng xem bản gốc của tài liệu chia sẻ đã tắt");
   }
 
   async media(token: string, mediaRef: string) {
@@ -193,7 +186,7 @@ export class PublicDocumentShareService {
   }
 
   private createdResponse(share: import("./types").PublicDocumentShareRecord) {
-    return { short_code: share.short_code!, allow_download: share.allow_download, allow_original_view: share.allow_original_view ?? share.allow_download, allow_audio: share.allow_audio ?? false, allow_audio_download: share.allow_audio_download ?? false, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString() };
+    return { short_code: share.short_code!, allow_download: share.allow_download, allow_original_view: false, allow_audio: share.allow_audio ?? false, allow_audio_download: share.allow_audio_download ?? false, expires_at: share.expires_at?.toISOString() ?? null, created_at: share.created_at.toISOString() };
   }
 
   private hashToken(token: string) {

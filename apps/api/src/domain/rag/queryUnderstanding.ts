@@ -34,7 +34,7 @@ export function parseCatalogQuestion(question: string): { kind: "count" | "list"
   const kind = /\b(?:(?:bao nhieu|may) (?:tai lieu|van ban|ho so)|so luong|so tai lieu|so van ban|so ho so|dem|tong so)\b/u.test(plain) ? "count"
     : /\b(?:(?:danh sach|liet ke|ke ra) (?:cac |nhung )?(?:tai lieu|van ban|ho so)|nhung tai lieu|cac tai lieu)\b/u.test(plain) ? "list" : null;
   if (!kind) return null;
-  const match = question.match(/(?:về|liên quan (?:đến|tới)|có tên)\s+(.+?)(?:[?.!]\s*)?$/iu);
+  const match = question.match(/(?:^|\s)(?:về|ve|liên quan (?:đến|tới)|lien quan (?:den|toi)|có tên|co ten)\s+(.+?)(?:[?.!]\s*)?$/iu);
   return { kind, subject: match?.[1]?.trim().replace(/[?.!]+$/u, "") ?? "" };
 }
 
@@ -45,10 +45,15 @@ export function understandQuery(question: string, filters?: RagFilters, anchored
   const reference = isDocumentReference(question);
   const scoped = Object.keys(filters ?? {}).length > 0 || anchored;
   const management = /^(?:(?:hay|vui long|giup toi|toi muon|lam on)\s+)?(?:xoa|khoa (?:tai khoan|tai lieu)|cap quyen|doi quyen|tao tai khoan)\b/u.test(plain) && !asksDocumentContent(question);
-  const accounts = /\b(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai khoan|nguoi dung|users?)\b/u.test(plain)
+  const accountCount = /\b(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai khoan|nguoi dung|users?)\b/u.test(plain);
+  const accountList = /\b(?:danh sach|liet ke|ke ra|hien thi|xem)(?: danh sach)?(?: tat ca| toan bo)?(?: cac|nhung)? (?:tai khoan|nguoi dung|users?)\b/u.test(plain);
+  const accounts = (accountCount || accountList)
     && !filters?.document_ids?.length && !reference && !/\b(tai lieu|van ban|ho so|theo|quy dinh|quy che|chinh sach)\b/u.test(plain);
   const account = accounts ? {
-    supported: /^(?:(?:hien tai|hien nay|trong he thong|he thong|he thong nay|toi muon biet|cho toi biet|co|tong cong)\s+)*(?:co )?(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai khoan|nguoi dung|users?)(?: (?:trong he thong|cua he thong|hien tai|hien nay|la bao nhieu|la gi|dang hoat dong|bi khoa|admin|quan tri vien|nhan vien|thong thuong|user|vay|the))*[?.!]*$/u.test(plain),
+    kind: accountCount ? "count" as const : "list" as const,
+    supported: accountCount
+      ? /^(?:(?:hien tai|hien nay|trong he thong|he thong|he thong nay|toi muon biet|cho toi biet|co|tong cong)\s+)*(?:co )?(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai khoan|nguoi dung|users?)(?: (?:trong he thong|cua he thong|hien tai|hien nay|la bao nhieu|la gi|dang hoat dong|bi khoa|admin|quan tri vien|nhan vien|thong thuong|user|vay|the))*[?.!]*$/u.test(plain)
+      : /^(?:liet ke(?: danh sach)?|danh sach|ke ra|hien thi)(?: tat ca| toan bo)?(?: cac|nhung)? (?:tai khoan|nguoi dung|users?)(?: (?:trong he thong|cua he thong|hien tai|hien nay|hien co|dang hoat dong|bi khoa|admin|quan tri vien|nhan vien|nguoi dung thong thuong|thong thuong|user|nao|nhe|nha|voi))*[?.!]*$/u.test(plain),
     status: /\bbi khoa\b/u.test(plain) ? "LOCKED" as const : /\bdang hoat dong\b/u.test(plain) ? "ACTIVE" as const : undefined,
     role: /\b(admin|quan tri vien)\b/u.test(plain) ? "ADMIN" as const : /\b(nhan vien|thong thuong|user)\b/u.test(plain) ? "USER" as const : undefined,
   } : undefined;
