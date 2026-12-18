@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
+import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -49,15 +51,24 @@ test("rejects duplicate API and web ports and releases a successful probe", asyn
 });
 
 test("the real launcher exits clearly on occupied ports without spawning npm", async () => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "document-rag-launcher-"));
+  const envFile = path.join(cwd, ".env");
   const listener = createServer();
-  await new Promise<void>((resolve) => listener.listen(0, resolve));
-  const address = listener.address();
-  if (!address || typeof address === "string") throw new Error("Missing test port");
   try {
-    await expect(run(process.execPath, [launcher], { cwd: root, timeout: 10000, windowsHide: true,
-      env: { ...process.env, API_PORT: String(address.port), npm_execpath: "must-not-be-spawned.cjs" },
+    await new Promise<void>((resolve) => listener.listen(0, resolve));
+    const address = listener.address();
+    if (!address || typeof address === "string") throw new Error("Missing test port");
+    await writeFile(envFile, `API_PORT=${address.port}\nWEB_PORT=3000\n`);
+    const env: NodeJS.ProcessEnv = { ...process.env, npm_execpath: "must-not-be-spawned.cjs" };
+    delete env.API_PORT;
+    delete env.WEB_PORT;
+    await expect(run(process.execPath, [path.resolve(root, launcher)], { cwd, timeout: 10000, windowsHide: true, env,
     })).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(`API port ${address.port} is already in use`) });
-  } finally { await new Promise<void>((resolve) => listener.close(() => resolve())); }
+  } finally {
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+    await rm(envFile, { force: true });
+    await rmdir(cwd);
+  }
 });
 
 test("Windows shutdown terminates the watcher and its server child", async () => {

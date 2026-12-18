@@ -4,7 +4,9 @@
 
 Workflow GitHub Actions kiểm tra pull request và `main` bằng lint, typecheck, unit test, integration test và production build. Job production nhận commit đã kiểm tra qua SSH, chuyển sang release mới và quay về bản trước nếu kiểm tra HTTPS thất bại. Cấu hình VPS và GitHub nằm trong `docs/HANDOFF.md`.
 
-Đã xác minh khóa SSH CI đăng nhập được bằng tài khoản `ragdeploy`. Lint, typecheck, 720 integration test và build mặc định đạt. Unit test đạt 1.495/1.496 trên Windows, còn lỗi kiểm tra dừng cây tiến trình dev. Build với URL production gặp lỗi ghi file `EPERM` khi chạy lại trong sandbox. Đã kiểm tra cú pháp workflow và Bash. Lượt kiểm tra này chưa chạy deploy production đầu tiên.
+Lượt CI đầu tiên phát hiện bài kiểm tra launcher phụ thuộc vào `.env` của máy phát triển. Bài kiểm tra hiện tự tạo `.env` trong thư mục tạm và chạy launcher thật với cổng API đang bận. Lint, typecheck, 1.496 unit test, 720 integration test và build production với `NEXT_PUBLIC_API_BASE_URL=/api/v1` đã đạt trên Windows.
+
+Đã xác minh khóa SSH CI đăng nhập được bằng tài khoản `ragdeploy` và đã kiểm tra cú pháp workflow và Bash. Chưa xác minh deploy production đầu tiên.
 
 ## Tên cột và vị trí dòng trong chỉ mục Excel (2026-12-18)
 
