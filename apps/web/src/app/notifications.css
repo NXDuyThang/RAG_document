@@ -1,23 +1,70 @@
-.workspace .notification-trigger { position: relative; display: grid; place-items: center; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-surface); color: var(--ws-text); }
-.workspace .notification-count { position: absolute; top: -7px; right: -7px; min-width: 22px; padding: 1px 4px; border-radius: 20px; background: var(--ws-action); color: white; font-size: 12px; font-weight: 700; }
-.workspace .notification-dialog { position: fixed; inset: 80px 24px auto auto; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 104px); margin: 0; padding: 0; border: 1px solid var(--ws-line); border-radius: var(--ws-radius); background: var(--ws-surface); color: var(--ws-text); box-shadow: 0 24px 72px #0006; overflow: auto; }
-.workspace .notification-dialog::backdrop { background: #0005; }
-.workspace .notification-dialog header, .workspace .notification-dialog footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; }
-.workspace .notification-dialog h2 { margin: 0; font-size: 20px; }
-.workspace .notification-dialog header p { margin: 2px 0 0; color: var(--ws-muted); }
-.workspace .notification-dialog button { min-height: 44px; padding: 8px 12px; margin: 0; border: 1px solid var(--ws-line); border-radius: 8px; background: var(--ws-raised); color: var(--ws-text); font: inherit; cursor: pointer; }
-.workspace .notification-dialog button:hover:not(:disabled) { border-color: var(--ws-accent); }
-.workspace .notification-toolbar { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 16px 16px; }
-.workspace .notification-items article { border-top: 1px solid var(--ws-line); }
-.workspace .notification-items a { display: grid; gap: 6px; padding: 16px; color: var(--ws-text); text-decoration: none; overflow-wrap: anywhere; }
-.workspace .notification-items a:hover { background: var(--ws-raised); }
-.workspace .notification-items strong { font-size: 15px; }
-.workspace .notification-items .is-read strong { font-weight: 500; }
-.workspace .notification-items time { font-size: 12px; color: var(--ws-muted); }
-.workspace .notification-items p { margin: 0; }
-.workspace .notification-unread-dot { display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--ws-accent); }
-.workspace .notification-empty, .workspace .notification-error { margin: 0; padding: 20px 16px; }
-.workspace .notification-error { color: var(--ws-text); border-left: 3px solid var(--ws-accent); background: var(--ws-raised); }
-.workspace .notification-dialog footer { border-top: 1px solid var(--ws-line); }
-.workspace .notification-dialog footer > div { display: flex; gap: 8px; }
-@media (max-width: 480px) { .workspace .notification-dialog { inset: 76px 16px auto; max-height: calc(100dvh - 92px); } }
+/* Lucian UX/UI Prompt #074 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#074 */
+.workspace .u074 { --ux-ease: cubic-bezier(.2,.8,.2,1); --ux-spring: cubic-bezier(.34,1.45,.64,1); }
+.workspace .u074-bell {
+  position: relative; display: grid; place-items: center; width: 44px; min-width: 44px; height: 44px;
+  padding: 0; border: 1px solid var(--ws-line); border-radius: 50%; background: var(--ws-surface); color: var(--ws-text);
+  transition: transform .3s var(--ux-spring), background-color .2s;
+}
+.workspace .u074-bell:is(:hover,[aria-expanded="true"]) { background: var(--ws-raised); }
+.workspace .u074-bell:active { transform: scale(.9); }
+.u074-bell svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform-origin: 50% 15%; }
+.u074-bell .u074-ring { animation: u074-ring .9s var(--ux-ease); }
+@keyframes u074-ring { 10% { transform: rotate(18deg); } 25% { transform: rotate(-16deg); } 40% { transform: rotate(12deg); } 55% { transform: rotate(-8deg); } 70% { transform: rotate(4deg); } }
+.workspace .u074-badge {
+  position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 10px; background: #b91c39; color: white; font-size: 11px; font-weight: 800; line-height: 20px;
+  text-align: center; box-shadow: 0 0 0 2px var(--ws-surface); font-variant-numeric: tabular-nums;
+}
+.u074-badge.u074-pop { animation: u074-pop .4s var(--ux-spring); }
+@keyframes u074-pop { from { transform: scale(.4); } }
+.workspace .u074-pan {
+  position: fixed; z-index: 35; top: var(--notice-top, 72px); left: var(--notice-left, 12px);
+  width: var(--notice-width, min(420px, calc(100vw - 24px))); max-height: calc(100dvh - var(--notice-top, 72px) - 18px);
+  display: flex; flex-direction: column; box-sizing: border-box; padding: 0;
+  border: 1px solid var(--ws-line); border-radius: 24px; background: var(--ws-surface); color: var(--ws-text);
+  box-shadow: 0 30px 50px -30px #0009; transform-origin: var(--notice-arrow, 28px) -10px;
+  animation: u074-open .45s var(--ux-spring), u074-fade .25s;
+}
+.u074-pan::before {
+  content: ""; position: absolute; left: clamp(16px, var(--notice-arrow, 28px), calc(100% - 16px)); top: -7px;
+  width: 14px; height: 14px; border-radius: 3px; background: var(--ws-surface);
+  transform: translateX(-50%) rotate(45deg); box-shadow: -1px -1px 0 var(--ws-line); pointer-events: none;
+}
+@keyframes u074-open { from { transform: scale(.4); } }
+@keyframes u074-fade { from { opacity: 0; } }
+.workspace .u074-pan :is(header, footer) { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+.workspace .u074-pan h2 { margin: 0; font-size: 18px; }
+.workspace .u074-pan header p { margin: 2px 0 0; color: var(--ws-muted); font-size: .875rem; }
+.workspace .u074-pan button { width: auto; min-height: 44px; padding: 6px 10px; margin: 0; border: 1px solid var(--ws-line); border-radius: 10px; background: var(--ws-raised); color: var(--ws-text); font: inherit; cursor: pointer; }
+.workspace .u074-pan button:hover:not(:disabled) { border-color: var(--ws-accent); }
+.workspace .u074 .notification-toolbar { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 10px; }
+.workspace .u074 .notification-items { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+.workspace .u074 .notification-items article + article { border-top: 1px solid var(--ws-line); }
+.workspace .u074-row {
+  position: relative; display: flex; gap: 10px; padding: 11px 24px 11px 8px;
+  border-radius: 14px; color: var(--ws-text); text-decoration: none; overflow-wrap: anywhere;
+}
+.workspace .u074-row:hover { background: var(--ws-raised); }
+.workspace .u074-row:focus-visible { outline-offset: -2px; }
+.u074 .u074-new { animation: u074-row-in .45s var(--ux-ease); }
+@keyframes u074-row-in { from { opacity: 0; transform: translateY(-12px); } }
+.u074 .u074-av { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--ws-raised); color: var(--ws-text); }
+.u074 .u074-tx { display: grid; flex: 1; min-width: 0; gap: 4px; font-size: .85rem; line-height: 1.45; }
+.u074 .u074-tx strong { font-size: .9rem; }
+.u074 .is-read .u074-tx strong { font-weight: 500; }
+.u074 .u074-tx time { font-size: .75rem; color: var(--ws-muted); }
+.u074 .u074-dot {
+  position: absolute; top: 50%; right: 9px; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%;
+  background: var(--ws-accent); transition: transform .35s var(--ux-spring), opacity .25s;
+}
+.u074 .is-read .u074-dot { transform: scale(0); opacity: 0; }
+.workspace .u074 :is(.notification-empty, .notification-error) { margin: 0; padding: 14px; }
+.workspace .u074 .notification-error { color: var(--ws-text); border-left: 3px solid var(--ws-accent); background: var(--ws-raised); }
+.workspace .u074-pan footer { border-top: 1px solid var(--ws-line); }
+.workspace .u074-pan footer > div { display: flex; gap: 6px; }
+@media (max-width: 760px) {
+  .workspace .u074-pan { max-height: calc(100dvh - var(--notice-top, 72px) - var(--mobile-nav-height, 64px) - 8px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace .u074, .workspace .u074 * { animation: none; transition: none; }
+}

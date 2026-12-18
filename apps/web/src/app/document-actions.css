@@ -71,6 +71,74 @@ html[data-theme] .workspace .answer-feedback-actions button { width:auto; min-he
 .answer-feedback-actions button:disabled { opacity:.5; cursor:not-allowed; }
 .answer-feedback :is(button,select,textarea):focus-visible { outline:3px solid var(--ws-accent); outline-offset:3px; }
 @media(prefers-reduced-motion:reduce) { html[data-theme] .workspace .answer-feedback-icon { transition:none; } }
+
+/* Lucian UX/UI Prompt #022 and #012 · MIT License (c) 2026 Seokwoooo */
+.workspace :is(.u022, .u012) {
+  --ux-ease: cubic-bezier(.2,.8,.2,1);
+  position: relative;
+  isolation: isolate;
+}
+.workspace .u022-heart { width: 24px; height: 24px; overflow: visible; }
+.u022 .u022-o { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linejoin: round; }
+.u022 .u022-f { transform-origin: 50% 55%; transform: scale(0); transition: transform .2s var(--ux-ease); }
+html[data-theme] .workspace .u022[aria-pressed="true"] { color: #be123c; }
+html[data-theme="dark"] .workspace .u022[aria-pressed="true"] { color: #ff7a93; }
+.u022[aria-pressed="true"] :is(.u022-heart,.u022-f) { animation: u022-beat .7s var(--ux-ease); }
+.u022[aria-pressed="true"] .u022-f { transform: scale(1); animation-name: u022-fill; }
+@keyframes u022-beat { 0%, 100% { transform: scale(1); } 18% { transform: scale(.72); } 48% { transform: scale(1.24); } 70% { transform: scale(.94); } }
+@keyframes u022-fill { 0%, 18% { transform: scale(0); } 48% { transform: scale(1); } }
+.u022 .u022-ring {
+  position: absolute; inset: -4px; border: 4px solid #ff7a93; border-radius: 50%;
+  opacity: 0; pointer-events: none;
+}
+.u022[aria-pressed="true"] .u022-ring { animation: u022-ring .6s var(--ux-ease) .1s; }
+@keyframes u022-ring { from { transform: scale(.3); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+.workspace .u012-icon { width: 16px; height: 21px; overflow: visible; }
+.u012 .u012-out { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linejoin: round; }
+.u012 .u012-in { clip-path: inset(0 0 100% 0); transition: clip-path .55s cubic-bezier(.6,0,.3,1); }
+.u012[aria-pressed="true"] .u012-in { clip-path: inset(0); }
+.u012.is-burst .u012-icon { animation: u012-drop .7s var(--ux-ease); }
+@keyframes u012-drop { 0% { transform: translateY(0); } 30% { transform: translateY(3px) scaleY(.9); } 60% { transform: translateY(-2px); } 100% { transform: none; } }
+.u012 .u012-ring {
+  position: absolute; inset: 2px; border-radius: 10px; box-shadow: 0 0 0 2px #ff9f5a;
+  opacity: 0; pointer-events: none;
+}
+.u012.is-burst .u012-ring { animation: u012-ring .6s var(--ux-ease); }
+@keyframes u012-ring { from { opacity: 1; transform: scale(.9); } to { opacity: 0; transform: scale(1.35); } }
+.u022 .u022-particles, .u012 .u012-particles { position: absolute; inset: 0; pointer-events: none; }
+.u022 .u022-particles > span, .u012 .u012-particles > i { position: absolute; top: 50%; left: 50%; }
+.u022 .u022-particles > span { transform: rotate(var(--burst-angle, 0deg)); color: #ff4d6d; }
+.u022 .u022-particles > span:nth-child(2) { --burst-angle: 51deg; color: #8b6cff; }
+.u022 .u022-particles > span:nth-child(3) { --burst-angle: 103deg; color: #ffb547; }
+.u022 .u022-particles > span:nth-child(4) { --burst-angle: 154deg; }
+.u022 .u022-particles > span:nth-child(5) { --burst-angle: 206deg; color: #22c3a6; }
+.u022 .u022-particles > span:nth-child(6) { --burst-angle: 257deg; color: #ff7a93; }
+.u022 .u022-particles > span:nth-child(7) { --burst-angle: 309deg; color: #3d8bff; }
+.u022 .u022-particles i, .u012 .u012-particles > i {
+  position: absolute; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
+  background: currentColor; opacity: 0;
+}
+.u022 .u022-particles i + i { width: 3px; height: 3px; background: #ffb26b; }
+.u022[aria-pressed="true"] .u022-particles i { animation: u022-fly .7s var(--ux-ease) .18s; }
+.u022[aria-pressed="true"] .u022-particles i + i { animation-name: u022-fly2; }
+@keyframes u022-fly { from { opacity: 1; transform: translateY(-16px); } to { opacity: 0; transform: translateY(-27px) scale(.2); } }
+@keyframes u022-fly2 { from { opacity: 1; transform: translate(4px,-13px); } to { opacity: 0; transform: translate(6px,-24px) scale(.2); } }
+.u012 .u012-particles > i { border-radius: 1px; color: #ffc14d; }
+.u012 .u012-particles > i:nth-child(2) { --burst-angle: 45deg; color: #ff6b6b; }
+.u012 .u012-particles > i:nth-child(3) { --burst-angle: 90deg; color: #8b6cff; }
+.u012 .u012-particles > i:nth-child(4) { --burst-angle: 135deg; color: #22c3a6; }
+.u012 .u012-particles > i:nth-child(5) { --burst-angle: 180deg; }
+.u012 .u012-particles > i:nth-child(6) { --burst-angle: 225deg; color: #ff6b6b; }
+.u012 .u012-particles > i:nth-child(7) { --burst-angle: 270deg; color: #3d8bff; }
+.u012 .u012-particles > i:nth-child(8) { --burst-angle: 315deg; color: #ff9f5a; }
+.u012.is-burst .u012-particles > i { animation: u012-burst .8s var(--ux-ease); }
+@keyframes u012-burst {
+  from { opacity: 1; transform: rotate(var(--burst-angle, 0deg)) translateY(-12px) scale(.6); }
+  to { opacity: 0; transform: rotate(var(--burst-angle, 0deg)) translateY(-25px) scale(1.1) rotate(160deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace :is(.u012, .u022) *, .workspace :is(.u012, .u022)[aria-pressed="true"] * { animation: none; transition: none; }
+}
 .document-question-suggestions { width:100%; max-width:700px; margin:12px auto 0; }
 .document-question-suggestions > p,.document-question-suggestions-state { color:var(--ws-muted); font-size:.85rem; line-height:1.6; }
 .document-question-suggestions-state { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; }

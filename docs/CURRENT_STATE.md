@@ -1,5 +1,13 @@
 # Current State
 
+## Hiệu ứng phản hồi, đánh dấu và thông báo
+
+Nút đánh giá hữu ích dùng trái tim Lucian #022 và chạy hiệu ứng sau khi lưu thành công. Nút đánh dấu tài liệu dùng dải ruy băng #012 trên kho dạng lưới, danh sách, kệ cá nhân và trang chi tiết. Chuông #074 mở danh sách ngay dưới nút và rung khi số thông báo chưa đọc tăng. Nhấn lại chuông, nhấn Escape hoặc bấm ra ngoài để đóng.
+
+Ba thành phần lấy trạng thái từ API hiện có và hỗ trợ chế độ giảm chuyển động.
+
+Đã kiểm tra Chrome ở 320, 375 và 1.440 px với API mô phỏng, gồm phản hồi và đánh dấu thất bại rồi thử lại, gửi lại cùng đánh giá, đóng thông báo bằng bàn phím và đánh dấu đã đọc. Lint, typecheck, 1.499 unit test, 732 integration test và production build đã đạt.
+
 ## Tìm và lọc trong Kho tài liệu
 
 Kho User và Admin dùng bộ lọc nâng cao mở ở mép dưới trên màn hình rộng tối đa 760 px. Hủy hoặc Escape giữ nguyên lựa chọn trước khi mở. Áp dụng đưa danh sách về trang đầu và trả tiêu điểm về nút Bộ lọc. Các điều kiện đã áp dụng có thể bỏ từng mục ngay dưới thanh tìm kiếm.

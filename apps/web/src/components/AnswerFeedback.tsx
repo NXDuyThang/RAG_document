@@ -1,3 +1,4 @@
+// Lucian UX/UI Prompt #022 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#022
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -6,6 +7,8 @@ import AnimatedIcon from "./AnimatedIcon";
 import { expireSession } from "./sessionRecovery";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+const heartPath = "M26 45S5 33 5 18.5C5 11.6 10.4 7 16.4 7c4.3 0 7.6 2.3 9.6 5.6C28 9.3 31.3 7 35.6 7 41.6 7 47 11.6 47 18.5 47 33 26 45 26 45z";
+const heartDots = Array.from({ length: 7 }, (_, index) => index);
 const reasons: { value: FeedbackReason; label: string }[] = [
   { value: "WRONG_SOURCE", label: "Nguồn không đúng" },
   { value: "MISSING_INFORMATION", label: "Thiếu thông tin" },
@@ -39,7 +42,15 @@ export default function AnswerFeedback({ chatId, token, disabled }: { chatId: st
   function submit(event: FormEvent) { event.preventDefault(); void save("NOT_HELPFUL"); }
   return <div className="answer-feedback" data-chat-id={chatId} aria-busy={busy}>
     <div className="answer-feedback-toolbar" role="group" aria-label="Đánh giá câu trả lời">
-      <button type="button" className="answer-feedback-icon" aria-label="Câu trả lời hữu ích" title="Hữu ích" aria-pressed={rating === "HELPFUL"} disabled={disabled || busy} onClick={() => void save("HELPFUL")}><AnimatedIcon name="like" size={19} /></button>
+      <button type="button" className="answer-feedback-icon ux u022" aria-label="Câu trả lời hữu ích" title="Hữu ích" aria-pressed={rating === "HELPFUL"} disabled={disabled || busy} onClick={() => void save("HELPFUL")}>
+        <span className="u022-ring" aria-hidden="true" />
+        <span className="u022-particles" aria-hidden="true">{heartDots.map(dot => <span key={dot}><i /><i /></span>)}</span>
+        <svg className="u022-heart" viewBox="0 0 52 52" aria-hidden="true">
+          <defs><linearGradient id={`${formId}-heart`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FF7A93" /><stop offset="1" stopColor="#F0264D" /></linearGradient></defs>
+          <path className="u022-f" fill={`url(#${formId}-heart)`} d={heartPath} />
+          <path className="u022-o" d={heartPath} />
+        </svg>
+      </button>
       <button ref={negativeButton} type="button" className="answer-feedback-icon" aria-label="Câu trả lời chưa hữu ích" title="Chưa hữu ích" aria-pressed={rating === "NOT_HELPFUL"} aria-expanded={open} aria-controls={formId} disabled={disabled || busy} onClick={() => { setOpen(!open); setMessage(""); }}><AnimatedIcon name="dislike" size={19} /></button>
       {busy && <span className="answer-feedback-message" role="status">Đang lưu…</span>}
       {message && <span className={`answer-feedback-message${error ? " is-error" : ""}`} role={error ? "alert" : "status"}>{message}</span>}
