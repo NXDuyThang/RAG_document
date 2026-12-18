@@ -10,11 +10,12 @@ const previous: ChatRecordInput = {
   retrieval_config: { keyword_candidate_k: 10, vector_candidate_k: 10, rrf_k: 60, top_k: 3, min_vector_score: 0.5, search_mode: "HYBRID" },
   conversation_context: { query: "Tóm tắt ba tài liệu A, B, C", pending_action: { kind: "document_summary", format: "table", source_count: 3 } },
 };
-const repository = { findAuthorizedDocuments: jest.fn(async () => []) } as unknown as SearchRepository;
+const repository = { findAuthorizedDocuments: jest.fn(async () => ["NLDSD", "ND367", "TCTTB"].map(document_code => ({ id: document_code, title: document_code, document_code }))) } as unknown as SearchRepository;
 
 test("parses source slots but leaves explicit new requests alone", () => {
   expect(sourceReplyLabels("NLDSD, ND367, TCTTB")).toEqual(["nldsd", "nd367", "tcttb"]);
   expect(sourceReplyLabels("mã tài liệu: NLDSD; ND367; TCTTB")).toEqual(["nldsd", "nd367", "tcttb"]);
+  expect(sourceReplyLabels("Marketing")).toEqual(["marketing"]);
   expect(sourceReplyLabels("Vì sao bầu trời xanh?")).toBeUndefined();
   expect(sourceReplyLabels("Tóm tắt tài liệu mới")).toBeUndefined();
 });

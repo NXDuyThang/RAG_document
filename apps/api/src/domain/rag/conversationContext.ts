@@ -32,7 +32,7 @@ export async function resolveConversation(
   const plain = normalizeMetadata(input.question).replace(/[?!.]+$/u, "");
   const followup = answerFollowup(input.question);
   const labels = sourceReplyLabels(input.question);
-  if (labels) {
+  if (labels && !input.filters?.document_ids?.length) {
     const previous = anchor ?? (input.session_id ? await (chats.findLatestTurnBySession?.(user.id, input.session_id) ?? chats.findLatestBySession?.(user.id, input.session_id)) ?? null : null);
     const sourceReply = await resolveSourceReply(input, labels, previous, user, repository);
     if (sourceReply) return sourceReply;

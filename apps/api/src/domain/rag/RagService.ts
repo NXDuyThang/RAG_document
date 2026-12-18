@@ -11,7 +11,8 @@ import { answerDocumentIds as resolveAnswerDocumentIds } from "./answerSources";
 import { AgentLimitError, AgentSourcesChangedError, type ReadOnlyDocumentAgent } from "./ReadOnlyDocumentAgent";
 import { socialReply } from "./socialReplies";
 import { resolveConversation } from "./conversationContext";
-import { cleanSummarySourceLabels, documentSummaryScope, isProseSummary, summaryFormat, summaryName } from "./documentSummaryScope";
+import { cleanSummarySourceLabels, documentSummaryScope, isProseSummary, isSimpleSelectedDocumentSummary, summaryFormat, summaryName } from "./documentSummaryScope";
+import { SUMMARY_SOURCE_REQUEST } from "./sourceClarification";
 import { understandQuery } from "./queryUnderstanding";
 import { SemanticConversationPlanner, type PlannedQuery } from "./SemanticConversationPlanner";
 import { RagTrace } from "./RagTrace";
@@ -253,11 +254,17 @@ export class RagService {
     if (reference && !input.filters?.document_ids?.length && !documentSubject(input.question)) {
       const previous = anchor ?? (input.session_id ? await this.chats.findLatestBySession?.(user.id, input.session_id) : null);
       const ids = previous && previous.user_id === user.id && previous.session_id === input.session_id ? await resolveAnswerDocumentIds(previous, this.repository) ?? [] : [];
-      if (ids.length !== 1) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn vui lòng nêu tên hoặc mã tài liệu cần hỏi để mình trả lời đúng tài liệu.");
+      if (ids.length !== 1) {
+        if (understood.summary) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, SUMMARY_SOURCE_REQUEST, { query: input.question, filters: input.filters, pending_action: { kind: "document_summary", format: understood.table ? "table" : "prose" } });
+        return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, "Bạn vui lòng nêu tên hoặc mã tài liệu cần hỏi để mình trả lời đúng tài liệu.");
+      }
       input = { ...input, filters: { ...input.filters, document_ids: ids } };
     }
     let summaryDocuments: SearchDocument[] | undefined;
     if (understood.summary && this.repository.readDocumentChunks) {
+      if (!input.filters?.document_ids?.length && !planned && isSimpleSelectedDocumentSummary(input.question)) {
+        return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, SUMMARY_SOURCE_REQUEST, { query: input.question, filters: input.filters, pending_action: { kind: "document_summary", format: understood.table ? "table" : "prose" } });
+      }
       const available = await this.repository.findAuthorizedDocuments(await this.currentActor(user), input.filters ?? {});
       const requested = documentSummaryScope(input.question, available);
       if (requested.clarification) return this.noContext(input, user, sessionId, startedAt, [], retrievalConfig, requested.clarification, { query: input.question, filters: input.filters, pending_action: { kind: "document_summary", format: understood.table ? "table" : "prose", source_count: requested.sourceCount } });
@@ -578,6 +585,9 @@ export class RagService {
   }
 
   private async noContext(input: ExecutionInput, user: UserRecord, sessionId: string, startedAt: number, context: ContextChunk[], retrievalConfig: ChatRecordInput["retrieval_config"], answer = NO_CONTEXT_ANSWER, clarificationContext?: ConversationContext): Promise<RagResult> {
+    if (answer === NO_CONTEXT_ANSWER && input.filters?.document_ids?.length === 1) {
+      answer = "Mình chưa tìm thấy thông tin này trong tài liệu đang hỏi. Bạn có thể thử hỏi về một mục hoặc một chi tiết cụ thể trong tài liệu.";
+    }
     clarificationContext ??= input.conversation_context?.summary_task ? input.conversation_context : undefined;
     const latencyMs = Date.now() - startedAt;
     const record = await this.persistFor(input, { session_id: sessionId, user_id: user.id, question: input.original_question ?? input.question, answer, status: "NO_CONTEXT", ...(clarificationContext?.pending_action ? { conversation_context: clarificationContext } : {}), retrieved_chunk_ids: context.map((item) => item.candidate.key), citations: [], retrieval_config: retrievalConfig, latency_ms: latencyMs, created_at: new Date() });

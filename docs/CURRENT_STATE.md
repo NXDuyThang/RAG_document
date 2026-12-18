@@ -1,5 +1,11 @@
 # Current State
 
+## Phản hồi khi thiếu thông tin hoặc nguồn hỏi đáp
+
+Tab Hỏi đáp của tài liệu dùng tài liệu đang mở làm phạm vi tra cứu. Nếu bộ phân tích đề nghị làm rõ nguồn cho một câu hỏi nội dung, hệ thống thử truy xuất trong phạm vi đó. Yêu cầu chỉ đích danh tài liệu khác nhận hướng dẫn chuyển tài liệu. Kiểm tra quyền đọc và phiên bản vẫn thực hiện trước khi dùng nguồn.
+
+Hỏi đáp chung hỏi tên hoặc mã một lần khi người dùng yêu cầu tóm tắt mà chưa chỉ định nguồn. Nếu thông tin bổ sung chưa khớp đủ tài liệu được phép đọc, hệ thống báo kết quả tra cứu và chỉ đường đến kho. Người dùng có thể gửi mã đã sửa trong cùng hội thoại. Các ca hồi quy gồm tên nguồn do bộ phân tích suy diễn, mã không tồn tại, nguồn ngoài quyền và câu hỏi mới khi đang chờ bổ sung nguồn.
+
 ## CI/CD cho Akamai Linode (2026-12-18)
 
 Workflow GitHub Actions kiểm tra pull request và `main` bằng lint, typecheck, unit test, integration test và production build. Job production nhận commit đã kiểm tra qua SSH, chuyển sang release mới và quay về bản trước nếu kiểm tra HTTPS thất bại. Cấu hình VPS và GitHub nằm trong `docs/HANDOFF.md`.

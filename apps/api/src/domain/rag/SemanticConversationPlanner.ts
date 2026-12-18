@@ -10,7 +10,7 @@ import { answerDocumentIds } from "./answerSources";
 import { loadDocumentMetadata, matchesMetadata, normalizeMetadata, type MetadataSources, type MetadataQuestion } from "./metadataQuestions";
 import { isSimpleSelectedDocumentSummary, requestsDocumentSummary, requestsSummaryTable, summaryFormat, summaryName } from "./documentSummaryScope";
 import { understandQuery } from "./queryUnderstanding";
-import { sourceReplyLabels } from "./sourceClarification";
+import { sourceReplyLabels, SUMMARY_SOURCE_REQUEST, SUMMARY_SOURCE_UNAVAILABLE } from "./sourceClarification";
 import { socialReply } from "./socialReplies";
 import { DependencyUnavailableError } from "../../common/errors/httpErrors";
 import { DOCUMENT_SCOPE_NOTICE, explicitlyRequestsAnotherDocument, matchesSelectedDocumentReference } from "./documentQuestionScope";
@@ -61,6 +61,7 @@ Chỉ chọn action có trong schema: summarize_documents tóm tắt; query_docu
 Các action là công cụ chỉ đọc do backend kiểm tra và thực thi. Không tự trả số liệu, nghĩa mã, nội dung tài liệu, URL hoặc ID database.
 scope explicit: sources chứa riêng từng tên/mã đúng như người dùng cung cấp (không chứa 'tài liệu', 'cho tôi', không gộp nhiều nguồn). Backend đối chiếu danh mục theo quyền. Không tự sáng tạo tên/mã.
 scope current: ưu tiên nguồn trong selected_documents (tài liệu đang mở/được chọn), nếu không có mới dùng nguồn ở lượt trước. Khi selected_documents đã xác định nguồn, không hỏi lại tên tài liệu chỉ vì chưa có lịch sử. Câu như 'nội dung chính là gì', 'tóm tắt tài liệu này' hỏi về nguồn đang chọn. scope listed: positions là vị trí 1-based trong danh sách tài liệu đã trả. 'Ý/bước thứ hai' trong câu trả lời không phải tài liệu thứ hai: dùng current và viết question độc lập nêu ý đang hỏi.
+Khi đang mở một tài liệu, diễn giải câu hỏi theo nội dung của tài liệu đang mở. Các điều khoản, số liệu, mã phiếu, đối tượng và chủ đề người dùng nêu là từ khóa nội dung. Không đổi chúng thành tên nguồn. Chỉ chọn nguồn khác khi người dùng thực sự yêu cầu chuyển tài liệu.
 scope all: tìm/đếm theo toàn bộ phạm vi cho phép hoặc các bộ lọc; none: câu hỏi phổ thông, thống kê tài khoản/hệ thống, clarify hoặc unsupported.
 Khi câu hỏi độc lập có nội dung cụ thể về quy trình, chứng từ, lịch, số liệu hay sự cố nội bộ, hãy dùng query_documents với scope=all, sources=[] và positions=[] nếu người dùng chưa chọn hoặc chỉ đích danh tài liệu. Tìm tài liệu liên quan là nhiệm vụ của hệ thống truy xuất. Chỉ yêu cầu làm rõ khi thiếu nội dung cần hỏi hoặc tham chiếu không thể giải từ ngữ cảnh.
 Mã nhân viên, phiếu, giao dịch, sự cố hoặc tên được nhắc trong câu là từ khóa để tìm trong nội dung. Chỉ dùng chúng như tên/mã tài liệu khi người dùng chỉ rõ đó là tài liệu nguồn. Giữ nguyên các mã, điều kiện thời gian, số lượng và các vế của câu hỏi để truy xuất.
@@ -180,6 +181,9 @@ export class SemanticConversationPlanner {
     if (followup && !history.some(entry => entry.status === "CONVERSATION")) {
       return this.clarify(input, undefined, undefined, "Bạn muốn làm rõ nội dung nào? Hãy nêu lại câu hỏi hoặc ý cần giải thích; mình chưa có lượt trả lời phù hợp còn khả dụng để hỏi tiếp.");
     }
+    if (!selectedIds?.length && !state?.document_ids?.length && isSimpleSelectedDocumentSummary(input.question)) {
+      return this.clarify(input, { action: "summarize_documents", question: input.question, scope: "none", sources: [], positions: [], format: "prose", metadata_fields: [] }, state);
+    }
     const selectedSummary = selectedIds?.length === 1 && isSimpleSelectedDocumentSummary(input.question);
     const shortcut: SemanticPlan | undefined = selectedSummary
       ? { action: "summarize_documents", question: input.question, scope: "current", sources: [], positions: [], format: "prose", metadata_fields: [] }
@@ -221,23 +225,30 @@ export class SemanticConversationPlanner {
         account_status: "account_status" in parsed ? parsed.account_status ?? undefined : undefined,
         catalog_status: "catalog_status" in parsed ? parsed.catalog_status : undefined };
     } catch {
-      return { ...this.clarify(input, undefined, state, "Mình chưa xác định chắc yêu cầu. Bạn vui lòng nêu thao tác và tài liệu cần hỏi."), historySourceIds: [...historySources] };
+      return { ...this.clarify(input, undefined, state), historySourceIds: [...historySources] };
     }
     const actor = this.refreshActor ? await this.refreshActor() : user;
     if (historySources.size) {
       const allowed = await this.repository.findAuthorizedDocuments(actor, { document_ids: [...historySources] });
       if ([...historySources].some((id) => !allowed.some((doc) => doc.id === id && sourceVersions.get(id) === (doc.file_revision ?? 0)))) return this.clarify(input, undefined, undefined);
     }
-    const compiled = await this.compile(plan, input, actor, state, JSON.stringify({ question: input.question, history, state: promptState }));
+    let compiled = await this.compile(plan, input, actor, state, JSON.stringify({ question: input.question, history, state: promptState }));
+    if (selectedIds?.length === 1 && !followup && compiled.clarification && compiled.clarification !== DOCUMENT_SCOPE_NOTICE
+      && understandQuery(input.question, input.filters).intent !== "management"
+      && ["query_documents", "summarize_documents", "answer_general", "clarify"].includes(plan.action)) {
+      const action = plan.action === "summarize_documents" ? plan.action : "query_documents";
+      compiled = await this.compile({ action, question: input.question, scope: "current", sources: [], positions: [], format: "prose", metadata_fields: [] }, input, actor, state);
+    }
     return { ...compiled, ...(compiled.action === "answer_general" ? { question: historySources.size ? input.question : compiled.question } : { historySourceIds: [...historySources] }) };
   }
 
   // Resolve exact selection operators in the backend; open language still uses the planner.
   private async selectionPlan(input: RagInput, user: UserRecord, state?: ConversationContext): Promise<SemanticPlan | undefined> {
     const plain = normalizeMetadata(input.question).trim().replace(/[.!?]+$/u, "");
+    const summaryRequested = requestsDocumentSummary(input.question);
     const base: SemanticPlan = { action: "summarize_documents", question: input.question, scope: "explicit", sources: [], positions: [], format: requestsSummaryTable(input.question) ? "table" : state?.pending_action?.format ?? state?.summary_task?.format ?? "prose", metadata_fields: [] };
     if (/^liet ke (?:tat ca )?(?:cac )?tai lieu(?: trong he thong)?$/u.test(plain)) return { ...base, action: "list_documents", scope: "all" };
-    if (requestsDocumentSummary(input.question)) {
+    if (summaryRequested) {
       const range = plain.match(/\btu (?:so )?(\d+) den (?:so )?(\d+)$/u);
       if (range) {
         const from = Number(range[1]); const to = Number(range[2]);
@@ -245,28 +256,44 @@ export class SemanticConversationPlanner {
         return { ...base, scope: "listed", positions: Array.from({ length: to - from + 1 }, (_, index) => from + index), source_count: to - from + 1 };
       }
     }
-    if (!requestsDocumentSummary(input.question) && state?.pending_action?.kind !== "document_summary" && !state?.summary_task) return undefined;
+    if (!summaryRequested && (/[?!]/u.test(input.question) || (state?.pending_action?.kind !== "document_summary" && !state?.summary_task))) return undefined;
     const remainder = plain.replace(/^(?:(?:tao|lap) bang )?tom tat(?: lai)?\s*/u, "").replace(/^(?:cac )?tai lieu\s*/u, "");
     const labels = sourceReplyLabels(remainder);
     if (!labels?.length || labels.length > this.limits.maxSources) return undefined;
+    if (state?.pending_action?.kind === "document_summary") {
+      return { ...base, sources: labels, source_count: state.pending_action.source_count };
+    }
     const catalog = await this.repository.findAuthorizedDocuments(user, input.filters ?? {});
     // Require exact labels for shortcuts. Fuzzy and ambiguous names go through normal interpretation.
     if (!labels.every((label) => catalog.filter((doc) => summaryName(doc.title) === summaryName(label) || (doc.document_code && summaryName(doc.document_code) === summaryName(label))).length === 1)) return undefined;
-    return { ...base, sources: labels, source_count: state?.pending_action?.kind === "document_summary" ? state.pending_action.source_count : undefined };
+    return { ...base, sources: labels };
   }
 
-  private clarify(input: RagInput, plan?: SemanticPlan, state?: ConversationContext, message = "Bạn vui lòng nêu tên/mã từng tài liệu hoặc làm rõ thao tác muốn thực hiện."): PlannedQuery {
-    const pending: NonNullable<ConversationContext["pending_action"]> = plan?.action === "summarize_documents"
-      ? { kind: "document_summary", format: plan.format, source_count: plan.source_count ?? (plan.sources.length || undefined) }
+  private clarify(input: RagInput, plan?: SemanticPlan, state?: ConversationContext, message?: string): PlannedQuery {
+    if (input.filters?.document_ids?.length === 1) {
+      return { question: input.question, clarification: message ?? "Mình chưa xác định được nội dung bạn muốn tra trong tài liệu đang mở. Bạn có thể nêu chủ đề hoặc đoạn cần giải thích." };
+    }
+    if (state?.pending_action && !message) {
+      return { question: input.question, context: state, clarification: state.pending_action.kind === "document_summary" || plan?.action === "summarize_documents"
+        ? SUMMARY_SOURCE_UNAVAILABLE
+        : "Mình chưa xác định được yêu cầu từ thông tin vừa gửi. Bạn có thể mở tài liệu trong kho để hỏi theo nội dung hoặc bắt đầu một yêu cầu mới." };
+    }
+    const summary = plan?.action === "summarize_documents" || requestsDocumentSummary(input.question);
+    const pending: NonNullable<ConversationContext["pending_action"]> = summary
+      ? { kind: "document_summary", format: plan?.format ?? "prose", source_count: plan?.source_count ?? (plan?.sources.length || undefined) }
       : state?.pending_action ?? { kind: "semantic_request", format: plan?.format ?? "prose" };
-    return { question: input.question, clarification: message, context: { listed_document_ids: state?.listed_document_ids, summary_task: state?.summary_task, query: state?.pending_action ? state.query : input.question, filters: input.filters ?? state?.filters, pending_action: pending } };
+    return { question: input.question, clarification: message ?? (summary ? SUMMARY_SOURCE_REQUEST : "Bạn muốn tra nội dung nào? Hãy cho mình biết chủ đề hoặc tài liệu bạn đang tìm."), context: { listed_document_ids: state?.listed_document_ids, summary_task: state?.summary_task, query: state?.pending_action ? state.query : input.question, filters: input.filters ?? state?.filters, pending_action: pending } };
   }
 
   private async compile(plan: SemanticPlan, input: RagInput, user: UserRecord, state?: ConversationContext, grounding = input.question): Promise<PlannedQuery> {
     if (input.filters?.document_ids?.length === 1 && plan.sources.length) {
       const scoped = await this.repository.findAuthorizedDocuments(user, input.filters);
       const selected = scoped.find((doc) => doc.id === input.filters!.document_ids![0]);
-      if (selected && plan.sources.some((ref) => !matchesSelectedDocumentReference(ref, selected))) return { question: input.question, clarification: DOCUMENT_SCOPE_NOTICE };
+      const question = sourceWords(input.question);
+      if (selected && (requestsDocumentSummary(input.question) || /\bso sanh\b/u.test(question))
+        && plan.sources.some((ref) => !matchesSelectedDocumentReference(ref, selected) && question.includes(sourceWords(ref)))) {
+        return { question: input.question, clarification: DOCUMENT_SCOPE_NOTICE };
+      }
     }
     if (plan.action === "clarify") return this.clarify(input, plan, state);
     if (plan.action === "unsupported") return { action: plan.action, question: input.question, clarification: "Hỏi đáp chỉ tra cứu thông tin. Bạn hãy dùng chức năng quản lý tương ứng theo quyền được cấp." };
@@ -295,7 +322,9 @@ export class SemanticConversationPlanner {
     if (plan.shared && plan.action !== "list_documents" && plan.action !== "count_documents") return this.clarify(input, plan, state);
     if (account && input.filters?.document_ids?.length) return this.clarify(input, plan, state);
     if ((general || system) && Object.keys(input.filters ?? {}).length) return this.clarify(input, plan, state);
-    const filters: RagFilters = { ...(plan.scope === "current" ? state?.filters : {}), ...input.filters };
+    const usePreviousScope = plan.scope === "current"
+      || (plan.scope === "explicit" && plan.action === "summarize_documents" && state?.pending_action?.kind === "document_summary");
+    const filters: RagFilters = { ...(usePreviousScope ? state?.filters : {}), ...input.filters };
     if (general || account || system) {
       const understood = understandQuery("Nội dung", filters);
       understood.intent = general ? "general" : account ? "accounts" : "system_catalog";
@@ -372,6 +401,10 @@ export class SemanticConversationPlanner {
     if (plan.action === "document_relations") understood.agent = true;
     return { question, filters, understood, context: { query: question, filters, document_ids: filters.document_ids, listed_document_ids: state?.listed_document_ids }, action: plan.action };
   }
+}
+
+function sourceWords(value: string): string {
+  return ` ${(normalizeMetadata(value).match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
 }
 
 function matchReference(ref: string, documents: SearchDocument[]) {

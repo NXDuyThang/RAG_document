@@ -47,12 +47,14 @@ test("failed remote calls do not fall back to an extra local planner call", asyn
   expect(f.llm.complete).not.toHaveBeenCalled();
 });
 
-test("rejects a remote plan naming an unauthorized source", async () => {
+test("keeps the answer in the selected document when a remote plan proposes an unauthorized source", async () => {
   const f = await fixture();
   f.complete.mockResolvedValue(JSON.stringify({ action: "query_documents", question: "Nội dung", scope: "explicit", sources: ["PB.02"] }));
   const response = await f.ask("Giải thích nội dung giúp tôi");
   expect(response.status).toBe(200);
-  expect(f.llm.complete).not.toHaveBeenCalled();
+  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+  expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toMatch(/PB\.02|Nội dung tuyệt mật/u);
+  expect(f.repository.candidateCalls.every(ids => ids.length === 1 && ids[0] === f.repository.documents[0]!.id)).toBe(true);
   expect(JSON.stringify(response.body)).not.toContain("Nội dung tuyệt mật");
 });
 

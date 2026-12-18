@@ -138,10 +138,12 @@ test("checks semantic source labels against the fixed selection even without an 
   expect(f.llm.complete).toHaveBeenCalledTimes(1);
 });
 
-test("a simple summary without an explicit selection still uses interpretation", async () => {
+test("a simple summary without a source asks one focused question before calling a model", async () => {
   const f = fixture([], { action: "clarify", question: "Tóm tắt", scope: "none" });
-  await f.planner.resolve({ question: "Tóm tắt" }, user, null);
-  expect(f.llm.complete).toHaveBeenCalledTimes(1);
+  const result = await f.planner.resolve({ question: "Tóm tắt" }, user, null);
+  expect(result.clarification).toContain("Bạn muốn tóm tắt tài liệu nào?");
+  expect(result.context?.pending_action?.kind).toBe("document_summary");
+  expect(f.llm.complete).not.toHaveBeenCalled();
 });
 
 test("multiple selected sources do not use the single-document fast path", async () => {

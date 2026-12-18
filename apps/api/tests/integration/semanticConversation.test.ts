@@ -43,6 +43,42 @@ test("provides pending task/history to the model and resumes from source codes",
   expect(f.chats.records.at(-1)?.conversation_context?.pending_action).toBeUndefined();
 });
 
+test.each([
+  plan("clarify"),
+  plan("answer_general"),
+  plan("query_documents", { scope: "explicit", sources: ["phiếu BG451"], question: "Nội dung phiếu BG451" }),
+])("answers inside the open document even when interpretation asks for a source or invents a source %#", async (interpretation) => {
+  const f = await fixture([interpretation]);
+  const id = f.repository.documents[0]!.id;
+  const response = await f.ask("Sau khi gửi phiếu BG451 thì ai xác nhận?", f.userBToken, { document_ids: [id] });
+  expect(response.status).toBe(200);
+  expect(response.body.data.status).toBe("COMPLETED");
+  expect(response.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([id]);
+  expect(f.repository.candidateCalls.every(ids => ids.length === 1 && ids[0] === id)).toBe(true);
+  expect(f.llm.complete.mock.calls.at(-1)?.[0].userPrompt).toContain("Sau khi gửi phiếu BG451 thì ai xác nhận?");
+});
+
+test.each(["KHONG-TON-TAI", "PB.02"])("asks once, reports a source it cannot read without disclosing it, then accepts a corrected code (%s)", async (code) => {
+  const f = await fixture([]);
+  const first = await f.ask("Tóm tắt tài liệu", f.userAToken);
+  expect(first.body.data).toMatchObject({ status: "NO_CONTEXT", answer: expect.stringContaining("Bạn muốn tóm tắt tài liệu nào?") });
+  const missing = await f.ask(code, f.userAToken);
+  expect(missing.body.data).toMatchObject({ status: "NO_CONTEXT", answer: expect.stringContaining("chưa tìm thấy đủ tài liệu"), citations: [] });
+  expect(missing.body.data.answer).not.toContain("baocao");
+  expect(f.llm.complete).not.toHaveBeenCalled();
+  const success = await f.ask("PUB.01", f.userAToken);
+  expect(success.body.data.status).toBe("COMPLETED");
+  expect(f.chats.records.at(-1)?.conversation_context?.pending_action).toBeUndefined();
+});
+
+test("interprets a new question instead of treating its text as a source for a pending summary", async () => {
+  const f = await fixture([plan("query_documents", { question: "Ai xác nhận lệnh chi?" })]);
+  await f.ask("Tóm tắt tài liệu");
+  const response = await f.ask("Ai xác nhận lệnh chi?");
+  expect(response.body.data.status).toBe("COMPLETED");
+  expect(f.chats.records.at(-1)?.conversation_context?.pending_action).toBeUndefined();
+});
+
 test("retains list order and narrows a following request to the second real document", async () => {
   const f = await fixture([plan("list_documents", { category: "Quy trình" }), plan("query_documents", { scope: "listed", positions: [2], question: "Giải thích nội dung của tài liệu thứ hai" })]);
   const list = await f.ask("Các bản trong danh mục Quy trình, đưa danh sách giúp mình");
@@ -75,10 +111,12 @@ test.each(["PB.02", "MISSING.99", "64c000000000000000000002"])("does not resolve
   expect(f.llm.complete).toHaveBeenCalledTimes(1);
 });
 
-test("preserves caller filters even when the model requests a source outside them", async () => {
+test("summarizes only the selected source when the model invents another source", async () => {
   const f = await fixture([plan("summarize_documents", { scope: "explicit", sources: ["PB.02"] })]);
-  const result = await f.ask("Mình cần bản gọn", f.userBToken, { document_ids: [f.repository.documents[0]!.id] });
-  expect(result.body.data.status).toBe("NO_CONTEXT");
+  const id = f.repository.documents[0]!.id;
+  const result = await f.ask("Mình cần bản gọn", f.userBToken, { document_ids: [id] });
+  expect(result.body.data.status).toBe("COMPLETED");
+  expect(result.body.data.citations.map((item: { document_id: string }) => item.document_id)).toEqual([id]);
   expect(f.embeddings.embedBatch).not.toHaveBeenCalled();
 });
 
