@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { BookmarkedDocumentDto, RecentlyOpenedDocumentDto } from "@document-rag/contracts";
 import { formatDocumentDate } from "./documentView";
 import DocumentBookmarkButton from "./DocumentBookmarkButton";
+import DocumentShareDialog from "./DocumentShareDialog";
 import { documentBookmarksChangedEvent, notifyDocumentBookmarksChanged } from "./documentBookmarks";
 import { documentsChangedEvent } from "./documentEvents";
 
@@ -86,7 +87,10 @@ export default function RecentlyOpenedDocuments({ admin = false, view }: { admin
           <span className={`document-file-type ${document.file_type.toLowerCase()}`}>{document.file_type}</span>
           <a href={`${admin ? "/admin" : ""}/documents/${document.id}`}><strong>{document.title}</strong><small>{document.document_code ?? "Không có mã"}</small></a>
           <time dateTime={timestamp}>{"recently_opened_at" in document ? "Mở " : "Đánh dấu "}{formatDocumentDate(timestamp)}</time>
-          <DocumentBookmarkButton documentId={document.id} title={document.title} bookmarked={bookmarked} busy={busyId === document.id} onToggle={() => toggleBookmark(document)} />
+          <div className="document-list-actions">
+            {document.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={document.id} token={sessionStorage.getItem("access_token") ?? ""} canCreatePublic={admin} accessLevel={document.access_level} listTitle={document.title} />}
+            <DocumentBookmarkButton documentId={document.id} title={document.title} bookmarked={bookmarked} busy={busyId === document.id} onToggle={() => toggleBookmark(document)} />
+          </div>
         </article>;
       })}
     </div>}

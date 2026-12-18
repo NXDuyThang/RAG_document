@@ -117,7 +117,7 @@ apps/api/src/domain/rag/elaborationFollowup.ts: grammar hẹp cho yêu cầu m�
 
 - profile/page.tsx: bỏ thẻ CCCD, IdentityImage và copy các trường CCCD vào state; giữ thông tin cá nhân/avatar/password.
 - DocumentSubmissions.tsx: /auth/me lấy phòng ban USER hiện hành; select controlled ưu tiên chỉnh sửa/lựa chọn chủ động, chỉ dùng mặc định khi tạo mới và phòng ban ACTIVE.
-- WorkspaceLayoutProps.pageActions: đặt thao tác cấp trang cạnh tiêu đề; admin/users dùng để đặt BulkUserCreate, styles.css hỗ trợ responsive và giữ dialog trong main.
+- WorkspaceLayoutProps.pageActions: đặt thao tác cấp trang cạnh tiêu đề; admin/users mở `UserCreateDialog` từ đây để modal dùng được trên điện thoại.
 
 ## Thông báo và TXT context — 2026-12-05
 
@@ -132,7 +132,8 @@ apps/api/src/domain/rag/elaborationFollowup.ts: grammar hẹp cho yêu cầu m�
 ## Bulk users — 2026-12-04
 
 - AuthService.createUsersBulk + POST /users/bulk trong authRoutes: băm/lưu tuần tự qua UserRepository, quyền hiện hành, kết quả từng dòng. MongoUserRepository/index users không đổi.
-- components/BulkUserCreate.tsx: form native modal từ trang Admin Tài khoản, role/phòng ban chung, preview/kết quả và giữ dòng lỗi. Đặt trong main để modal không bị ẩn theo menu mobile.
+- `components/UserCreateDialog.tsx` dùng một modal cho tạo đơn lẻ và tạo hàng loạt, có xem trước và giữ các dòng chưa tạo. `components/bulkUserInput.ts` đọc CSV/TSV và đối chiếu giới hạn số dòng với API.
+- Kho tài liệu User/Admin và kệ tài liệu gần đây/đã đánh dấu dùng lại `components/DocumentShareDialog.tsx` cho thao tác chia sẻ tại danh sách.
 - components/bulkUserInput.ts: đọc/ghiTSV, giữ password nguyên vẹn và validate giới hạn/cột.
 - integration/bulkUsers.test.ts + unit/bulkUserInput.test.ts: persistence/login/hash, schema/role/replay/concurrency/revocation/audit/DB/rate và parser.
 - profile/page.tsx: bỏ nút, dialog, state/handler upload CCCD; giữ card căn cước chỉ đọc.

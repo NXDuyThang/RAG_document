@@ -34,10 +34,9 @@ html[data-theme="light"] :is(.workspace,.public-document-page) .document-audio-c
 html[data-theme="light"] .public-document-page :is(.public-content-tools,.public-content-panel-close,.document-ai-summary-heading > span,.public-links-empty) .standard-icon,
 html[data-theme="light"] .share-dialog :is(.share-dialog-close,.share-preview-link,.share-inline-action) .standard-icon,
 html[data-theme="light"] .login-wrapper :is(.password-visibility-btn,.login-home-link,.remembered-account-select,.remembered-account-remove) .standard-icon { color: var(--theme-link); }
-html[data-theme="light"] .workspace .document-bookmark-button { color: var(--theme-link); background: var(--ws-surface); border-color: var(--ws-line); }
-html[data-theme="light"] .workspace .document-bookmark-button:is(.active,:hover:not(:disabled)) { color: #92400e; background: #fef3c7; border-color: #b45309; }
+html[data-theme="light"] .workspace .document-bookmark-button { color: var(--theme-link); }
+html[data-theme="light"] .workspace .document-bookmark-button:is(.active,:hover:not(:disabled)) { color: #92400e; }
 html[data-theme="light"] .workspace .document-bookmark-button .standard-icon { color: inherit; }
-html[data-theme="light"] .workspace .document-bookmark-button[aria-pressed="true"] .animated-icon { outline-color: #b45309; }
 html[data-theme="light"] :is(.workspace,.landing-page,.login-wrapper) { color-scheme: light; }
 html[data-theme] body { background: var(--ws-canvas); }
 html[data-theme="light"] .workspace .brand { color: var(--ws-text); }

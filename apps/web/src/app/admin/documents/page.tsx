@@ -7,7 +7,7 @@ import DocumentReloadButton from "../../../components/DocumentReloadButton";
 import WorkspaceFormDialog from "../../../components/WorkspaceFormDialog";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
-import type { ProcessingProgressDto } from "@document-rag/contracts";
+import type { DocumentDto, ProcessingProgressDto } from "@document-rag/contracts";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
 import DocumentViewToggle from "../../../components/DocumentViewToggle";
@@ -17,12 +17,13 @@ import { documentMasterDataPresentation } from "../../../components/documentMast
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../../components/documentView";
 import { documentFileTypePresentation } from "../../../components/documentPresentation";
 import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
+import DocumentShareDialog from "../../../components/DocumentShareDialog";
 import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 import { notifyDocumentsChanged } from "../../../components/documentEvents";
 import { requestDocumentUpload } from "../../../components/documentUpload";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null; id: string; title: string; status: string; processing_progress?: ProcessingProgressDto | null; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string }
+interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null; id: string; title: string; status: string; processing_progress?: ProcessingProgressDto | null; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string; access_level: DocumentDto["access_level"] }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 
 function MultiSelect({ name, options, disabled }: { name: string, options: {id: string, label: string}[], disabled: boolean }) {
@@ -243,6 +244,7 @@ export default function AdminDocumentsPage() {
           return (
             <div className="card" key={item.id}>
               <div className="card-actions">
+                {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic accessLevel={item.access_level} listTitle={item.title} />}
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 <button className="icon-btn" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}>
                   <AnimatedIcon name="trash" size={20} />
@@ -272,6 +274,7 @@ export default function AdminDocumentsPage() {
               <td>{formatDocumentDate(item.updated_at)}</td>
               <td><DocumentProcessingStatus status={item.status} progress={item.processing_progress} /></td>
               <td><div className="document-list-actions">
+                {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic accessLevel={item.access_level} listTitle={item.title} />}
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 {item.status === "FAILED" && <DocumentReloadButton onReload={() => retry(item.id)} label="Xử lý lại" busyLabel="Đang gửi…" ariaLabel={`Xử lý lại ${item.title}`} />}
                 <button className="icon-btn" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}><AnimatedIcon name="trash" size={20} /></button>

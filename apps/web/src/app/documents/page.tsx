@@ -16,6 +16,7 @@ import { documentMasterDataPresentation } from "../../components/documentMasterD
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../components/documentView";
 import { documentFileTypePresentation } from "../../components/documentPresentation";
 import DocumentBookmarkButton from "../../components/DocumentBookmarkButton";
+import DocumentShareDialog from "../../components/DocumentShareDialog";
 import { useDocumentBookmarks } from "../../components/documentBookmarks";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
@@ -110,7 +111,11 @@ export default function DocumentsPage() {
           {documents.map((item) => {
             const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);
             return <div className="card" key={item.id}>
-              <div className="card-actions"><DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} /><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button></div>
+              <div className="card-actions">
+                {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
+                <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
+                <button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button>
+              </div>
               <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <ValidityBadge period={item.validity} />
@@ -129,7 +134,11 @@ export default function DocumentsPage() {
               <td>{formatDocumentFileSize(item.file_size)}</td>
               <td>{formatDocumentDate(item.updated_at)}</td>
               <td><span className="badge active">{item.access_level}</span></td>
-              <td><div className="document-list-actions"><DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} /><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button></div></td>
+              <td><div className="document-list-actions">
+                {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
+                <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
+                <button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button>
+              </div></td>
             </tr>)}</tbody>
           </table>
         </div>}
@@ -140,6 +149,7 @@ export default function DocumentsPage() {
               <div className="repository-search-result-heading">
                 <a href={`/documents/${item.document_id}`}>{item.title}</a>
                 <span>{item.match_type === "CHUNK" ? "Nội dung" : "Tên / mô tả"}</span>
+                <DocumentShareDialog apiBase={apiBase} documentId={item.document_id} token={token} canCreatePublic={false} listTitle={item.title} />
               </div>
               <div className="repository-search-result-meta">
                 {item.document_code && <span>Mã: {item.document_code}</span>}

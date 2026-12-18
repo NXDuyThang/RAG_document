@@ -2,14 +2,21 @@ import { MAX_BULK_USERS } from "@document-rag/contracts";
 
 export interface BulkUserRow { username: string; display_name: string; password: string; email?: string }
 const decodeCell = (value: string) => value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1).replace(/""/gu, '"') : value;
+const header = ["username", "display_name", "password", "email"];
 
 /** Plain Excel/TSV rows; passwords retain their exact spaces and Unicode. */
-export function parseBulkUserInput(text: string): BulkUserRow[] {
+export function parseBulkUserInput(text: string, format: "tsv" | "csv" = "tsv", allowHeader = false): BulkUserRow[] {
   const rows: BulkUserRow[] = [];
-  for (const [index, line] of text.replace(/\r\n?/gu, "\n").split("\n").entries()) {
+  let firstRecord = true;
+  for (const [index, line] of text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n").split("\n").entries()) {
     if (!line.trim()) continue;
-    const cells = line.split("\t").map(decodeCell);
-    if (cells.length < 3 || cells.length > 4) throw new Error(`Dòng ${index + 1}: cần 3 hoặc 4 cột, ngăn bằng Tab (sao chép từ Excel).`);
+    const cells = format === "csv" ? parseCsvLine(line, index + 1) : line.split("\t").map(decodeCell);
+    const isHeader = firstRecord && allowHeader && (cells.length === 3 || cells.length === 4) && cells.every((cell, column) => cell.trim().toLowerCase() === header[column]);
+    firstRecord = false;
+    if (isHeader) continue;
+    if (cells.length < 3 || cells.length > 4 || cells.some(cell => cell.includes("\t"))) {
+      throw new Error(`Dòng ${index + 1}: cần 3 hoặc 4 cột ngăn bằng ${format === "csv" ? "dấu phẩy" : "Tab"}, không dùng Tab trong nội dung ô.`);
+    }
     const [username = "", name = "", password = "", email = ""] = cells;
     if (!/^[a-z0-9._-]{3,64}$/iu.test(username.trim())) throw new Error(`Dòng ${index + 1}: tên đăng nhập cần 3–64 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.`);
     if (!name.trim() || name.trim().length > 200) throw new Error(`Dòng ${index + 1}: họ tên cần từ 1 đến 200 ký tự.`);
@@ -20,6 +27,17 @@ export function parseBulkUserInput(text: string): BulkUserRow[] {
   }
   if (!rows.length) throw new Error("Hãy nhập ít nhất một tài khoản.");
   return rows;
+}
+
+function parseCsvLine(line: string, row: number): string[] {
+  const fields: string[] = [];
+  const field = /(?:"((?:[^"]|"")*)"|([^",]*))(,|$)/gyu;
+  for (;;) {
+    const match = field.exec(line);
+    if (!match) throw new Error(`Dòng ${row}: dấu ngoặc kép không hợp lệ hoặc ô chứa xuống dòng.`);
+    fields.push(match[1]?.replace(/""/gu, '"') ?? match[2] ?? "");
+    if (match[3] !== ",") return fields;
+  }
 }
 
 export function formatBulkUserInput(rows: BulkUserRow[]): string {

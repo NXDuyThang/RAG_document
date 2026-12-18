@@ -1,5 +1,13 @@
 # Current State
 
+## Chia sẻ từ kho tài liệu và thêm tài khoản
+
+Tài liệu READY có nút chia sẻ ở thẻ, dòng và kệ cá nhân. Hộp thoại dùng quyền chia sẻ hiện có. Nút đánh dấu hiển thị biểu tượng với màu trạng thái và giữ chỉ báo khi dùng bàn phím.
+
+Trang Tài khoản mở một hộp thoại cho thêm từng tài khoản hoặc thêm hàng loạt. Nhập CSV/TSV UTF-8 được xác thực và xem trước ở trình duyệt, rồi gửi dữ liệu qua API hiện có. Tệp nhập giới hạn 100 KiB và tối đa 50 tài khoản mỗi lần.
+
+Lint, typecheck, 1.499 unit test, 729 integration test và production build đã đạt. Kiểm tra trình duyệt với API mô phỏng bao gồm nút chia sẻ ở lưới và danh sách, quyền chia sẻ của User/Admin, tạo tài khoản đơn, nhập CSV và giữ dòng bị trùng.
+
 ## Giao diện điện thoại và bảo vệ HTTP
 
 Workspace điện thoại có thanh truy cập nhanh, menu cho các trang còn lại, tiêu đề gọn và vùng bấm phù hợp thao tác chạm. Trang hỏi đáp ưu tiên khung hội thoại và cho mở lịch sử theo yêu cầu. Desktop giữ thanh điều hướng bên trái.

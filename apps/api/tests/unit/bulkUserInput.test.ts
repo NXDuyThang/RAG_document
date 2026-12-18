@@ -19,3 +19,16 @@ test("enforces the same batch limit as the API", () => {
   expect(parseBulkUserInput(rows)).toHaveLength(MAX_BULK_USERS);
   expect(() => parseBulkUserInput(rows + "\nextra\tName\tpassWord123")).toThrow();
 });
+
+test("imports UTF-8 CSV headers, quoted commas, escaped quotes and exact passwords", () => {
+  const csv = '\uFEFFusername,display_name,password,email\r\nUser01,"Nguyễn, Văn A","  pass,""word""123  ",\r\n';
+  const rows = parseBulkUserInput(csv, "csv", true);
+  expect(rows).toEqual([{ username: "user01", display_name: "Nguyễn, Văn A", password: '  pass,"word"123  ' }]);
+  expect(parseBulkUserInput(formatBulkUserInput(rows))).toEqual(rows);
+});
+
+test("imports TSV headers and rejects invalid CSV records", () => {
+  expect(parseBulkUserInput("username\tdisplay_name\tpassword\nuser01\tNguyễn Văn A\tpassWord123", "tsv", true)).toHaveLength(1);
+  expect(() => parseBulkUserInput('user01,"missing quote,passWord123', "csv", true)).toThrow(/ngoặc kép/);
+  expect(() => parseBulkUserInput("username,display_name,password,email", "csv", true)).toThrow(/ít nhất/);
+});

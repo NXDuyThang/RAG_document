@@ -2,7 +2,7 @@
 
 import AnimatedIcon from "./AnimatedIcon";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DocumentAudioResponse } from "@document-rag/contracts";
 
@@ -23,7 +23,10 @@ interface ShareStatus {
   created_at: string | null;
 }
 
-export default function DocumentShareDialog({ apiBase, documentId, token, canCreatePublic, accessLevel }: { apiBase: string; documentId: string; token: string; canCreatePublic: boolean; accessLevel?: string }) {
+export default function DocumentShareDialog({ apiBase, documentId, token, canCreatePublic, accessLevel, listTitle }: { apiBase: string; documentId: string; token: string; canCreatePublic: boolean; accessLevel?: string; listTitle?: string }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState<"INTERNAL" | "PUBLIC">("INTERNAL");
   const [status, setStatus] = useState<ShareStatus>({ active: false, can_manage: true, short_code: null, allow_download: false, expires_at: null, created_at: null });
@@ -73,6 +76,13 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
     }).catch(() => undefined);
     return () => controller.abort();
   }, [apiBase, canCreatePublic, documentId, open, refresh, token]);
+
+  useEffect(() => {
+    if (!open) return;
+    const opener = trigger.current;
+    closeButton.current?.focus();
+    return () => { if (opener?.isConnected) opener.focus(); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -128,10 +138,10 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
   }
 
   return <>
-    <button type="button" className="doc-share" title="Chia sẻ tài liệu" aria-label="Chia sẻ tài liệu" onClick={() => { setOpen(true); setStatusReady(false); setMessage(""); setError(""); }}><AnimatedIcon name="share" size={19} /></button>
+    <button ref={trigger} type="button" className={listTitle ? "document-share-button" : "doc-share"} title="Chia sẻ tài liệu" aria-label={listTitle ? `Chia sẻ ${listTitle}` : "Chia sẻ tài liệu"} aria-haspopup="dialog" onClick={() => { setOpen(true); setAudience("INTERNAL"); setStatusReady(false); setMessage(""); setError(""); }}><AnimatedIcon name="share" size={19} /></button>
     {open && createPortal(<div className="share-dialog-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
-      <section className="share-dialog-modal share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
-        <div className="share-dialog-heading"><h3 id="share-dialog-title">Chia sẻ tài liệu</h3><button type="button" className="share-dialog-close" onClick={() => setOpen(false)} disabled={busy} aria-label="Đóng cửa sổ chia sẻ"><AnimatedIcon name="close" size={20} /></button></div>
+      <section className="share-dialog-modal share-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+        <div className="share-dialog-heading"><h3 id={`${id}-title`}>Chia sẻ tài liệu</h3><button ref={closeButton} type="button" className="share-dialog-close" onClick={() => setOpen(false)} disabled={busy} aria-label="Đóng cửa sổ chia sẻ"><AnimatedIcon name="close" size={20} /></button></div>
         <p className="share-dialog-description">Chọn người được xem và các phiên bản được chia sẻ.</p>
         <fieldset className="share-audience"><legend>Ai có thể xem?</legend>
           <label className={audience === "INTERNAL" ? "is-selected" : ""}><input type="radio" name="share-audience" checked={audience === "INTERNAL"} onChange={() => setAudience("INTERNAL")} /><span><strong>Chỉ người trong hệ thống</strong><small>Đăng nhập và có quyền xem tài liệu</small></span></label>
@@ -144,7 +154,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
           <label className="share-checkbox"><input type="checkbox" checked disabled readOnly /> Xem nội dung</label>
           <label className="share-checkbox"><input type="checkbox" checked={allowDownload} onChange={(event) => setAllowDownload(event.target.checked)} /> Cho phép tải bản gốc</label>
           <label className="share-checkbox"><input type="checkbox" checked={allowAudio && audioReady} disabled={!audioReady || !canManageAudio} onChange={(event) => { setAllowAudio(event.target.checked); if (!event.target.checked) setAllowAudioDownload(false); }} /> Nghe phiên bản âm thanh đã lưu</label>
-          {!audioReady && <p className="share-dialog-note">Chưa có phiên bản âm thanh hiện tại.{canGenerateAudio && <button type="button" className="share-inline-action" onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent("document-audio-open", { detail: documentId })); }}>Tạo phiên bản âm thanh <AnimatedIcon name="arrow" size={20} /></button>}</p>}
+          {!audioReady && <p className="share-dialog-note">Chưa có phiên bản âm thanh hiện tại.{canGenerateAudio && !listTitle && <button type="button" className="share-inline-action" onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent("document-audio-open", { detail: documentId })); }}>Tạo phiên bản âm thanh <AnimatedIcon name="arrow" size={20} /></button>}</p>}
           <label className="share-checkbox"><input type="checkbox" checked={allowAudioDownload && allowAudio && audioReady} disabled={!allowAudio || !audioReady || !canManageAudio} onChange={(event) => setAllowAudioDownload(event.target.checked)} /> Cho phép tải phiên bản âm thanh (từng phần)</label>
           {!canManageAudio && <p className="share-dialog-note">Quyền chia sẻ phiên bản âm thanh do người quản lý quyết định.</p>}
           </div>
@@ -153,7 +163,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
           {expiry === "CUSTOM" && <label>Ngày hết hạn<input type="date" min={shareExpiryDate(new Date())} max="9999-12-31" value={customExpiry} onChange={(event) => setCustomExpiry(event.target.value)} /></label>}
           </div>
         </>}
-        <div className="share-link-block"><label htmlFor="document-share-url">Liên kết chia sẻ</label><div className="share-link-row"><input id="document-share-url" value={shareUrl} readOnly placeholder={audience === "PUBLIC" ? "Tạo liên kết để hiển thị URL" : undefined} onFocus={(event) => event.currentTarget.select()} /><button type="button" className="btn-submit" disabled={!shareUrl} onClick={() => void copy()}>Sao chép</button></div></div>
+        <div className="share-link-block"><label htmlFor={`${id}-url`}>Liên kết chia sẻ</label><div className="share-link-row"><input id={`${id}-url`} value={shareUrl} readOnly placeholder={audience === "PUBLIC" ? "Tạo liên kết để hiển thị URL" : undefined} onFocus={(event) => event.currentTarget.select()} /><button type="button" className="btn-submit" disabled={!shareUrl} onClick={() => void copy()}>Sao chép</button></div></div>
         {audience === "PUBLIC" && publicUrl && <a href={publicUrl} target="_blank" rel="noreferrer" className="share-preview-link"><span><strong>Xem trước trang chia sẻ</strong><small>Mở trang dành cho người có liên kết</small></span><AnimatedIcon name="arrow" size={20} /></a>}
         {audience === "PUBLIC" && canCreatePublic && <>
           {(status.document_access_level ?? accessLevel) && (status.document_access_level ?? accessLevel) !== "PUBLIC" && <p className="share-dialog-note">Tài liệu đang giới hạn {(status.document_access_level ?? accessLevel) === "DEPARTMENT" ? "theo phòng ban" : "theo cá nhân hoặc nhóm được chỉ định"}. Chỉ duyệt nếu nội dung được phép cung cấp cho người ngoài hệ thống.</p>}

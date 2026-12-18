@@ -5,7 +5,7 @@ import type { UserDto } from "@document-rag/contracts";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
 import AdminLayout from "../../../components/AdminLayout";
-import BulkUserCreate from "../../../components/BulkUserCreate";
+import UserCreateDialog from "../../../components/UserCreateDialog";
 import { ControlIcon } from "../../../components/ControlIcon";
 import styles from "../directory.module.css";
 
@@ -42,7 +42,7 @@ export default function UsersPage() {
 
   function applySearch(event: FormEvent) { event.preventDefault(); setPage(1); setSubmittedQuery(query.trim()); }
 
-  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users" pageActions={<BulkUserCreate apiBase={apiBase} departments={departments} onCreated={load} />}>
+  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users" pageActions={<UserCreateDialog apiBase={apiBase} departments={departments} onCreated={load} />}>
     <form className={styles.filters} onSubmit={applySearch} aria-label="Tìm và lọc tài khoản">
       <div className={styles.search}>
         <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email hoặc tên đăng nhập" maxLength={200} /></label>

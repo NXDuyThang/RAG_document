@@ -1,5 +1,9 @@
 # Handoff
 
+## Nhập tài khoản từ tệp
+
+Mở **Tài khoản → Thêm tài khoản → Thêm hàng loạt**. Chọn CSV phân cách bằng dấu phẩy hoặc TSV, mã hóa UTF-8, tối đa 100 KiB và 50 tài khoản. Thứ tự cột là `username,display_name,password,email`, trong đó email tùy chọn. Có thể có hàng tiêu đề cùng tên cột. Chọn vai trò và phòng ban, kiểm tra phần xem trước rồi xác nhận. Mỗi tài khoản nằm trên một dòng. Thông tin trong tệp được đọc ở trình duyệt và dùng API thêm tài khoản hiện có.
+
 ## Giao diện điện thoại và bảo vệ HTTP
 
 Chạy với Node.js 22 trở lên và cài từ lockfile. Kiểm tra `WEB_ORIGIN` trùng origin công khai khi web gọi API khác origin. Trong cấu hình Linode, Nginx và API cùng máy, proxy gọi API qua loopback. Nginx phải ghi đè `X-Forwarded-For` và `X-Forwarded-Proto` như mẫu. Chỉ cho Nginx truy cập API từ phía mạng công khai.
