@@ -1,4 +1,4 @@
-import { buildDocumentListQuery, buildDocumentSearchQuery, countActiveDocumentFilters, emptyDocumentListFilters, isDefaultDocumentListFilters, shouldShowDocumentFilterReset } from "../../../web/src/components/documentListFilters";
+import { buildDocumentListQuery, buildDocumentSearchQuery, clearDocumentFilterFacets, countActiveDocumentFilters, countDocumentFilterFacets, emptyDocumentListFilters, isDefaultDocumentListFilters, shouldShowDocumentFilterReset } from "../../../web/src/components/documentListFilters";
 import { buildDocumentSearchSources, documentHighlightQuery, searchDocumentSources } from "../../../web/src/components/documentSearchQuery";
 import { FILE_TYPE_FILTER_GROUPS, FILE_TYPES } from "@document-rag/contracts";
 
@@ -36,6 +36,17 @@ describe("document list filter query", () => {
       emptyDocumentListFilters,
       { ...emptyDocumentListFilters, query: "quy trình" }
     )).toBe(true);
+  });
+
+  it("clears facets without clearing the keyword or resetting the sort", () => {
+    const filters = {
+      ...emptyDocumentListFilters, query: "Quy trình", sortBy: "title" as const, sortOrder: "asc" as const,
+      departmentId: "department", categoryId: "category", status: "READY", fileTypeGroup: "PDF" as const,
+    };
+    expect(countDocumentFilterFacets(filters)).toBe(4);
+    const cleared = clearDocumentFilterFacets(filters);
+    expect(cleared).toEqual({ ...emptyDocumentListFilters, query: "Quy trình", sortBy: "title", sortOrder: "asc" });
+    expect(countDocumentFilterFacets(cleared)).toBe(0);
   });
 
   it("treats recent and bookmarked documents as exclusive personal views", () => {

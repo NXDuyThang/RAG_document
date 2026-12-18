@@ -8,10 +8,11 @@ import AnimatedIcon from "../../components/AnimatedIcon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SearchResponse, SearchResultDto } from "@document-rag/contracts";
 import DocumentFiltersPanel from "../../components/DocumentFiltersPanel";
+import DocumentSearchEmpty from "../../components/DocumentSearchEmpty";
 import DocumentViewToggle from "../../components/DocumentViewToggle";
 import RecentlyOpenedDocuments from "../../components/RecentlyOpenedDocuments";
 import UserLayout from "../../components/UserLayout";
-import { buildDocumentListQuery, buildDocumentSearchQuery, DocumentListFilterValues, emptyDocumentListFilters, readPersonalDocumentView } from "../../components/documentListFilters";
+import { buildDocumentListQuery, buildDocumentSearchQuery, clearDocumentFilterFacets, countDocumentFilterFacets, DocumentListFilterValues, emptyDocumentListFilters, readPersonalDocumentView } from "../../components/documentListFilters";
 import { documentMasterDataPresentation } from "../../components/documentMasterDataPresentation";
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../components/documentView";
 import { documentFileTypePresentation } from "../../components/documentPresentation";
@@ -35,7 +36,7 @@ export default function DocumentsPage() {
   const [searchMeta, setSearchMeta] = useState<SearchMeta>({ page: 1, limit: 20, total: 0, total_matches: 0, total_documents: 0, total_occurrences: 0, total_pages: 0 });
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
-  const [loading,setLoading]=useState(false),[downloading,setDownloading]=useState(false);
+  const [loading,setLoading]=useState(true),[downloading,setDownloading]=useState(false);
   const busy=loading||downloading;
   const [reload,setReload]=useState(0);
   const sequence=useRef(0);
@@ -44,6 +45,8 @@ export default function DocumentsPage() {
   const [viewMode, setViewMode] = useState<DocumentViewMode>("grid");
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
   const isSearching = filters.query.trim().length > 0;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const applyDocumentFilters = (values: DocumentListFilterValues) => { setPage(1); setFilters(values); };
   const bookmarks = useDocumentBookmarks(apiBase, token);
 
   const loadDocuments=useCallback(async(signal:AbortSignal)=>{
@@ -100,12 +103,15 @@ export default function DocumentsPage() {
     <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
       <div className="document-list-page">
         <div className="submission-actions"><Link className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</Link></div>
-        <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
+        <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} searchInput={searchInput}
+          total={busy || error || filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total}
+          onApply={applyDocumentFilters} onReset={() => applyDocumentFilters(emptyDocumentListFilters)} />
         {loading && <p className="document-empty" role="status">Đang tải danh sách tài liệu…</p>}
         {error && <div className="document-reading-feedback" role="alert"><p>{error}</p><button type="button" className="btn-secondary" disabled={busy} onClick={()=>setReload(value=>value+1)}>Thử tải lại danh sách</button></div>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {filters.personalView ? <RecentlyOpenedDocuments view={filters.personalView} /> : <>
-        {!busy && !error && (isSearching ? searchResults.length === 0 : documents.length === 0) && <p className="document-empty">Không có tài liệu phù hợp trong quyền truy cập của bạn.</p>}
+        {!busy && !error && (isSearching ? searchResults.length === 0 : documents.length === 0) && <DocumentSearchEmpty searchInput={searchInput} hasQuery={isSearching}
+          onClearFilters={countDocumentFilterFacets(filters) > 0 ? () => applyDocumentFilters(clearDocumentFilterFacets(filters)) : undefined} />}
         {!isSearching && <DocumentViewToggle value={viewMode} disabled={busy} onChange={changeView} />}
         {!isSearching && viewMode === "grid" && <div className="grid-view">
           {documents.map((item) => {

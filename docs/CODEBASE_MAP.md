@@ -450,7 +450,9 @@ apps/
     src/components/shareManagement.ts # Quy tắc thao tác theo trạng thái share
     src/components/DocumentShareDialog.tsx # Modal internal/public share, expiry, download, copy và revoke
     src/components/authNavigation.ts # returnTo nội bộ an toàn và đích sau đăng nhập
-    src/components/DocumentFiltersPanel.tsx # Form filter metadata dùng chung cho list User/Admin
+    src/components/DocumentFiltersPanel.tsx # Bộ lọc dùng chung, form desktop và hộp thoại trên điện thoại
+    src/components/DocumentSearchEmpty.tsx # Trạng thái kho trống hoặc tìm kiếm rỗng và thao tác sửa từ khóa, bỏ lọc
+    src/components/lucian-document-filters.css # Mẫu Lucian #305 và #092 theo theme workspace
     src/components/DocumentViewToggle.tsx # Chuyển Grid/List dùng chung cho kho User/Admin
     src/components/documentView.ts # Lưu lựa chọn view và format metadata list
     src/components/RecentlyOpenedDocuments.tsx # View cá nhân chỉ hiện khi chọn lọc Gần đây/Đã đánh dấu

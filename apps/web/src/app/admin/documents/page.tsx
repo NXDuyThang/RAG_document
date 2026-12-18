@@ -8,11 +8,12 @@ import WorkspaceFormDialog from "../../../components/WorkspaceFormDialog";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
 import type { DocumentDto, ProcessingProgressDto } from "@document-rag/contracts";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import DocumentFiltersPanel from "../../../components/DocumentFiltersPanel";
+import DocumentSearchEmpty from "../../../components/DocumentSearchEmpty";
 import DocumentViewToggle from "../../../components/DocumentViewToggle";
 import RecentlyOpenedDocuments from "../../../components/RecentlyOpenedDocuments";
-import { buildDocumentListQuery, DocumentListFilterValues, emptyDocumentListFilters } from "../../../components/documentListFilters";
+import { buildDocumentListQuery, clearDocumentFilterFacets, countDocumentFilterFacets, DocumentListFilterValues, emptyDocumentListFilters } from "../../../components/documentListFilters";
 import { documentMasterDataPresentation } from "../../../components/documentMasterDataPresentation";
 import { formatDocumentDate, formatDocumentFileSize, readDocumentViewPreference, storeDocumentViewPreference, type DocumentViewMode } from "../../../components/documentView";
 import { documentFileTypePresentation } from "../../../components/documentPresentation";
@@ -103,9 +104,11 @@ export default function AdminDocumentsPage() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [filters, setFilters] = useState<DocumentListFilterValues>(emptyDocumentListFilters);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const applyDocumentFilters = (values: DocumentListFilterValues) => { setPage(1); setFilters(values); };
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState<Meta>({ page: 1, limit: 20, total: 0, total_pages: 0 });
-  const [listBusy, setListBusy] = useState(false);
+  const [listBusy, setListBusy] = useState(true);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
   const bookmarks = useDocumentBookmarks(apiBase, token);
 
@@ -226,7 +229,9 @@ export default function AdminDocumentsPage() {
             <AnimatedIcon name="upload" size={19} />Tải tài liệu lên
           </button>
         </header>
-        <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
+        <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} searchInput={searchInput}
+          total={listBusy || error || filters.personalView ? undefined : meta.total}
+          onApply={applyDocumentFilters} onReset={() => applyDocumentFilters(emptyDocumentListFilters)} />
         <Trash key={meta.total} onChange={() => { void loadDocuments(); notifyDocumentsChanged(); }} />
         {error && !isUploadOpen && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
@@ -236,7 +241,8 @@ export default function AdminDocumentsPage() {
           <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
         </div>
         {listBusy && documents.length === 0 && <p className="admin-page-empty" role="status">Đang tải tài liệu…</p>}
-        {!listBusy && documents.length === 0 && !error && <div className="admin-page-empty"><AnimatedIcon name="search" size={26} /><p>Không có tài liệu phù hợp với bộ lọc.</p></div>}
+        {!listBusy && documents.length === 0 && !error && <DocumentSearchEmpty searchInput={searchInput} hasQuery={Boolean(filters.query.trim())}
+          onClearFilters={countDocumentFilterFacets(filters) > 0 ? () => applyDocumentFilters(clearDocumentFilterFacets(filters)) : undefined} />}
         {viewMode === "grid" && <div className="grid-view">
           {documents.map((item) => {
           const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);

@@ -1,5 +1,13 @@
 # Current State
 
+## Tìm và lọc trong Kho tài liệu
+
+Kho User và Admin dùng bộ lọc nâng cao mở ở mép dưới trên màn hình rộng tối đa 760 px. Hủy hoặc Escape giữ nguyên lựa chọn trước khi mở. Áp dụng đưa danh sách về trang đầu và trả tiêu điểm về nút Bộ lọc. Các điều kiện đã áp dụng có thể bỏ từng mục ngay dưới thanh tìm kiếm.
+
+Khi kết quả rỗng, người dùng có thể sửa từ khóa hoặc bỏ toàn bộ điều kiện lọc nâng cao mà vẫn giữ từ khóa và cách sắp xếp. Số kết quả trong bảng lọc phản ánh lần tìm kiếm đã áp dụng. Giao diện dùng mẫu Lucian #305 và #092, với API và phạm vi tìm kiếm User/Admin hiện có. Đây là hạng mục đầu tiên trong [kế hoạch UI/UX Lucian](UI_UX_LUCIAN_PLAN.md).
+
+Lint, typecheck, 1.499 unit test, 732 integration test và production build đã đạt. Chromium kiểm tra bản build với API mô phỏng ở 320, 375 và 1.440 px, gồm mở/hủy/áp dụng bộ lọc, trả tiêu điểm, bỏ lọc giữ từ khóa, điều hướng khi chưa đăng nhập và thử lại sau lỗi tìm kiếm.
+
 ## Chia sẻ từ kho tài liệu và thêm tài khoản
 
 Tài liệu READY có nút chia sẻ ở thẻ, dòng và kệ cá nhân. Hộp thoại dùng quyền chia sẻ hiện có. Nút đánh dấu hiển thị biểu tượng với màu trạng thái và giữ chỉ báo khi dùng bàn phím.

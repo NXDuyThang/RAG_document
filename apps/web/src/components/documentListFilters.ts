@@ -24,6 +24,14 @@ export function readPersonalDocumentView(value: string | null): DocumentListFilt
   return value === "recent" || value === "bookmarks" ? value : "";
 }
 
+export function clearDocumentFilterFacets(filters: DocumentListFilterValues): DocumentListFilterValues {
+  return { ...emptyDocumentListFilters, query: filters.query, sortBy: filters.sortBy, sortOrder: filters.sortOrder };
+}
+
+export function countDocumentFilterFacets(filters: DocumentListFilterValues): number {
+  return countActiveDocumentFilters({ ...filters, query: "" });
+}
+
 export function countActiveDocumentFilters(filters: DocumentListFilterValues): number {
   return [
     filters.personalView, filters.query.trim(), filters.departmentId, filters.categoryId, filters.status,
