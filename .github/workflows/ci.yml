@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, typecheck, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build shared contracts for workspace checks
+        run: npm run build --workspace @document-rag/contracts
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test
+      - name: Integration tests
+        run: npm run test:integration
+      - name: Production build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: /api/v1
+        run: npm run build
+
+  deploy:
+    name: Deploy to Akamai Linode
+    needs: checks
+    if: github.ref == 'refs/heads/main' && vars.LINODE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: linode-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy the checked commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINODE_HOST: ${{ vars.LINODE_HOST }}
+          LINODE_PUBLIC_ORIGIN: ${{ vars.LINODE_PUBLIC_ORIGIN }}
+          LINODE_SSH_KEY: ${{ secrets.LINODE_SSH_KEY }}
+          LINODE_SSH_KNOWN_HOSTS: ${{ secrets.LINODE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo 'Skipping a commit superseded on main.'
+            exit 0
+          fi
+          [[ "$LINODE_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$LINODE_PUBLIC_ORIGIN" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          : "${LINODE_SSH_KEY:?Missing deploy key}" "${LINODE_SSH_KNOWN_HOSTS:?Missing pinned SSH host key}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir "$ssh_dir"' EXIT
+          printf '%s\n' "$LINODE_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$LINODE_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          git archive --format=tar HEAD | ssh -T -i "$ssh_dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o ConnectTimeout=15 \
+            "ragdeploy@$LINODE_HOST" /usr/local/bin/document-rag-deploy "$GITHUB_SHA" "$LINODE_PUBLIC_ORIGIN"

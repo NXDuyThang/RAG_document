@@ -1,0 +1,1 @@
+ragdeploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart document-rag-api.service document-rag-web.service, /usr/bin/systemctl stop document-rag-api.service document-rag-web.service

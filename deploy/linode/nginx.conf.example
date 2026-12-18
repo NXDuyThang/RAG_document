@@ -1,0 +1,43 @@
+# Replace SITE_HOST with the public IPv4 address or DNS name.
+# Install the HTTP server first to issue the certificate, then add HTTPS.
+server {
+    listen 80;
+    server_name SITE_HOST;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/document-rag-acme;
+    }
+
+    location / {
+        return 308 https://SITE_HOST$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name SITE_HOST;
+    ssl_certificate /etc/letsencrypt/live/SITE_HOST/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/SITE_HOST/privkey.pem;
+    access_log off;
+
+    # Match the configured limits for uploads, attachments and profile images.
+    client_max_body_size REQUEST_SIZE;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+
+    location = /api/auth/login {
+        proxy_pass http://127.0.0.1:4000/api/v1/auth/login;
+    }
+
+    location /api/v1/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_buffering off;
+        proxy_read_timeout API_READ_TIMEOUT;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+    }
+}

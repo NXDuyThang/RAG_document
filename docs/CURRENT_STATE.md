@@ -1,5 +1,11 @@
 # Current State
 
+## CI/CD cho Akamai Linode (2026-12-18)
+
+Workflow GitHub Actions kiểm tra pull request và `main` bằng lint, typecheck, unit test, integration test và production build. Job production nhận commit đã kiểm tra qua SSH, chuyển sang release mới và quay về bản trước nếu kiểm tra HTTPS thất bại. Cấu hình VPS và GitHub nằm trong `docs/HANDOFF.md`.
+
+Đã xác minh khóa SSH CI đăng nhập được bằng tài khoản `ragdeploy`. Lint, typecheck, 720 integration test và build mặc định đạt. Unit test đạt 1.495/1.496 trên Windows, còn lỗi kiểm tra dừng cây tiến trình dev. Build với URL production gặp lỗi ghi file `EPERM` khi chạy lại trong sandbox. Đã kiểm tra cú pháp workflow và Bash. Lượt kiểm tra này chưa chạy deploy production đầu tiên.
+
 ## Tên cột và vị trí dòng trong chỉ mục Excel (2026-12-18)
 
 Bộ chuẩn hóa bảng xác định lại tiêu đề cột khi dòng đầu của trang tính là tiêu đề gộp. Ô còn giữ tọa độ được quy về đúng dòng Excel, kể cả khi có dòng trống. Mỗi đoạn dùng tên cột, tên bảng khi có tiêu đề gộp và số dòng nguồn. Các trang tính có cùng bộ cột được xử lý độc lập.

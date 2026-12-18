@@ -1,0 +1,17 @@
+[Unit]
+Description=Document RAG Next.js web
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ragdeploy
+WorkingDirectory=/opt/document-rag/current
+Environment=NODE_ENV=production
+Environment=API_BASE_URL=http://127.0.0.1:4000/api/v1
+ExecStart=/usr/bin/env npm run start --workspace @document-rag/web -- --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

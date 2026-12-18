@@ -1,0 +1,17 @@
+[Unit]
+Description=Document RAG Express API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ragdeploy
+WorkingDirectory=/opt/document-rag/current/apps/api
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/document-rag/api.env
+ExecStart=/usr/bin/env node dist/server.js
+Restart=on-failure
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
