@@ -1,5 +1,9 @@
 # Phạm vi Demo 1
 
+### Hỏi đáp tự nhiên — 2026-12-18
+
+Hỏi đáp chấp nhận câu hỏi diễn đạt tự do, giữ nguyên yêu cầu dài trong ô nhập và cho gửi lại cùng câu hỏi hoặc tác vụ tóm tắt. Model chọn độ chi tiết theo ngữ cảnh và trả lời phần có bằng chứng. Nội dung nội bộ vẫn dựa trên nguồn READY được cấp quyền trong phạm vi hiện tại. Giới hạn truyền tải và tài nguyên của dịch vụ tiếp tục áp dụng. Xem F07.
+
 ### Giọng đọc và tăng tốc VieNeu — 2026-12-15
 
 Theo yêu cầu mới, mở các giọng Nano có sẵn và cho Admin chọn thêm giọng VieNeu Turbo CUDA nếu máy đã cài runtime CUDA, model và codec cục bộ. Nano CPU vẫn là giọng mặc định và là lựa chọn trên VPS CPU. Cả hai dùng chung hàng chờ, lifecycle và quyền tạo bản âm thanh hiện có. Xem F03 Audio và hướng dẫn scripts/vieneu.

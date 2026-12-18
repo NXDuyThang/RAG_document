@@ -51,7 +51,7 @@ describe("RAG context dataset v1", () => {
     let readingHistory = true;
     f.llm.complete.mockImplementation(async (input) => {
       if (readingHistory && row.failHistory) return JSON.stringify({ status: "NO_CONTEXT" });
-      if (input.systemPrompt.startsWith("Trả lời ngắn gọn")) return JSON.stringify({ status: "ANSWERED", answer: "Câu trả lời kiến thức phổ thông giả lập." });
+      if (input.systemPrompt.startsWith("Trả lời tự nhiên")) return JSON.stringify({ status: "ANSWERED", answer: "Câu trả lời kiến thức phổ thông giả lập." });
       if (input.systemPrompt.startsWith("Diễn giải")) return JSON.stringify(row.rewriteQuestion ? { question: row.rewriteQuestion } : { clarify: true });
       const titles = [...input.userPrompt.matchAll(/\[(C\d+)\]\nDOCUMENT_ID: ([^\n]+)\nCODE: [^\n]*\nTITLE: ([^\n]+)/gu)];
       const table = input.systemPrompt.includes("Bắt buộc trình bày bảng Markdown");

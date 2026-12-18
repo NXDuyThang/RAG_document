@@ -55,6 +55,18 @@ test("extracts DOCX text with a decompression limit", async () => {
   expect((await f.query().attach("files", await docx("x".repeat(10000)), { filename: "lon.docx", contentType: mime })).status).toBe(413);
 });
 
+test("accepts long questions for an attachment up to the multipart field size limit", async () => {
+  const f = fixture();
+  const query = (question: string) => request(f.app).post(endpoint).set("Authorization", "Bearer valid")
+    .field("question", question).attach("files", Buffer.from("Nội dung mẫu"), "sample.txt");
+  const question = "Giải thích chi tiết cho đồng nghiệp mới. ".repeat(100).trim();
+  expect(question.length).toBeGreaterThan(3000);
+  expect((await query(question)).status).toBe(200);
+  expect(JSON.parse(f.complete.mock.calls[0]![0].userPrompt).question).toBe(question);
+  expect((await query("x".repeat(16_385))).status).toBe(413);
+  expect(f.complete).toHaveBeenCalledTimes(1);
+});
+
 test("requires authentication and rejects absent, oversized, unsupported and malformed inputs", async () => {
   const f = fixture();
   expect((await request(f.app).post(endpoint).field("question", "Hỏi")).status).toBe(401);

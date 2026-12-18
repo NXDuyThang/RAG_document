@@ -30,6 +30,14 @@ test("tolerates unavailable/malformed storage and extracts only a UI partition f
   expect(tokenOwner("bad")).toBeNull();
 });
 
+test("restores a long draft without cutting off the question", () => {
+  const saved = storage();
+  const question = `${"Giải thích văn bản này. ".repeat(150)}Kèm hướng dẫn cho người mới.`;
+  expect(question.length).toBeGreaterThan(3000);
+  saveQuestionDraft(saved, "/ask", owner, question, 1000);
+  expect(restoreQuestionDraft(saved, "/ask", owner, 2000)).toBe(question);
+});
+
 test("reads only a recognized role for workspace navigation", () => {
   const token = (role: unknown) => `header.${Buffer.from(JSON.stringify({ sub: owner, role })).toString("base64url")}.signature`;
   expect(tokenNavigationRole(token("ADMIN"))).toBe("ADMIN");

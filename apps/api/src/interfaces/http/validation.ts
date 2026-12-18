@@ -153,7 +153,7 @@ export const schemas = {
   search: z.strictObject({ query: z.string().trim().min(1).max(1000), mode: z.enum(["KEYWORD", "SEMANTIC", "HYBRID"]).default("HYBRID"), department_id: objectId.optional(), category_id: objectId.optional(), file_type: fileType.optional(), file_types: queryFileTypes, page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) })
     .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
   ragQuery: z.strictObject({
-    question: z.string().trim().min(1).max(3000),
+    question: z.string().trim().min(1),
     session_id: z.string().trim().min(1).max(100).optional(),
     context_chat_id: objectId.optional(),
     filters: z.strictObject({

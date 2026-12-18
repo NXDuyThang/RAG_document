@@ -1,5 +1,9 @@
 # Handoff
 
+## Hỏi đáp tự nhiên
+
+Build lại web và API để áp dụng thay đổi ô nhập, hợp đồng xác thực và prompt. Giới hạn truyền tải hiện hành là 1 MiB cho body JSON và 16 KiB cho trường câu hỏi multipart. API trả 413 khi vượt kích thước truyền tải. Ngân sách model, timeout và rate limit vẫn lấy từ cấu hình hiện có.
+
 ## Nhập tài khoản từ tệp
 
 Mở **Tài khoản → Thêm tài khoản → Thêm hàng loạt**. Chọn CSV phân cách bằng dấu phẩy hoặc TSV, mã hóa UTF-8, tối đa 100 KiB và 50 tài khoản. Thứ tự cột là `username,display_name,password,email`, trong đó email tùy chọn. Có thể có hàng tiêu đề cùng tên cột. Chọn vai trò và phòng ban, kiểm tra phần xem trước rồi xác nhận. Mỗi tài khoản nằm trên một dòng. Thông tin trong tệp được đọc ở trình duyệt và dùng API thêm tài khoản hiện có.
@@ -212,7 +216,7 @@ Public links `/s/...` và `/public/documents/...` hiển thị logo/names AI Kno
 - Local 6 physical cores/GTX 1650 Max-Q 4GB: `.env` đặt threads 6, GPU layers -1, keepalive 900. Auto đã offload một phần model lên GPU trong benchmark synthetic; giữ auto vì một lần thử manual 16 layers không đủ xác nhận nhanh hơn. Không đổi model/context, không download model, không restart dịch vụ người dùng. Cần restart API để nhận cấu hình mới nếu không dùng dev watcher. VPS có số core khác nên giữ threads 0 hoặc đo lại.
 - Benchmark synthetic 41 token đầu ra, qwen3.5:4b Q4_K_M/context 8192: auto tổng 11.403s, load 6.255s, prompt 1.065s, generation 4.073s; manual16 tổng 9.434s, load 4.463s, prompt 1.042s, generation 3.922s. Không phải benchmark RAG/tài liệu thật, không hứa mọi câu dưới 40s. Các model nạp riêng cho kiểm thử đã được unload; dịch vụ Ollama của người dùng vẫn chạy.
 
-Tóm tắt 2026-11-25: build/restart API để áp dụng định dạng theo số nguồn thật (1: đoạn văn, 2+: bảng). C1/C2 là khóa nội bộ, không hiện dưới dạng nhãn trong answer mới; nguồn bên dưới vẫn liên kết tài liệu thật. Không migration/reindex. Các câu trả lời đã lưu trước thay đổi không bị ghi lại. Nếu thử lại cùng nhóm đã có bản tóm tắt, dùng “tóm tắt lại” kèm tên/mã để yêu cầu generation mới thay vì cảnh báo trùng. Dataset hai ca summary-06/summary-10 cập nhật từ bảng sang prose vì chỉ có một nguồn, theo yêu cầu mới.
+Tóm tắt theo số nguồn thật dùng đoạn văn cho một nguồn và bảng cho từ hai nguồn. C1/C2 là khóa nội bộ. Nguồn hiển thị liên kết đến tài liệu. Có thể gửi lại cùng yêu cầu để nhận bản tóm tắt mới. Dataset `summary-06` và `summary-10` dùng đoạn văn vì chỉ có một nguồn.
 
 Nếu local không hỏi được dù API health trả OK, kiểm tra `http://127.0.0.1:11434/api/version` và model bằng `ollama ps`. Health API hiện chỉ xác nhận HTTP app, không xác nhận Ollama suy luận được. Ngày 2026-11-25 đã khôi phục runtime 0.40.18 vì engine `llama-server.exe`/DLL bị thiếu sau lượt gỡ trong upgrade.log. Không xóa thư mục model để sửa lỗi này. Ollama cần chạy cùng ứng dụng; sau khởi động lạnh, model có thể cần nạp trước khi trả lời. Mở web/API bằng `npm run dev` tại gốc dự án, URL local theo WEB_PORT (hiện 3001).
 

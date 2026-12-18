@@ -27,7 +27,7 @@ export function tokenNavigationRole(token: string): AuthenticatedRole | null {
 export function saveQuestionDraft(storage: Storage, path: string, owner: string | null, question: string, now = Date.now()): void {
   try {
     if (!question.trim()) { storage.removeItem(draftKey); return; }
-    storage.setItem(draftKey, JSON.stringify({ path, owner, question: question.slice(0, 3000), savedAt: now }));
+    storage.setItem(draftKey, JSON.stringify({ path, owner, question, savedAt: now }));
   } catch { /* Disabled/full storage must not prevent asking or signing in. */ }
 }
 
@@ -35,7 +35,7 @@ export function restoreQuestionDraft(storage: Storage, path: string, owner: stri
   try {
     const draft = JSON.parse(storage.getItem(draftKey) ?? "null") as { path: string; owner: string | null; question: string; savedAt: number } | null;
     if (!draft) return "";
-    if (!Number.isFinite(draft.savedAt) || now - draft.savedAt > draftTtlMs || draft.savedAt > now || typeof draft.question !== "string" || draft.question.length > 3000 || (draft.owner !== null && draft.owner !== owner)) {
+    if (!Number.isFinite(draft.savedAt) || now - draft.savedAt > draftTtlMs || draft.savedAt > now || typeof draft.question !== "string" || (draft.owner !== null && draft.owner !== owner)) {
       storage.removeItem(draftKey); return "";
     }
     return draft.path === path || (draft.owner === owner && owner !== null && workspaceDestination(draft.path, "ADMIN") === path) ? draft.question : "";

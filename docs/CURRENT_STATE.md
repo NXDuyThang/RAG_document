@@ -8,6 +8,10 @@ Khi kết quả rỗng, người dùng có thể sửa từ khóa hoặc bỏ to
 
 Lint, typecheck, 1.499 unit test, 732 integration test và production build đã đạt. Chromium kiểm tra bản build với API mô phỏng ở 320, 375 và 1.440 px, gồm mở/hủy/áp dụng bộ lọc, trả tiêu điểm, bỏ lọc giữ từ khóa, điều hướng khi chưa đăng nhập và thử lại sau lỗi tìm kiếm.
 
+## Hỏi đáp bằng ngôn ngữ tự nhiên
+
+Ô hỏi đáp nhận câu hỏi dài hơn 3.000 ký tự, giữ cả câu trong nháp và cho phép hỏi lại ngay sau khi lượt trước hoàn tất. Yêu cầu tóm tắt lại cùng nguồn được xử lý thành lượt mới. Model nhận lời người dùng cùng câu hỏi đã diễn giải để chọn độ chi tiết và cách diễn đạt. Phản hồi có thể trả lời từng phần theo bằng chứng và nêu rõ phần chưa có nguồn. Quyền truy cập, trạng thái READY, phạm vi tài liệu đang mở, trích dẫn và ngân sách vận hành vẫn áp dụng.
+
 ## Chia sẻ từ kho tài liệu và thêm tài khoản
 
 Tài liệu READY có nút chia sẻ ở thẻ, dòng và kệ cá nhân. Hộp thoại dùng quyền chia sẻ hiện có. Nút đánh dấu hiển thị biểu tượng với màu trạng thái và giữ chỉ báo khi dùng bàn phím.

@@ -163,14 +163,14 @@ test("the fast path cannot retain a source whose access is revoked during its ch
   expect(f.llm.complete).not.toHaveBeenCalled();
 });
 
-test("fast summaries retain duplicate handling and allow an explicit regenerate request", async () => {
+test("fast summaries resolve the same source again after a completed summary", async () => {
   const prior = { ...base, conversation_context: { ...base.conversation_context!, summary_task: { document_ids: [docId], format: "prose" as const } } };
   const f = fixture([prior], {});
   const input = { session_id: "session", filters: { document_ids: [docId] } };
   const duplicate = await f.planner.resolve({ ...input, question: "Tóm tắt tài liệu này" }, user, null);
-  expect(duplicate.notice).toBeTruthy();
+  expect(duplicate).toMatchObject({ action: "summarize_documents", filters: { document_ids: [docId] } });
   const regenerate = await f.planner.resolve({ ...input, question: "Tóm tắt lại tài liệu này" }, user, null);
-  expect(regenerate.notice).toBeUndefined();
+  expect(regenerate).toMatchObject({ action: "summarize_documents", filters: { document_ids: [docId] } });
   expect(f.llm.complete).not.toHaveBeenCalled();
 });
 

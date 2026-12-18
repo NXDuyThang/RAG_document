@@ -1,5 +1,3 @@
-import type { ChatDto } from "@document-rag/contracts";
-
 export interface RagQuestionRequest {
   question: string;
   session_id?: string;
@@ -10,17 +8,6 @@ export interface RagQuestionRequest {
 export function createChatSessionId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export function isRepeatedRagQuestion(
-  question: string,
-  previousQuestion: string,
-  status?: ChatDto["status"],
-): boolean {
-  if (status !== "COMPLETED" && status !== "CATALOG" && status !== "CONVERSATION") return false;
-  const normalize = (value: string) => value.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("vi-VN");
-  const key = normalize(question);
-  return key.length > 0 && key === normalize(previousQuestion);
 }
 
 export function buildRagQuestionRequest(

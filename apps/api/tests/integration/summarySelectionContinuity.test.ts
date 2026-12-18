@@ -49,19 +49,18 @@ test("selects a range from the frozen list and preserves it after switching the 
   expect(f.plannerCalls()).toHaveLength(0);
 });
 
-test("warns consistently for repeated bare or explicit source selections after a completed summary", async () => {
+test("generates fresh summaries for repeated bare or explicit source selections", async () => {
   const f = await fixture();
   await f.ask("liệt kê các tài liệu");
   expect((await f.ask("tạo bảng tóm tắt tài liệu từ số 1 đến số 4")).body.data.status).toBe("COMPLETED");
   const calls = f.llm.complete.mock.calls.length;
-  for (const question of [names, names, `tóm tắt ${names}`, `tài liệu ${names}`]) {
+  const questions = [names, names, `tóm tắt ${names}`, `tài liệu ${names}`, `tóm tắt lại ${names}`];
+  for (const question of questions) {
     const result = await f.ask(question);
-    expect(result.body.data.status).toBe("CONVERSATION");
-    expect(result.body.data.answer).toContain("đã có bản tóm tắt");
-    expect(f.llm.complete).toHaveBeenCalledTimes(calls);
+    expect(result.body.data.status).toBe("COMPLETED");
+    expect(result.body.data.citations).toHaveLength(4);
   }
-  expect((await f.ask(`tóm tắt lại ${names}`)).body.data.status).toBe("COMPLETED");
-  expect(f.llm.complete).toHaveBeenCalledTimes(calls + 1);
+  expect(f.llm.complete).toHaveBeenCalledTimes(calls + questions.length);
 });
 
 test("retains the exact summary task after generation fails so a name-only retry does not change intent", async () => {

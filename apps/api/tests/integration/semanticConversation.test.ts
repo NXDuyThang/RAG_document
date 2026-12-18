@@ -9,7 +9,7 @@ async function fixture(plans: unknown[], plannerEnabled = true) {
   f.repository.documents[1]!.title = "baocao";
   f.llm.complete.mockImplementation(async (input) => {
     if (input.systemPrompt.startsWith("Bạn diễn giải")) return typeof plans[0] === "string" ? String(plans.shift()) : JSON.stringify(plans.shift());
-    if (input.systemPrompt.startsWith("Trả lời ngắn gọn")) return JSON.stringify({ status: "ANSWERED", answer: "Giải thích kiến thức phổ thông." });
+    if (input.systemPrompt.startsWith("Trả lời tự nhiên")) return JSON.stringify({ status: "ANSWERED", answer: "Giải thích kiến thức phổ thông." });
     const chunks = [...input.userPrompt.matchAll(/\[(C\d+)\]\nDOCUMENT_ID: [^\n]+\nCODE: [^\n]*\nTITLE: ([^\n]+)/gu)];
     const text = chunks.map((match) => `${match[2]}: nội dung kiểm thử`);
     const answer = input.systemPrompt.includes("Bắt buộc trình bày bảng") ? `| Tài liệu | Nội dung |\n| --- | --- |\n${text.map((line) => `| ${line} | Tóm tắt |`).join("\n")}` : text.join("\n");
@@ -41,6 +41,24 @@ test("provides pending task/history to the model and resumes from source codes",
   expect(input.state.pending_action.kind).toBe("semantic_request");
   expect(input.history[0].question).toContain("hai tài liệu");
   expect(f.chats.records.at(-1)?.conversation_context?.pending_action).toBeUndefined();
+});
+
+test("passes a long natural request to generation without using it as the retrieval query", async () => {
+  const retrievalQuestion = "Thời hạn nộp hồ sơ là bao lâu?";
+  const f = await fixture([plan("query_documents", { scope: "current", question: retrievalQuestion })]);
+  const question = `${"Mình đang hướng dẫn một đồng nghiệp mới. ".repeat(90)} Giải thích thời hạn nộp hồ sơ, dùng giọng thân thiện và chia thành vài ý.`;
+  const id = f.repository.documents[0]!.id;
+  expect(question.length).toBeGreaterThan(3000);
+
+  const response = await f.ask(question, f.userAToken, { document_ids: [id] });
+
+  expect(response.status).toBe(200);
+  expect(response.body.data).toMatchObject({ status: "COMPLETED", citations: [expect.objectContaining({ document_id: id })] });
+  expect(f.embeddings.embedBatch).toHaveBeenCalledWith([retrievalQuestion]);
+  const model = f.llm.complete.mock.calls.at(-1)![0];
+  expect(model.userPrompt).toContain(`ORIGINAL_REQUEST:\n${JSON.stringify(question)}`);
+  expect(model.userPrompt).not.toContain("Nội dung tuyệt mật");
+  expect(f.chats.records.at(-1)?.question).toBe(question);
 });
 
 test.each([

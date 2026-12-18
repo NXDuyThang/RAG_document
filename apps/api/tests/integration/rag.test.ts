@@ -633,12 +633,20 @@ test.each([
   { question: "x", session_id: "s".repeat(101) },
   { question: "x", filters: { document_ids: ["bad"] } },
   { question: "x", filters: { document_ids: Array(51).fill("64c000000000000000000001") } },
-  { question: "x".repeat(3001) },
+  { question: 123 },
   { question: "   " },
   { question: "x", context_chat_id: "64f000000000000000000001" },
 ])("rejects invalid RAG input %#", async (body) => {
   const { app, userAToken } = await fixture();
   expect((await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send(body)).status).toBe(400);
+});
+
+test("rejects JSON requests over the transport size before model generation", async () => {
+  const { app, llm, userAToken } = await fixture();
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`)
+    .send({ question: "x".repeat(1024 * 1024) });
+  expect(response.status).toBe(413);
+  expect(llm.complete).not.toHaveBeenCalled();
 });
 
 test("returns 503 and stores FAILED without exposing provider errors", async () => {

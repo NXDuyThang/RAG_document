@@ -10,7 +10,7 @@ import { ClipboardEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useRe
 import type { AttachmentAnswerResponse, ChatDto, ChatListResponse, ChatSessionDto, ChatSessionListResponse, RagCitationDto, RagResponse, RagProgressStage } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
-import { buildRagQuestionRequest, createChatSessionId, isRepeatedRagQuestion, type RagQuestionRequest } from "./questionAnswerRequest";
+import { buildRagQuestionRequest, createChatSessionId, type RagQuestionRequest } from "./questionAnswerRequest";
 import { RagRequestError, ragStageLabels, readRagResponse, retryAfterSeconds } from "./ragTransport";
 import { SESSION_EXPIRING_EVENT, clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, tokenOwner } from "./sessionRecovery";
 
@@ -65,7 +65,6 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const [question, setQuestion] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
-  const [confirmRepeat, setConfirmRepeat] = useState(false);
   const [sessionId, setSessionId] = useState<string>();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [asking, setAsking] = useState(false);
@@ -130,13 +129,13 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       setHistoryTurns((current) => older ? [...new Map([...chronological, ...current].map((chat) => [chat.id, chat])).values()] : chronological);
       setHistoryPage(nextPage); setHistoryHasMore(nextPage < body.meta.total_pages);
       if (!older) {
-        setSelected(body.data[0]); setTurns([]); setSessionId(id); setConfirmRepeat(false); setReply(undefined); setAttachments([]); setAttachmentError("");
+        setSelected(body.data[0]); setTurns([]); setSessionId(id); setReply(undefined); setAttachments([]); setAttachmentError("");
       }
     } catch { setHistoryError("Không thể mở cuộc trò chuyện này."); }
     finally { setOpeningHistory(false); }
   }
 
-  async function sendQuestion(normalizedQuestion: string, retry?: { request: RagQuestionRequest; reply?: MessageReply }, repeatConfirmed = false) {
+  async function sendQuestion(normalizedQuestion: string, retry?: { request: RagQuestionRequest; reply?: MessageReply }) {
     if (!normalizedQuestion || sending.current || openingHistory || Date.now() < cooldownUntil) return;
     pendingQuestion.current = normalizedQuestion;
     saveQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token), normalizedQuestion);
@@ -144,15 +143,6 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     const files = !documentScope && !retry ? attachments : [];
     const attached = files.length > 0;
     const activeReply = attached ? undefined : retry ? retry.reply : reply;
-    const repeated = turns.some(turn =>
-      turn.reply?.chatId === activeReply?.chatId && turn.reply?.sender === activeReply?.sender &&
-      isRepeatedRagQuestion(normalizedQuestion, turn.question, turn.response?.status),
-    ) || (!activeReply && historyTurns.some(chat => isRepeatedRagQuestion(normalizedQuestion, chat.question, chat.status)));
-    if (!attached && !retry && !repeatConfirmed && repeated) {
-      setConfirmRepeat(true);
-      return;
-    }
-    setConfirmRepeat(false);
     sending.current = true;
     const turnId = nextTurnId.current++;
     const activeSessionId = retry?.request.session_id ?? activeReply?.sessionId ?? selected?.session_id ?? sessionId ?? createChatSessionId();
@@ -210,19 +200,20 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       const error = attached ? uploadError ?? "Chưa nhận được câu trả lời cho tệp đính kèm. Bạn có thể gửi lại từ ô soạn thảo."
         : status === 403 ? "Tài khoản không còn quyền thực hiện yêu cầu. Vui lòng kiểm tra lại quyền truy cập."
         : status === 429 ? "Hệ thống đang bận hoặc bạn đã đạt giới hạn lượt hỏi. Câu hỏi đã được giữ lại."
+          : status === 413 ? "Nội dung câu hỏi vượt kích thước yêu cầu. Bạn có thể chia thành nhiều tin nhắn."
           : status === 400 ? "Câu hỏi hoặc bộ lọc chưa hợp lệ. Vui lòng kiểm tra và gửi lại."
             : missingReply ? "Tin nhắn được trả lời không còn khả dụng. Bạn có thể gửi lại trong cuộc trò chuyện này mà không kèm trích dẫn."
               : "Chưa nhận được câu trả lời hoàn tất. Câu hỏi đã được giữ lại; bạn có thể gửi lại hoặc kiểm tra lịch sử trước khi thử lại.";
       setQuestion(normalizedQuestion);
       if (!missingReply && status !== 403) setReply(activeReply);
       const retryRequest = missingReply ? buildRagQuestionRequest(normalizedQuestion, { sessionId: activeSessionId, documentId: documentScope?.id }) : payload;
-      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error, retryRequest: status === 403 ? undefined : retryRequest, retryAt } : turn));
+      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error, retryRequest: status === 403 || status === 413 ? undefined : retryRequest, retryAt } : turn));
     } finally { sending.current = false; setAsking(false); }
   }
 
   function startNewConversation() {
     if (asking || openingHistory) return;
-    setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]); setConfirmRepeat(false); setReply(undefined);
+    setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]); setReply(undefined);
     setAttachments([]);
     setAttachmentError("");
     setHistoryTurns([]); setHistoryPage(1); setHistoryHasMore(false);
@@ -233,7 +224,6 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   function selectReply(chatId: string, replySessionId: string, sender: MessageReply["sender"], content: string) {
     if (sending.current || openingHistory || attachments.length || replySessionId !== sessionId) return;
     setReply({ chatId, sessionId: replySessionId, sender, excerpt: replyExcerpt(content) });
-    setConfirmRepeat(false);
     questionRef.current?.focus();
   }
 
@@ -251,7 +241,6 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       return next;
     });
     setReply(undefined);
-    setConfirmRepeat(false);
   }
 
   function handleQuestionPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -306,7 +295,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
               <h4>Bạn muốn tìm hiểu điều gì?</h4>
               {documentScope ? (
                 <DocumentQuestionSuggestions documentId={documentScope.id} token={token} disabled={asking || openingHistory}
-                  onSelect={sample => { setQuestion(sample); setConfirmRepeat(false); questionRef.current?.focus(); }} />
+                  onSelect={sample => { setQuestion(sample); questionRef.current?.focus(); }} />
               ) : (
                 <QuestionPrompts prompts={sampleQuestions} onSelect={sample => void sendQuestion(sample)} disabled={asking || openingHistory || cooldownSeconds > 0} />
               )}
@@ -331,7 +320,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
           </div>}
           {reply && <div className="qa-reply-draft" role="group" aria-label="Tin nhắn đang trả lời">
             <ReplyExcerpt reply={reply} />
-            <button type="button" className="qa-reply-action" aria-label="Bỏ trích dẫn" title="Bỏ trích dẫn" onClick={() => { setReply(undefined); setConfirmRepeat(false); questionRef.current?.focus(); }}><AnimatedIcon name="close" size={18} /></button>
+            <button type="button" className="qa-reply-action" aria-label="Bỏ trích dẫn" title="Bỏ trích dẫn" onClick={() => { setReply(undefined); questionRef.current?.focus(); }}><AnimatedIcon name="close" size={18} /></button>
           </div>}
           <label className="sr-only" htmlFor={documentScope ? "document-qa-question" : "qa-question"}>Nhập câu hỏi</label>
           <div className="rag-composer-field">
@@ -352,10 +341,9 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
               id={documentScope ? "document-qa-question" : "qa-question"}
               aria-describedby={documentScope ? "document-qa-question-hint" : "qa-question-hint"}
               value={question}
-              maxLength={3000}
               rows={1}
-              placeholder={documentScope ? "Hỏi về tài liệu này…" : "Nhập câu hỏi về tài liệu…"}
-              onChange={(event) => { setQuestion(event.target.value); setConfirmRepeat(false); pendingQuestion.current = event.target.value; saveQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token), event.target.value); }}
+              placeholder={documentScope ? "Hỏi về tài liệu này…" : "Nhập câu hỏi của bạn…"}
+              onChange={(event) => { setQuestion(event.target.value); pendingQuestion.current = event.target.value; saveQuestionDraft(sessionStorage, window.location.pathname, tokenOwner(token), event.target.value); }}
               onKeyDown={handleQuestionKeyDown}
               onPaste={handleQuestionPaste}
               disabled={asking || openingHistory}
@@ -370,13 +358,8 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
               <AnimatedIcon name="arrow" size={20} direction="up" />
             </button>
           </div>
-          {confirmRepeat && <div className="qa-state">
-            <p role="status">Câu hỏi này đã được trả lời trong cuộc trò chuyện. Bạn có muốn hỏi lại không?</p>
-            <button type="button" className="qa-retry-button" disabled={asking || openingHistory || cooldownSeconds > 0} onClick={() => void sendQuestion(question.trim(), undefined, true)}>Vẫn gửi lại</button>
-          </div>}
           <div className="rag-composer-hint" id={documentScope ? "document-qa-question-hint" : "qa-question-hint"}>
             <span>{cooldownSeconds > 0 ? `Có thể thử gửi lại sau ${cooldownSeconds} giây. Không tự động gửi lại.` : "Enter để gửi · Shift+Enter để xuống dòng"}</span>
-            <span>{question.length}/3000</span>
           </div>
         </form>
       </section>

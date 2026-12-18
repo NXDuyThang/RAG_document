@@ -21,7 +21,7 @@ export function createRagRouter(auth: AuthService, service: RagService, limitPer
     const receive = multer({ storage: multer.memoryStorage(), limits: {
       fileSize: attachments.options.maxBytes, files: maxFiles, fields: 1, fieldSize: 16_384, parts: maxFiles + 2,
     } }).array("files", maxFiles);
-    const fields = z.strictObject({ question: z.string().trim().min(1).max(3000) });
+    const fields = z.strictObject({ question: schemas.ragQuery.shape.question });
     let active = 0;
     router.post("/rag/attachments/query", logged, limiter, validate("query", schemas.emptyQuery), (req, res, next) => {
       if (!req.is("multipart/form-data")) return next(new ValidationError("Yêu cầu đính kèm cần dùng multipart/form-data."));
@@ -35,6 +35,9 @@ export function createRagRouter(auth: AuthService, service: RagService, limitPer
         const timeout = setTimeout(() => request.abort(), attachments.options.timeoutMs);
         const finish = async () => {
           try {
+            if (uploadError instanceof multer.MulterError && uploadError.code === "LIMIT_FIELD_VALUE") {
+              throw new PayloadTooLargeError("Nội dung câu hỏi đính kèm vượt kích thước yêu cầu.");
+            }
             if (uploadError instanceof multer.MulterError && ["LIMIT_FILE_SIZE", "LIMIT_FILE_COUNT", "LIMIT_PART_COUNT"].includes(uploadError.code)) {
               throw new PayloadTooLargeError("Tệp hoặc số lượng tệp đính kèm vượt giới hạn.");
             }

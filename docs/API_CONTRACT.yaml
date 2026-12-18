@@ -2323,7 +2323,7 @@ paths:
               required: [question, files]
               additionalProperties: false
               properties:
-                question: { type: string, minLength: 1, maxLength: 3000 }
+                question: { type: string, minLength: 1, description: Câu hỏi có nội dung sau khi trim. Trường multipart giới hạn 16 KiB. }
                 files:
                   type: array
                   minItems: 1
@@ -2350,7 +2350,7 @@ paths:
           description: Câu hỏi hoặc nội dung tệp không hợp lệ
         '401':
           $ref: '#/components/responses/Unauthenticated'
-        '413': { description: Số tệp, dung lượng, số trang hoặc kích thước ảnh vượt giới hạn }
+        '413': { description: Trường câu hỏi hoặc tệp đính kèm vượt giới hạn kích thước hay số lượng }
         '415': { description: Định dạng tệp không hỗ trợ hoặc chữ ký ảnh không phù hợp }
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -2365,7 +2365,7 @@ paths:
       x-account-list: 'Danh sách tài khoản hệ thống chỉ Admin, kiểm tra quyền trước/sau users.list. Mẫu rõ ràng lấy trực tiếp DB; planner có action nội bộ list_accounts và backend chặn đổi yêu cầu tài khoản sang tài liệu. CATALOG/answer là bảng username/display_name/role/status tối đa30 hàng với tổng số và thông báo giới hạn; citations/documents rỗng, không total_documents. Không trả password/hash/token/email/ID tài khoản, không lưu bảng vào lịch sử hoặc gửi vào LLM. Không có response field hay endpoint mới.'
       x-database-lookup: 'Câu dữ liệu rõ ràng dùng executor database và mẫu cố định trước planner: số lượng/danh sách tài liệu theo READY/ACL, metadata nguồn, danh mục/phòng ban, số tài khoản chỉ Admin và chia sẻ theo quyền. Nhận cách hỏi tự nhiên như cho tôi xem các phòng ban, có những phòng ban nào, phòng ban gồm những gì, đếm giúp tôi số phòng ban và câu bao nhiêu ở cuối; chuẩn hóa lời nhờ/dấu/khoảng trắng, giữ tên/điều kiện và câu hỏi gốc trong lịch sử. Không gọi planner, embedding hoặc tổng hợp; citations rỗng, danh sách tài liệu dùng documents hiện có. Tham chiếu hội thoại kiểm tra owner/session/TTL/quyền; thiếu nguồn yêu cầu làm rõ. Câu trộn nội dung/điều kiện chưa hỗ trợ tiếp tục diễn giải hiện tại. Log interpretation_route=database_lookup là nội bộ, không thêm response field.'
       x-summary-presentation: 'Tóm tắt 1 tài liệu trả answer dạng đoạn văn; từ 2 tài liệu dùng bảng với tên thật, dựa trên nguồn đã xác thực. Nhãn trích dẫn nội bộ như (C1)/[C2] không hiển thị trong answer mới. Backend vẫn kiểm tra citation_keys và trả citations liên kết toàn tài liệu; không sửa mã/thuật ngữ thật trong nguồn. Quy tắc áp dụng cả khi tiếp tục tác vụ; lịch sử cũ không bị viết lại.'
-      x-selection-continuity: 'Câu liệt kê toàn bộ rõ ràng không kế thừa nhóm nguồn vừa tóm tắt; vẫn giữ filters từ client. Tóm tắt từ số N đến số M chọn theo thứ tự danh sách đã trả; vùng sai hoặc nguồn mất quyền/READY yêu cầu làm rõ, không đánh lại số. Khi generation lỗi, cùng session có thể gửi lại tên/mã để tiếp tục tác vụ và định dạng. Cùng nhóm/định dạng đã hoàn tất trả CONVERSATION cảnh báo trùng, citations rỗng; tóm tắt lại kèm nguồn yêu cầu generation mới. State nội bộ không nhận từ client. Các lần sửa đầu ra dùng chung timeout generation.'
+      x-selection-continuity: 'Câu liệt kê toàn bộ rõ ràng không kế thừa nhóm nguồn vừa tóm tắt; vẫn giữ filters từ client. Tóm tắt từ số N đến số M chọn theo thứ tự danh sách đã trả; vùng sai hoặc nguồn mất quyền/READY yêu cầu làm rõ, không đánh lại số. Cùng session có thể gửi lại yêu cầu để tạo lượt mới, kể cả sau khi cùng nhóm đã tóm tắt thành công. Khi generation lỗi, tên/mã gửi lại tiếp tục tác vụ và định dạng. State nội bộ không nhận từ client. Các lần sửa đầu ra dùng chung timeout generation.'
       summary: Hỏi đáp thông thường và tra cứu tài liệu trong quyền
       x-semantic-planner: 'Mặc định RAG_SEMANTIC_PLANNER_ENABLED=true: model diễn giải câu hỏi/history/state thành kế hoạch strict JSON Schema; backend xác thực nhãn nguồn, filter và quyền rồi thực thi executor chỉ đọc. Client không được gửi plan. Sai schema/mơ hồ trả NO_CONTEXT yêu cầu làm rõ; timeout/lỗi model diễn giải trả 503. RAG_PLANNER_TIMEOUT_MS giới hạn riêng; interpretation_ms ghi thời gian không chứa prompt. Có thể tắt cờ để quay lại luồng cũ.'
       x-generation-budget: 'RAG_PLANNER_MAX_OUTPUT_TOKENS và RAG_MAX_OUTPUT_TOKENS giới hạn từng lần sinh qua Ollama. Phản hồi bị dừng vì hết token không được trả như COMPLETED; trả lỗi 503 an toàn, không công bố text hoặc tool call dở dang. Các trường hợp dùng nhiều nguồn có thể cần tăng ngân sách hoặc chia yêu cầu.'
@@ -2373,7 +2373,7 @@ paths:
       x-document-scope-notice: 'Khi chỉ định đúng một document_id và yêu cầu được nhận diện là hỏi nguồn khác, trả NO_CONTEXT/citations rỗng với nhắc chỉ trả lời tài liệu đang mở, gợi ý mở tài liệu khác hoặc Hỏi đáp chung. Không xác nhận sự tồn tại của nguồn ngoài scope và không truy hồi nội dung nguồn đó. Giao diện ẩn badge Có nguồn/Không đủ nguồn, không đổi các enum trạng thái.'
       x-source-clarification: 'Khi yêu cầu tóm tắt cần làm rõ nguồn, NO_CONTEXT giữ tác vụ chờ nội bộ. Gửi tên/mã ở lượt kế tiếp cùng session để tiếp tục; mã phải đối chiếu danh mục trong quyền và READY. Mã sai/thiếu tiếp tục yêu cầu làm rõ. Danh sách mã đơn lẻ không được tự giải nghĩa bằng kiến thức chung. conversation_context/pending_action không phải tham số API và không trả trong DTO.'
       x-follow-up-behavior: 'session_id và context_chat_id xác định lịch sử cùng owner còn TTL. Backend lưu ngữ cảnh nội bộ gồm bộ lọc và thứ tự danh sách đã trả, kiểm tra lại ACL/READY ở mỗi lượt. Câu tiếp nối rõ dùng context trực tiếp, câu mơ hồ diễn giải bằng lịch sử giới hạn hoặc hỏi lại. question trong lịch sử giữ nguyên câu người dùng. Context nội bộ không trả trong API.'
-      x-conversation-behavior: 'Lời chào/cảm ơn/tạm biệt/hỏi khả năng thuần túy dùng mẫu tĩnh. Câu hỏi phổ thông được thử trả lời bằng Ollama chỉ với câu hỏi; khi không có đầu ra hợp lệ, chuyển sang luồng tài liệu. Câu hỏi có bộ lọc, tham chiếu hoặc dấu hiệu truy vấn tài liệu dùng trực tiếp luồng tài liệu. Trả lời thông thường dùng CONVERSATION và citations rỗng. JWT, owner/session và giới hạn request tiếp tục áp dụng.'
+      x-conversation-behavior: 'Lời chào/cảm ơn/tạm biệt/hỏi khả năng thuần túy dùng mẫu tĩnh. Model đã cấu hình có thể giải thích và soạn thảo nội dung độc lập. Khi model cần dữ kiện từ kho, hệ thống chuyển sang luồng tài liệu. Câu hỏi có bộ lọc, tham chiếu hoặc dấu hiệu truy vấn tài liệu dùng luồng tài liệu. Generation trực tiếp có thể nhận yêu cầu gốc cùng câu hỏi đã diễn giải để chọn độ chi tiết và cách diễn đạt. Trả lời thông thường dùng CONVERSATION và citations rỗng. JWT, owner/session và giới hạn request tiếp tục áp dụng.'
       x-progress-stages: [understanding, finding, building_context, generating, checking]
       description: 'Câu hỏi nội dung đơn giản dùng fixed hybrid RAG; khi RAG_AGENT_ENABLED=true, các mẫu so sánh/tổng hợp nhiều tài liệu/quan hệ dùng Agent chỉ đọc. Giữ kiểm tra tài khoản, ACL, READY và filter trước/sau model. Accept text/event-stream chọn SSE progress/result/failure; mặc định vẫn JSON. Không stream token hoặc nội dung chưa kiểm tra. Sau khi mở stream, lỗi nghiệp vụ nằm trong event failure với status/code, HTTP vẫn 200; client phải kiểm tra event terminal. Stream đứt không đồng nghĩa tác vụ thất bại và không được tự gửi lại POST. Retry-After trên HTTP 429 là thời gian chờ tối thiểu, không phải cam kết tài nguyên rảnh.'
       parameters:
@@ -2414,6 +2414,8 @@ paths:
           description: Tài khoản bị khóa/token thu hồi trong tác vụ; nếu stream đã mở thì dùng event failure status 403.
         '404':
           description: Lượt hỏi đáp tham chiếu không tồn tại hoặc ngoài owner/session
+        '413':
+          description: Body JSON vượt kích thước 1 MiB của API
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -3621,7 +3623,7 @@ components:
       required: [question]
       additionalProperties: false
       properties:
-        question: { type: string, minLength: 1, maxLength: 3000 }
+        question: { type: string, minLength: 1, description: Câu hỏi có nội dung sau khi trim. Body JSON giới hạn 1 MiB. Có thể hỏi lại trong cùng phiên. }
         session_id: { type: string, maxLength: 100 }
         context_chat_id: { type: string, pattern: '^[a-fA-F0-9]{24}$', description: 'Lượt hỏi cũ được chọn để hỏi tiếp; bắt buộc session_id tương ứng. Backend kiểm tra owner, session và hạn lưu giữ; ngoài quyền hoặc không tồn tại trả 404.' }
         filters:
