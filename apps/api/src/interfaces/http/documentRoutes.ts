@@ -10,7 +10,7 @@ import { AuthService } from "../../domain/auth/AuthService";
 import { DocumentService } from "../../domain/documents/DocumentService";
 import { toDocumentDto } from "../../domain/documents/types";
 import { authenticate, requireAdmin } from "./authMiddleware";
-import { schemas, validate } from "./validation";
+import { adminDocumentUpload, schemas, validate } from "./validation";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import { ConflictError, DependencyUnavailableError } from "../../common/errors/httpErrors";
 import { PayloadTooLargeError, UnsupportedMediaTypeError } from "../../common/errors/httpErrors";
@@ -59,6 +59,16 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
   router.post("/document-submissions/:documentId/review", ...admin, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), validate("body", schemas.reviewSubmission), async (req, res, next) => {
     try { const { expected_updated_at, decision, reason, ...input } = req.validated as import("zod").infer<typeof schemas.reviewSubmission>; res.json({ data: toDocumentDto(await service.changeSubmission(id(req), expected_updated_at, input, req.currentUser!, decision, reason), true) }); } catch (error) { next(error); }
   });
+  router.post("/document-submissions/:documentId/resubmit", logged, submissionLimiter, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), multipart, async (req, res, next) => {
+    try {
+      const parsed = schemas.editSubmission.safeParse(req.body);
+      if (!parsed.success) throw new ValidationError("Request validation failed", parsed.error.issues.map(issue => ({ path: issue.path.join("."), message: issue.message })));
+      const { expected_updated_at, ...input } = parsed.data;
+      const replacement = req.file ? { temporary_path: req.file.path, mime_type: req.file.mimetype, original_file_name: decodeMultipartFilename(req.file.originalname) } : undefined;
+      res.setHeader("Cache-Control", "private, no-store").json({ data: toDocumentDto(await service.resubmit(id(req), expected_updated_at, input, req.currentUser!, replacement), req.currentUser!.role === "ADMIN", true) });
+    } catch (error) { next(error); }
+    finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }).catch(() => undefined); }
+  });
   router.post("/document-submissions/:documentId/withdraw", logged, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), validate("body", schemas.withdrawSubmission), async (req, res, next) => {
     try { const { expected_updated_at } = req.validated as { expected_updated_at: string }; res.json({ data: toDocumentDto(await service.changeSubmission(id(req), expected_updated_at, {}, req.currentUser!, "WITHDRAWN"), req.currentUser!.role === "ADMIN", true) }); } catch (error) { next(error); }
   });
@@ -66,7 +76,13 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
   router.get("/documents", logged, validate("query", schemas.listDocuments), async (req, res, next) => { try { const result = await service.list(req.validated as never, req.currentUser!); res.json({ data: result.documents.map((item) => toDocumentDto(item, req.currentUser?.role === "ADMIN")), meta: { page: (req.validated as { page: number }).page, limit: (req.validated as { limit: number }).limit, total: result.total, total_pages: Math.ceil(result.total / (req.validated as { limit: number }).limit) } }); } catch (e) { next(e); } });
   router.get("/documents/recent", logged, validate("query", schemas.recentlyOpened), async (req, res, next) => { try { const { limit } = req.validated as { limit: number }; const rows = await service.listRecentlyOpened(limit, req.currentUser!); res.json({ data: rows.map((row) => ({ ...toDocumentDto(row.document, req.currentUser?.role === "ADMIN"), recently_opened_at: row.opened_at.toISOString() })) }); } catch (e) { next(e); } });
   router.get("/documents/bookmarks", logged, validate("query", schemas.recentlyOpened), async (req, res, next) => { try { const { limit } = req.validated as { limit: number }; const rows = await service.listBookmarks(limit, req.currentUser!); res.json({ data: rows.map((row) => ({ ...toDocumentDto(row.document, req.currentUser?.role === "ADMIN"), bookmarked_at: row.bookmarked_at.toISOString() })) }); } catch (e) { next(e); } });
-  router.post("/documents", ...admin, multipart, async (req, res, next) => { try { if (!req.file) throw new ValidationError("file is required"); const parsed = schemas.uploadDocument.safeParse(req.body); if (!parsed.success) throw new ValidationError("Request validation failed", parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))); const b = parsed.data as { title: string; document_code?: string; description?: string; category_id: string; department_id: string; access_level: "PUBLIC" | "DEPARTMENT" | "RESTRICTED"; allowed_department_ids: string[]; allowed_user_ids: string[]; version?: string }; const d = await service.upload({ temporary_path: req.file.path, mime_type: req.file.mimetype, original_file_name: decodeMultipartFilename(req.file.originalname), ...b }, req.currentUser!); res.status(201).json({ data: toDocumentDto(d, true) }); } catch (e) { next(e); } finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }).catch(() => undefined); } });
+  router.post("/documents", ...admin, multipart, async (req, res, next) => { try { if (!req.file) throw new ValidationError("file is required"); const parsed = adminDocumentUpload.safeParse(req.body); if (!parsed.success) throw new ValidationError("Request validation failed", parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))); const b = parsed.data; const d = await service.upload({ temporary_path: req.file.path, mime_type: req.file.mimetype, original_file_name: decodeMultipartFilename(req.file.originalname), ...b }, req.currentUser!); res.status(201).json({ data: toDocumentDto(d, true) }); } catch (e) { next(e); } finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }).catch(() => undefined); } });
+  router.get("/documents/:documentId/versions/compare", ...admin, validate("params", schemas.documentId), validate("query", schemas.compareVersions), async (req, res, next) => {
+    try {
+      const { from, to } = req.validated as { from: number; to: number };
+      res.setHeader("Cache-Control", "private, no-store").json({ data: await service.compareVersions(id(req), from, to, req.currentUser!) });
+    } catch (error) { next(error); }
+  });
   router.get("/documents/:documentId/versions", ...admin, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), async (req, res, next) => {
     try { res.setHeader("Cache-Control", "private, no-store").json({ data: await service.fileVersions(id(req), req.currentUser!) }); } catch (error) { next(error); }
   });

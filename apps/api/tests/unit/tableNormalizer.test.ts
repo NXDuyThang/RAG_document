@@ -2,8 +2,27 @@ import { chunkBlocks } from "../../src/domain/processing/Chunker";
 import { SemanticConverter } from "../../src/domain/processing/SemanticConverter";
 import { normalizeTableHeader, TableNormalizer } from "../../src/domain/processing/TableNormalizer";
 import type { StructuredDocument } from "../../src/domain/processing/types";
+import type { StructuredElement } from "../../src/domain/processing/types";
 
 const headers = ["Stt", "Mã SV", "Họ tên", "Lớp"];
+
+test("reindexes a spreadsheet with a merged title and blank rows using the actual column headers", () => {
+  const d = documentWithTables([{ page: 1, id: "sheet-1", rows: [] }]);
+  const table = d.pages[0]!.elements[0]!;
+  const cells: NonNullable<StructuredElement["cells"]> = [
+    [{ text: "Bảng chấm công", row: 1, column: 1, colspan: 4, is_header: true }],
+    ["Mã", "Thực làm", "Ngày phép", "Công có lương"].map((text, i) => ({ text, row: 5, column: i + 1 })),
+    ["NV02", "20", "1", "21"].map((text, i) => ({ text, row: 7, column: i + 1 })),
+  ];
+  Object.assign(table, { source_type: "spreadsheet", sheet_name: "Theo dõi", row_from: 1, range: "A1:D7", cells, rows: cells.map(row => row.map(cell => cell.text)) });
+  const normalizer = new TableNormalizer();
+  const normalized = normalizer.normalize(normalizer.normalize(d), { force: true });
+  const chunks = new SemanticConverter().convert(normalized);
+  expect(chunks).toHaveLength(1);
+  expect(chunks[0]).toMatchObject({ source_type: "spreadsheet", row_from: 7, row_to: 7 });
+  expect(chunks[0]!.text).toContain("Bảng: Bảng chấm công");
+  expect(chunks[0]!.text).toContain("Công có lương: 21.");
+});
 
 function documentWithTables(tables: Array<{ page: number; id: string; rows: string[][] }>): StructuredDocument {
   const pages = [...new Set(tables.map((table) => table.page))].map((pageNumber) => ({

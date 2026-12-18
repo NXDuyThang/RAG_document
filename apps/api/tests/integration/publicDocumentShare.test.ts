@@ -2,10 +2,11 @@ import bcrypt from "bcrypt";
 import request from "supertest";
 import { ObjectId } from "mongodb";
 import { createApp } from "../../src/app";
+import { PublicDocumentShareService } from "../../src/domain/publicShares/PublicDocumentShareService";
 import type { UserRecord } from "../../src/domain/auth/types";
 import type { DocumentListFilter, DocumentRecord, DocumentRepository } from "../../src/domain/documents/types";
 import type { ProcessingRepository } from "../../src/domain/processing/types";
-import type { PublicDocumentShareRecord, PublicDocumentShareRepository } from "../../src/domain/publicShares/types";
+import type { PublicDocumentShareRecord, PublicDocumentShareRepository, PublicShareApproval } from "../../src/domain/publicShares/types";
 import type { DocumentRelationRecord, RelationRepository } from "../../src/domain/relations/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
@@ -37,13 +38,13 @@ class PublicShares implements PublicDocumentShareRepository {
   async findActiveByTokenHash(tokenHash: string) { return this.records.find((share) => share.token_hash === tokenHash && share.active) ?? null; }
   async findByCodeOrTokenHash(code: string, tokenHash: string) { return this.records.find((share) => share.short_code === code || share.token_hash === tokenHash) ?? null; }
   async listRecent(limit: number, createdBy?: string) { return this.records.filter((share) => !createdBy || share.created_by === createdBy).slice().sort((a, b) => b.created_at.getTime() - a.created_at.getTime()).slice(0, limit); }
-  async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload) {
+  async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload, publication?: PublicShareApproval) {
     if (await this.findActiveByDocumentId(documentId)) return null;
-    const share = { id: new ObjectId().toHexString(), document_id: documentId, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, expires_at: expiresAt, created_by: actorId, created_at: createdAt };
+    const share = { id: new ObjectId().toHexString(), document_id: documentId, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, expires_at: expiresAt, created_by: actorId, created_at: createdAt, publication };
     this.records.push(share); return share;
   }
-  async updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload) { const share = await this.findActiveByDocumentId(documentId); if (!share) return null; share.allow_download = allowDownload; share.allow_original_view = allowOriginalView; share.allow_audio = allowAudio; share.allow_audio_download = allowAudioDownload; share.expires_at = expiresAt; return share; }
-  async revokeActive(documentId: string, actorId: string, revokedAt: Date) { const share = await this.findActiveByDocumentId(documentId); if (!share) return false; share.active = false; share.revoked_by = actorId; share.revoked_at = revokedAt; return true; }
+  async updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload, publication?: PublicShareApproval, expectedShareId?: string) { const share = await this.findActiveByDocumentId(documentId); if (!share || (expectedShareId && share.id !== expectedShareId)) return null; share.allow_download = allowDownload; share.allow_original_view = allowOriginalView; share.allow_audio = allowAudio; share.allow_audio_download = allowAudioDownload; share.expires_at = expiresAt; share.publication = publication; return share; }
+  async revokeActive(documentId: string, actorId: string, revokedAt: Date, expectedShareId?: string) { const share = await this.findActiveByDocumentId(documentId); if (!share || (expectedShareId && share.id !== expectedShareId)) return false; share.active = false; share.revoked_by = actorId; share.revoked_at = revokedAt; return true; }
 }
 
 class Relations implements RelationRepository {
@@ -84,10 +85,156 @@ async function fixture(withAudio = false, multiEngine = false, speechOverride?: 
   const speechProvider = speechOverride ?? (multiEngine ? new AudioSpeechProvider([{ id: "elevenlabs", name: "ElevenLabs", provider }]) : provider);
   const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData([], []), documents, relations, processingRepository: processing, publicDocumentShares: shares, storage, previewConverter: converter, documentAudio: audioRepository, speechProvider: withAudio ? speechProvider : undefined, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 });
   const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string;
-  return { app, documents, shares, relations, audits, audioRepository, provider, converter, ready: base, linked, pending, adminToken: await login("admin"), userToken: await login("user") };
+  return { app, documents, shares, relations, audits, audioRepository, provider, converter, users, storage, processing, ready: base, linked, pending, adminToken: await login("admin"), userToken: await login("user") };
 }
 
 describe("public document share", () => {
+  it.each([adminId, userId])("blocks every anonymous route for unapproved legacy links, including ones created by %s", async creator => {
+    const f = await fixture(), code = "legacy-unapproved-code-1234";
+    const read = jest.spyOn(f.storage, "read");
+    f.shares.records.push({ id: new ObjectId().toHexString(), document_id: f.ready.id, token_hash: "legacy", short_code: code, active: true, allow_download: true, allow_audio: true, allow_audio_download: true, created_by: creator, created_at: new Date() });
+    for (const suffix of ["", "/download", "/original", "/media/pdf-page-1", "/audio/00000000-0000-4000-8000-000000000001/sections/0"]) {
+      const r = await request(f.app).get(`/api/v1/public/documents/${code}${suffix}`);
+      expect(r.status).toBe(410); expect(r.body.error.code).toBe("SHARE_APPROVAL_REQUIRED"); expect(r.body).not.toHaveProperty("data");
+    }
+    expect(read).not.toHaveBeenCalled();
+    const status = await request(f.app).get(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization", `Bearer ${f.adminToken}`);
+    expect(status.body.data).toMatchObject({ active: true, approval_required: true, short_code: null });
+  });
+
+  it("explicit Admin review of a legacy link rotates its code and permanently revokes the old code", async () => {
+    const f = await fixture(), code = "legacy-rotate-code-123456";
+    f.shares.records.push({ id: new ObjectId().toHexString(), document_id: f.ready.id, token_hash: "legacy", short_code: code, active: true, allow_download: true, created_by: userId, created_at: new Date() });
+    const created = await request(f.app).post(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization", `Bearer ${f.adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" });
+    expect(created.status).toBe(201); expect(created.body.data.short_code).not.toBe(code);
+    expect((await request(f.app).get(`/api/v1/public/documents/${code}`)).status).toBe(410);
+    expect((await request(f.app).get(`/api/v1/public/documents/${created.body.data.short_code}`)).status).toBe(200);
+    expect(f.shares.records).toHaveLength(2); expect(f.shares.records[0]!.active).toBe(false);
+    expect(f.shares.records[1]!.publication).toMatchObject({ policy_version: 1, approved_by: adminId, approver_token_version: 0 });
+  });
+
+  it.each(["acl", "file", "content", "title"])("invalidates old publication when %s changes and requires a new approval/code", async change => {
+    const f = await fixture();
+    const publish = () => request(f.app).post(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization", `Bearer ${f.adminToken}`).send({ approve_publication: true, expected_updated_at: f.ready.updated_at.toISOString() });
+    const old = (await publish()).body.data.short_code;
+    if (change === "acl") { f.ready.allowed_user_ids = []; f.ready.allowed_department_ids = [departmentId]; }
+    if (change === "file") f.ready.file_revision = 1;
+    if (change === "content") f.ready.content_revision = 1;
+    if (change === "title") f.ready.title = "Đã đổi tên";
+    f.ready.updated_at = new Date(f.ready.updated_at.getTime() + 1);
+    const denied = await request(f.app).get(`/api/v1/public/documents/${old}`); expect(denied.status).toBe(410);
+    const again = await publish(); expect(again.status).toBe(201); expect(again.body.data.short_code).not.toBe(old);
+    expect((await request(f.app).get(`/api/v1/public/documents/${old}`)).status).toBe(410);
+    expect((await request(f.app).get(`/api/v1/public/documents/${again.body.data.short_code}`)).status).toBe(200);
+  });
+
+  it.each(["locked", "demoted", "token_changed"])("blocks anonymous viewing after the approving Admin is %s", async change => {
+    const f = await fixture();
+    const created = await request(f.app).post(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization", `Bearer ${f.adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" });
+    if (change === "locked") f.users[0]!.status = "LOCKED";
+    if (change === "demoted") f.users[0]!.role = "USER";
+    if (change === "token_changed") f.users[0]!.token_version++;
+    const r = await request(f.app).get(`/api/v1/public/documents/${created.body.data.short_code}`);
+    expect(r.status).toBe(410); expect(r.body).not.toHaveProperty("data");
+  });
+
+  it("requires explicit true approval and rejects forged publication metadata and query overrides", async () => {
+    const f = await fixture(), path = `/api/v1/documents/${f.ready.id}/public-share`;
+    for (const body of [{}, { approve_publication: false }, { approve_publication: "true" }, { approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", publication: { approved_by: adminId } }]) {
+      expect((await request(f.app).post(path).set("Authorization", `Bearer ${f.adminToken}`).send(body)).status).toBe(400);
+    }
+    expect((await request(f.app).post(`${path}?force=true`).set("Authorization", `Bearer ${f.adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" })).status).toBe(400);
+    expect(f.shares.records).toHaveLength(0);
+  });
+
+  it("requires the Admin-reviewed source timestamp and refuses a stale approval snapshot",async()=>{
+    const f=await fixture(),path=`/api/v1/documents/${f.ready.id}/public-share`,headers={Authorization:`Bearer ${f.adminToken}`};
+    expect((await request(f.app).post(path).set(headers).send({approve_publication:true})).status).toBe(400);
+    const status=await request(f.app).get(path).set(headers);expect(status.body.data.document_access_level).toBe("RESTRICTED");
+    f.ready.updated_at=new Date(f.ready.updated_at.getTime()+1);
+    expect((await request(f.app).post(path).set(headers).send({approve_publication:true,expected_updated_at:status.body.data.document_updated_at})).status).toBe(409);
+    expect(f.shares.records).toHaveLength(0);
+  });
+
+  it("rechecks revocation and download grants after asynchronous source reads", async () => {
+    const f = await fixture(), created = await request(f.app).post(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization", `Bearer ${f.adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: true });
+    const path = `/api/v1/public/documents/${created.body.data.short_code}`;
+    jest.spyOn(f.processing, "getRawText").mockImplementationOnce(async () => { f.shares.records[0]!.active = false; return "SENSITIVE_DO_NOT_RETURN"; });
+    const r = await request(f.app).get(path); expect(r.status).toBe(410); expect(JSON.stringify(r.body)).not.toContain("SENSITIVE_DO_NOT_RETURN");
+    f.shares.records[0]!.active = true;
+    jest.spyOn(f.storage, "read").mockImplementationOnce(async () => { f.shares.records[0]!.allow_download = false; return Buffer.from("PRIVATE_ORIGINAL"); });
+    const download = await request(f.app).get(`${path}/download`); expect(download.status).toBe(410); expect(download.text).not.toContain("PRIVATE_ORIGINAL");
+  });
+
+  it("does not approve a link if Admin privilege is removed during creation", async () => {
+    const f = await fixture();
+    jest.spyOn(f.shares, "findActiveByDocumentId").mockImplementationOnce(async () => { f.users[0]!.role = "USER"; return null; });
+    const r = await request(f.app).post(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization", `Bearer ${f.adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" });
+    expect(r.status).toBe(403); expect(f.shares.records).toHaveLength(0);
+  });
+
+  it("approved-share lookup used by RAG excludes legacy, stale and withdrawn approvals", async()=>{
+    const f=await fixture();
+    const service=new PublicDocumentShareService(f.shares,f.documents,f.processing,f.storage,undefined,undefined,undefined,new InMemoryUsers(f.users));
+    f.shares.records.push({id:new ObjectId().toHexString(),document_id:f.linked.id,token_hash:"legacy",active:true,allow_download:false,created_by:adminId,created_at:new Date()});
+    const created=await request(f.app).post(`/api/v1/documents/${f.ready.id}/public-share`).set("Authorization",`Bearer ${f.adminToken}`).send({approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z"});expect(created.status).toBe(201);
+    expect((await service.findValidShares([f.ready.id,f.linked.id])).map(s=>s.document_id)).toEqual([f.ready.id]);
+    f.users[0]!.token_version++;
+    expect(await service.findValidShares([f.ready.id,f.linked.id])).toEqual([]);
+  });
+
+  it("a relation target that loses approval is redacted without exposing its title or URL",async()=>{
+    const f=await fixture();f.relations.records.push({id:new ObjectId().toHexString(),source_document_id:f.ready.id,target_document_id:f.linked.id,relation_type:"RELATED",created_by:adminId,created_at:new Date()} as DocumentRelationRecord);
+    const publish=(id:string)=>request(f.app).post(`/api/v1/documents/${id}/public-share`).set("Authorization",`Bearer ${f.adminToken}`).send({approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z"});
+    const source=await publish(f.ready.id),target=await publish(f.linked.id);expect(target.status).toBe(201);
+    f.linked.updated_at=new Date(f.linked.updated_at.getTime()+1);
+    const response=await request(f.app).get(`/api/v1/public/documents/${source.body.data.short_code}`);expect(response.status).toBe(200);
+    expect(response.body.data.relations[0]).toMatchObject({requires_login:true});expect(JSON.stringify(response.body)).not.toContain(f.linked.title);expect(JSON.stringify(response.body)).not.toContain(target.body.data.short_code);
+  });
+  it.each(["PUBLIC", "DEPARTMENT", "RESTRICTED"] as const)("requires explicit Admin publication for %s documents", async accessLevel => {
+    const { app, ready, userToken, adminToken } = await fixture();
+    ready.access_level = accessLevel;
+    const path = `/api/v1/documents/${ready.id}/public-share`;
+    const headers = { Authorization: `Bearer ${adminToken}` };
+    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" })).status).toBe(403);
+    expect((await request(app).post(path).set(headers).send({})).status).toBe(400);
+    const created = await request(app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
+    expect(created.status).toBe(201);
+    const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
+    // A valid public link is an explicit anonymous grant, independent of internal ACL.
+    expect((await request(app).get(publicPath)).status).toBe(200);
+    expect((await request(app).get(`${publicPath}/download`)).status).toBe(403);
+    expect((await request(app).delete(path).set(headers)).status).toBe(204);
+    expect((await request(app).get(publicPath)).status).toBe(410);
+    if (accessLevel === "RESTRICTED") ready.allowed_user_ids = [];
+    else if (accessLevel === "DEPARTMENT") ready.department_id = "64b000000000000000000099";
+    else ready.status = "PENDING";
+    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" })).status).toBe(403);
+  });
+  it("API shutdown cancels and drains a background audio request without publishing a playlist", async () => {
+    let started!: () => void, cancelled = false;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const speech: SpeechProvider = { model: "local", voiceId: "vi", voices: [{ id: "vi", name: "Local" }], synthesize: (_text, _voice, signal) => new Promise((_resolve, reject) => { signal!.addEventListener("abort", () => { cancelled = true; reject(new Error("cancelled")); }, { once: true }); started(); }) };
+    const { app, ready, audioRepository, adminToken } = await fixture(true, false, speech);
+    expect((await request(app).post(`/api/v1/documents/${ready.id}/audio`).set("authorization", `Bearer ${adminToken}`).send({})).status).toBe(202);
+    await entered; await app.locals.stopDocumentAudio();
+    expect(cancelled).toBe(true); expect((await audioRepository.find(ready.id))?.status).toBe("FAILED");
+    expect((await audioRepository.find(ready.id))?.sections).toEqual([]);
+  });
+  it("a manager locked during synthesis cannot save the generated section or continue the next one", async () => {
+    let release!: () => void, started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+    const synthesize = jest.fn(async () => { started(); await held; return { audioBase64: "WA==", contentType: "audio/wav", durationSeconds: 1, alignment: { characters: [], character_start_times_seconds: [], character_end_times_seconds: [] } }; });
+    const speech = { model: "local", voiceId: "vi", voices: [{ id: "vi", name: "Local" }], synthesize };
+    const { app, ready, users, audioRepository, adminToken } = await fixture(true, false, speech);
+    try {
+      expect((await request(app).post(`/api/v1/documents/${ready.id}/audio`).set("authorization", `Bearer ${adminToken}`).send({})).status).toBe(202);
+      await entered; users[0]!.status = "LOCKED"; release();
+      for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status === "PROCESSING"; i++) await new Promise<void>(resolve => setImmediate(resolve));
+      expect((await audioRepository.find(ready.id))?.status).toBe("FAILED"); expect((await audioRepository.find(ready.id))?.sections).toEqual([]);
+      expect(synthesize).toHaveBeenCalledTimes(1);
+    } finally { release(); await app.locals.stopDocumentAudio(); }
+  });
   it("returns persisted generation progress only to Admin, with existing validation and access checks", async () => {
     const { app, ready, linked, adminToken, userToken, provider, audioRepository } = await fixture(true);
     let release!: () => void; const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -156,7 +303,7 @@ describe("public document share", () => {
     expect((await request(app).get(`${path}/${accepted.body.data.id}/sections/invalid`).set(userHeaders)).status).toBe(400);
     expect((await request(app).get(`/api/v1/documents/${linked.id}/audio/${accepted.body.data.id}/sections/0`).set(userHeaders)).status).toBe(404);
     expect((await request(app).post(path).set(userHeaders).send({ regenerate: true })).status).toBe(403);
-    const share = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set(adminHeaders).send({ allow_audio: true });
+    const share = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set(adminHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true });
     expect(share.status).toBe(201);
     const token = share.body.data.short_code;
     const publicPath = `/api/v1/public/documents/${token}`;
@@ -221,7 +368,7 @@ describe("public document share", () => {
     expect((await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send(settings)).status).toBe(202);
     for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
     expect(await audioRepository.find(ready.id)).toMatchObject({ status: "READY", voice_id: settings.voice_id });
-    expect(provider.synthesize).toHaveBeenCalledWith(expect.any(String), "test-voice");
+    expect(provider.synthesize).toHaveBeenCalledWith(expect.any(String), "test-voice", expect.any(AbortSignal));
     const calls = provider.synthesize.mock.calls.length;
     await request(app).get(path).set("Authorization", `Bearer ${userToken}`);
     expect(provider.synthesize).toHaveBeenCalledTimes(calls);
@@ -237,31 +384,31 @@ describe("public document share", () => {
     const adminHeaders = { Authorization: `Bearer ${adminToken}` }; const userHeaders = { Authorization: `Bearer ${userToken}` };
     await request(app).post(`${path}/audio`).set(adminHeaders).send({});
     for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
-    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: true })).status).toBe(403);
-    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({})).status).toBe(201);
-    expect((await request(app).post(`${path}/public-share`).set(adminHeaders).send({ allow_audio: true })).status).toBe(201);
-    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: true, allow_original_view: true })).status).toBe(201);
-    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: false })).status).toBe(403);
-    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ allow_audio: true, allow_audio_download: true })).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true })).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z",})).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(adminHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true })).status).toBe(201);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true, allow_original_view: true })).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: false })).status).toBe(403);
+    expect((await request(app).post(`${path}/public-share`).set(userHeaders).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true, allow_audio_download: true })).status).toBe(403);
   });
 
   it("requires a saved Audio Version before granting listening and preserves share permissions", async () => {
     const { app, ready, linked, adminToken, userToken, provider } = await fixture();
     const path = `/api/v1/documents/${ready.id}/public-share`;
     const headers = { Authorization: `Bearer ${adminToken}` };
-    expect((await request(app).post(path).send({ allow_audio: true })).status).toBe(401);
-    expect((await request(app).post(path).set(headers).send({ allow_audio: "yes" })).status).toBe(400);
-    expect((await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_audio: true })).status).toBe(404);
-    expect((await request(app).post(path).set(headers).send({ allow_audio: true })).status).toBe(409);
-    const created = await request(app).post(path).set(headers).send({ allow_audio: false });
+    expect((await request(app).post(path).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true })).status).toBe(401);
+    expect((await request(app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: "yes" })).status).toBe(400);
+    expect((await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true })).status).toBe(403);
+    expect((await request(app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true })).status).toBe(409);
+    const created = await request(app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: false });
     expect(created.status).toBe(201);
-    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send({ allow_audio: false })).status).toBe(403);
-    const repeated = await request(app).post(path).set(headers).send({ allow_audio: false });
+    expect((await request(app).post(path).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: false })).status).toBe(403);
+    const repeated = await request(app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: false });
     expect(repeated.body.data.short_code).toBe(created.body.data.short_code);
     const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
     expect((await request(app).get(publicPath)).body.data).toMatchObject({ allow_audio: false, audio: null, allow_audio_download: false });
     expect((await request(app).post(`/api/v1/documents/${ready.id}/audio`).set(headers).send({})).status).toBe(503);
-    await request(app).post(path).set(headers).send({ allow_audio: false });
+    await request(app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: false });
     expect((await request(app).get(publicPath)).body.data.allow_audio).toBe(false);
     await request(app).delete(path).set(headers);
     expect((await request(app).get(publicPath)).status).toBe(410);
@@ -270,7 +417,7 @@ describe("public document share", () => {
 
   it("disables shared original previews even for legacy grants without converting Office bytes", async () => {
     const { app, ready, adminToken, converter, shares } = await fixture(); ready.file_type = "DOCX";
-    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_original_view: true });
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_original_view: true });
     expect(created.body.data.allow_original_view).toBe(false);
     shares.records[0]!.allow_original_view = true;
     const path = `/api/v1/public/documents/${created.body.data.short_code}/original`;
@@ -282,20 +429,20 @@ describe("public document share", () => {
 
   it("hides a user's managed share metadata after document access is removed", async () => {
     const { app, ready, userToken } = await fixture();
-    await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({});
+    await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z",});
     ready.allowed_user_ids = [];
-    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
+    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
   });
 
   it("separates original viewing from original download and invalidates both with share revocation", async () => {
     const { app, ready, adminToken } = await fixture();
     const path = `/api/v1/documents/${ready.id}/public-share`;
-    const created = await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false, allow_original_view: true });
+    const created = await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false, allow_original_view: true });
     expect(created.body.data.allow_original_view).toBe(false);
     const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
     expect((await request(app).get(`${publicPath}/original`)).status).toBe(403);
     expect((await request(app).get(`${publicPath}/download`)).status).toBe(403);
-    await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: true, allow_original_view: false });
+    await request(app).post(path).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: true, allow_original_view: false });
     expect((await request(app).get(`${publicPath}/original`)).status).toBe(403);
     expect((await request(app).get(`${publicPath}/download`)).status).toBe(200);
     await request(app).delete(path).set("Authorization", `Bearer ${adminToken}`);
@@ -322,21 +469,21 @@ describe("public document share", () => {
     const { app, ready, shares, audioRepository, provider, adminToken, userToken } = await fixture(true);
     const path = `/api/v1/documents/${ready.id}`;
     const headers = { Authorization: `Bearer ${adminToken}` };
-    expect((await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true })).status).toBe(409);
-    expect((await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true, allow_audio_download: true })).status).toBe(409);
-    expect((await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio_download: true })).status).toBe(400);
+    expect((await request(app).post(`${path}/public-share`).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true })).status).toBe(409);
+    expect((await request(app).post(`${path}/public-share`).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true, allow_audio_download: true })).status).toBe(409);
+    expect((await request(app).post(`${path}/public-share`).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio_download: true })).status).toBe(400);
     const generation = await request(app).post(`${path}/audio`).set(headers).send({});
     expect(generation.status).toBe(202);
     for (let i = 0; i < 50 && (await audioRepository.find(ready.id))?.status !== "READY"; i++) await new Promise<void>((resolve) => setImmediate(resolve));
     expect((await audioRepository.find(ready.id))?.status).toBe("READY");
     const again = await request(app).post(`${path}/audio`).set(headers).send({});
     expect(again.status).toBe(200); expect(again.body.data.id).toBe(generation.body.data.id);
-    const created = await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: false });
+    const created = await request(app).post(`${path}/public-share`).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: false });
     const publicPath = `/api/v1/public/documents/${created.body.data.short_code}`;
     const sectionPath = `${publicPath}/audio/${generation.body.data.id}/sections/0`;
     expect((await request(app).get(publicPath)).body.data.audio).toBeNull();
     expect((await request(app).get(sectionPath)).status).toBe(403);
-    await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true });
+    await request(app).post(`${path}/public-share`).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true });
     const view = await request(app).get(publicPath);
     expect(view.body.data.audio).toMatchObject({ status: "READY", voice_name: "Giọng thử" });
     expect(JSON.stringify(view.body.data.audio)).not.toMatch(/storage_key|document_id|created_by|source_hash/u);
@@ -345,13 +492,13 @@ describe("public document share", () => {
     expect((await request(app).get(sectionPath)).headers["cache-control"]).toBe("no-store");
     expect((await request(app).get(`${sectionPath}?download=1`)).status).toBe(403);
     expect((await request(app).get(`${sectionPath}?download=0`)).status).toBe(400);
-    await request(app).post(`${path}/public-share`).set(headers).send({ allow_audio: true, allow_audio_download: true });
+    await request(app).post(`${path}/public-share`).set(headers).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_audio: true, allow_audio_download: true });
     expect((await request(app).get(`${sectionPath}?download=1`)).headers["content-disposition"]).toContain("attachment");
     expect((await request(app).get(`${path}/audio/${generation.body.data.id}/sections/0`).set("Authorization", `Bearer ${userToken}`)).status).toBe(200);
     expect(provider.synthesize).toHaveBeenCalledTimes(calls);
     ready.content_revision = 1;
-    expect((await request(app).get(publicPath)).body.data.audio).toBeNull();
-    expect((await request(app).get(sectionPath)).status).toBe(404);
+    expect((await request(app).get(publicPath)).status).toBe(410);
+    expect((await request(app).get(sectionPath)).status).toBe(410);
     ready.content_revision = 0;
     shares.records[0]!.expires_at = new Date(0);
     expect((await request(app).get(sectionPath)).status).toBe(410);
@@ -362,21 +509,21 @@ describe("public document share", () => {
     expect((await request(app).delete(`${path}/audio`).set(headers)).status).toBe(204);
   });
 
-  it("lets an authorized User publish a READY document and returns a minimal public read-only view", async () => {
+  it("lets Admin explicitly publish a READY document and returns a minimal public read-only view", async () => {
     const { app, ready, adminToken, userToken, audits } = await fixture();
     expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`)).status).toBe(401);
     expect((await request(app).get("/api/v1/document-shares")).status).toBe(401);
-    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).body.data).toEqual([]);
+    expect((await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
 
-    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_download: false });
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
     expect(created.status).toBe(201);
     expect(created.body.data.short_code).toMatch(/^[A-Za-z0-9_-]{24}$/);
     const personal = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`);
-    expect(personal.body.data).toHaveLength(1);
-    expect(personal.body.data[0]).toMatchObject({ document_id: ready.id, short_code: created.body.data.short_code });
+    expect(personal.status).toBe(403);
+    expect(personal.body).not.toHaveProperty("data");
     const managed = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${adminToken}`);
     expect(managed.status).toBe(200);
-    expect(managed.body.data[0]).toMatchObject({ document_id: ready.id, document_title: ready.title, short_code: created.body.data.short_code, state: "ACTIVE", allow_download: false, shared_by: { display_name: "User", username: "user" } });
+    expect(managed.body.data[0]).toMatchObject({ document_id: ready.id, document_title: ready.title, short_code: created.body.data.short_code, state: "ACTIVE", allow_download: false, shared_by: { display_name: "Admin", username: "admin" } });
 
     const publicView = await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}`);
     expect(publicView.status).toBe(200);
@@ -386,21 +533,22 @@ describe("public document share", () => {
     expect(publicView.body.data).toEqual({ document_code: "QT-01", category_name: null, title: "Quy trình công khai", description: "Bản chỉ đọc", file_type: "PDF", file_size: 999, version: "1.0", updated_at: ready.updated_at.toISOString(), ai_summary: "Tóm tắt an toàn cho người xem.", ai_summary_status: "READY", ai_summary_updated_at: ready.ai_summary_updated_at?.toISOString(), content: "Nội dung đã được phép công khai.", allow_download: false, allow_original_view: false, allow_audio: false, allow_audio_download: false, audio: null, relations: [], structured: null });
     expect(JSON.stringify(publicView.body)).not.toMatch(/secret-storage-key|secret-checksum|RESTRICTED|64d000000000000000000001/);
     expect((await request(app).get(`/api/v1/public/documents/${created.body.data.short_code}/download`)).status).toBe(403);
-    expect(audits.entries.some((entry) => entry.action === "DOCUMENT_PUBLIC_SHARE_CREATED" && entry.actor_user_id === userId)).toBe(true);
+    expect(audits.entries.some((entry) => entry.action === "DOCUMENT_PUBLIC_SHARE_CREATED" && entry.actor_user_id === adminId)).toBe(true);
     expect(JSON.stringify(logSpy.mock.calls)).not.toContain(created.body.data.short_code);
   });
 
-  it("lets Users copy but not modify a link managed by another account", async () => {
+  it("does not disclose public-link management metadata to Users", async () => {
     const { app, ready, adminToken, userToken } = await fixture();
-    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
     const status = await request(app).get(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`);
-    expect(status.status).toBe(200);
-    expect(status.body.data).toMatchObject({ active: true, can_manage: false, short_code: created.body.data.short_code });
-    expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_download: true })).status).toBe(403);
+    expect(status.status).toBe(403);
+    expect(status.body).not.toHaveProperty("data");
+    expect(JSON.stringify(status.body)).not.toContain(created.body.data.short_code);
+    expect((await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: true })).status).toBe(403);
     expect((await request(app).delete(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${userToken}`)).status).toBe(403);
   });
 
-  it("shows regular users only links they created and gives Admin the full list with sharer identity", async () => {
+  it("hides even legacy owned links from Users and lets Admin review the unapproved legacy list", async () => {
     const { app, ready, linked, shares, adminToken, userToken } = await fixture();
     shares.records.push(
       { id: "share-user", document_id: ready.id, token_hash: "user-hash", short_code: "user-short-code-12345678", active: true, allow_download: false, created_by: userId, created_at: new Date("2026-09-21T09:00:00.000Z") },
@@ -408,16 +556,14 @@ describe("public document share", () => {
     );
 
     const personal = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${userToken}`);
-    expect(personal.status).toBe(200);
-    expect(personal.body.data).toHaveLength(1);
-    expect(personal.body.data[0]).toMatchObject({ id: "share-user", document_id: ready.id, short_code: "user-short-code-12345678" });
-    expect(personal.body.data[0]).not.toHaveProperty("shared_by");
+    expect(personal.status).toBe(403);
+    expect(personal.body).not.toHaveProperty("data");
     expect(JSON.stringify(personal.body)).not.toContain("admin-short-code-12345678");
 
     const all = await request(app).get("/api/v1/document-shares").set("Authorization", `Bearer ${adminToken}`);
     expect(all.status).toBe(200);
     expect(all.body.data).toHaveLength(2);
-    expect(all.body.data.find((share: { id: string }) => share.id === "share-user")).toMatchObject({ shared_by: { display_name: "User", username: "user" } });
+    expect(all.body.data.find((share: { id: string }) => share.id === "share-user")).toMatchObject({ state: "APPROVAL_REQUIRED", short_code: null, shared_by: { display_name: "User", username: "user" } });
     expect(all.body.data.find((share: { id: string }) => share.id === "share-admin")).toMatchObject({ shared_by: { display_name: "Admin", username: "admin" } });
   });
 
@@ -426,22 +572,22 @@ describe("public document share", () => {
     expect((await request(app).get("/api/v1/public/documents/not-a-token")).status).toBe(400);
     expect((await request(app).get(`/api/v1/public/documents/${"a".repeat(43)}`)).status).toBe(404);
     expect((await request(app).get("/api/v1/documents/64d000000000000000000099/public-share").set("Authorization", `Bearer ${adminToken}`)).status).toBe(404);
-    expect((await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ allow_download: false })).status).toBe(404);
+    expect((await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${userToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false })).status).toBe(403);
   });
 
   it("rejects non-READY and concurrent duplicate publication", async () => {
     const { app, ready, pending, adminToken } = await fixture();
-    expect((await request(app).post(`/api/v1/documents/${pending.id}/public-share`).set("Authorization", `Bearer ${adminToken}`)).status).toBe(409);
+    expect((await request(app).post(`/api/v1/documents/${pending.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z" })).status).toBe(409);
     const results = await Promise.all([
-      request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false }),
-      request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false }),
+      request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false }),
+      request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false }),
     ]);
     expect(results.map((response) => response.status).sort()).toEqual([201, 201]);
   });
 
   it("revokes immediately and treats repeated revocation as idempotent", async () => {
     const { app, ready, adminToken, audits } = await fixture();
-    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
     const url = `/api/v1/public/documents/${created.body.data.short_code}`;
     expect((await request(app).get(url)).status).toBe(200);
     ready.status = "PENDING";
@@ -457,12 +603,12 @@ describe("public document share", () => {
   it("keeps the same short link when settings change, enforces download, and reports expiry", async () => {
     const { app, ready, adminToken, shares } = await fixture();
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: true, expires_at: expiresAt });
+    const created = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: true, expires_at: expiresAt });
     expect(created.status).toBe(201);
     const code = created.body.data.short_code;
     expect((await request(app).get(`/api/v1/public/documents/${code}/download`)).status).toBe(200);
 
-    const updated = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const updated = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
     expect(updated.body.data.short_code).toBe(code);
     expect((await request(app).get(`/api/v1/public/documents/${code}/download`)).status).toBe(403);
     const status = await request(app).get(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`);
@@ -477,13 +623,13 @@ describe("public document share", () => {
   it("does not leak a private linked document and exposes it only through its own active public share", async () => {
     const { app, ready, linked, relations, adminToken } = await fixture();
     relations.records.push({ id: new ObjectId().toHexString(), source_document_id: ready.id, target_document_id: linked.id, target_url: null, relation_type: "REFERENCES", note: "sensitive note", target_element_id: "section-2", created_by: adminId, created_at: new Date() });
-    const sourceShare = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const sourceShare = await request(app).post(`/api/v1/documents/${ready.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
     const sourceCode = sourceShare.body.data.short_code;
     const privateView = await request(app).get(`/api/v1/public/documents/${sourceCode}`);
     expect(privateView.body.data.relations[0]).toEqual({ relation_type: "REFERENCES", title: "Tài liệu liên kết yêu cầu đăng nhập", requires_login: true, target_element_id: null });
     expect(JSON.stringify(privateView.body)).not.toMatch(/Tài liệu đích riêng tư|PRIVATE-02|Tóm tắt không được rò rỉ|sensitive note/);
 
-    const targetShare = await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ allow_download: false });
+    const targetShare = await request(app).post(`/api/v1/documents/${linked.id}/public-share`).set("Authorization", `Bearer ${adminToken}`).send({ approve_publication: true, expected_updated_at: "2026-09-21T08:00:00.000Z", allow_download: false });
     const publicView = await request(app).get(`/api/v1/public/documents/${sourceCode}`);
     expect(publicView.body.data.relations[0]).toMatchObject({ title: "Tài liệu đích riêng tư", document_code: "PRIVATE-02", summary: "Tóm tắt không được rò rỉ", file_type: "PDF", version: "1.0", updated_at: linked.updated_at.toISOString(), match_text: "sensitive note", short_code: targetShare.body.data.short_code, requires_login: false, target_element_id: "section-2" });
   });

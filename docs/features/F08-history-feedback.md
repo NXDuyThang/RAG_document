@@ -1,5 +1,9 @@
 # F08 — Lịch sử, phản hồi và số liệu
 
+## Đánh giá trên Dashboard — 2026-12-15
+
+Dashboard hiển thị số lượt đánh giá hữu ích và chưa hữu ích dưới dạng thống kê tổng hợp. Đã gỡ danh sách “Phản hồi chưa chính xác”, bộ lọc lý do và thao tác đánh dấu đã xem khỏi Dashboard. Các API quản lý phản hồi và dữ liệu đánh giá đang lưu giữ nguyên.
+
 Yêu cầu mới nhất 2026-12-03 (ADR-048): Admin có thể gửi/cập nhật đánh giá cho lượt hỏi của chính mình như User. Bỏ chặn role tổng quát, giữ kiểm tra chat.user_id và trả404 cho người khác. Giao diện cả hai vai trò có feedback ở lịch sử và ngay sau câu trả lời mới, gồm Hữu ích/Chưa chính xác/reason/comment và trạng thái đang lưu. Không mở quyền đánh giá thay người khác, không đổi collection/API body hoặc dùng feedback làm dữ liệu huấn luyện.
 
 Ngày 2026-11-24, thanh lịch sử Hỏi đáp hiển thị một mục cho mỗi `session_id` của tài khoản hiện tại. GET `/chat-sessions` gom các lượt còn TTL trước phân trang và dùng câu hỏi đầu tiên còn lưu làm tiêu đề. Hỏi tiếp cập nhật số lượt và thời gian của mục đó. Khi mở lại, giao diện tải các lượt cùng phiên qua GET `/chats?session_id=...`, hiển thị theo thứ tự thời gian và cho tải thêm các lượt cũ. Gửi tiếp giữ transcript đang mở. Hỏi mới tạo phiên mới từ lần gửi đầu tiên. Client cấp session ID trước POST để lỗi/thử lại không tự tách phiên. Mỗi lượt vẫn lưu riêng cho context, kiểm tra nguồn và feedback.
@@ -71,3 +75,8 @@ Mỗi hàng chỉ gồm document ID, title, document_code nullable, file_type, v
 - Không có API xóa lịch sử trong Demo 1 nếu OpenAPI chưa định nghĩa; nhu cầu này phải thành feature/ADR mới.
 - Metrics không làm lộ nội dung câu hỏi/tài liệu hoặc danh tính người đọc; chỉ trả metadata tài liệu cho Admin cùng số người xem tổng hợp.
 - Quality gate và test quyền đều đạt.
+## Đánh giá trực tiếp trong câu trả lời — 2026-12-06
+
+Mỗi bubble assistant có toolbar thích/không thích ngay dưới nội dung và nguồn, gồm cả lượt mới và lịch sử USER/ADMIN. Bỏ nút Đánh giá câu trả lời và khối đánh giá chung ở cuối hội thoại. Thích gửi HELPFUL ngay; không thích mở form reason/comment gọn trong chính bubble, OTHER bắt buộc ghi chú. Hủy/Escape đóng form; trạng thái đang gửi/đã lưu/lỗi nằm cùng câu trả lời. Icon có label/title/aria-pressed, form có label/aria-controls, vùng chạm44px và theme tokens.
+
+State feedback và khóa gửi trùng riêng theo chat_id, không setSelected/context/session của parent khi đánh giá. POST /feedback, owner checks, upsert và validation backend giữ nguyên; không API/model/dependency mới. Không cho đánh giá placeholder FAILED hoặc lịch sử đã che vì nguồn mất quyền. Trạng thái icon là kết quả lưu trong phiên hiển thị; API lịch sử hiện chưa trả đánh giá cá nhân để phục hồi icon sau reload (dữ liệu feedback vẫn lưu backend như cũ).

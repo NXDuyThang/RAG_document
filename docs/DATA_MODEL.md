@@ -1,5 +1,45 @@
 # Mô hình dữ liệu MongoDB
 
+## Thùng rác, theo dõi, phản hồi — 2026-12-14
+
+- documents.in_trash là boolean tùy chọn. Khi true phải có deleted_at và deleted_by, không có _active và không bật cleanup_pending. Index partial { in_trash: 1, deleted_at: -1 } dành cho in_trash=true. Khôi phục đặt lại _active=true, bỏ ba trường thùng rác và áp dụng lại unique index hiện có. Không tự chuyển dữ liệu xóa cũ.
+- document_follows chứa user_id và document_id kiểu ObjectId, baseline kiểu Date bằng updated_at khi bắt đầu theo dõi. Unique index { user_id: 1, document_id: 1 }. Thông báo UPDATED dùng notification_reads hiện có với ID dạng documentId:UPDATED:0:epochMillis.
+- feedback thêm reviewed_at kiểu Date và reviewed_by kiểu ObjectId tùy chọn. Hai trường bị xóa khi mở lại hoặc khi chủ sở hữu cập nhật phản hồi. Không lưu bản sao hội thoại.
+
+## Tra nhật ký theo tên — 2026-12-07
+
+Không đổi audit_logs hoặc ghi tên snapshot vào metadata. MongoAuditRepository lookup users(display_name,username) và documents(title,document_code; deleted_at không tồn tại) theo ObjectId và loại đối tượng. DTO thêm actor_username/resource_name/resource_code nullable, chỉ Admin. Regex tìm tên được escape, đối chiếu trước facet count/page. Không index hoặc migration mới; tham chiếu nguồn đã xóa không khôi phục tên từ metadata cũ.
+
+## Phê duyệt chia sẻ ngoài — ADR-060 (2026-12-06)
+
+document_public_shares thêm optional publication: `{policy_version:1, approved_by:string(ObjectId hex), approved_at:Date, approver_token_version:integer, document_fingerprint:string(SHA256 hex)}`. Chỉ backend ghi từ Admin đã xác thực; stamp không có trong public DTO hoặc client request. Hợp lệ khi fingerprint hiện tại khớp và approver còn ACTIVE/ADMIN với cùng token_version. Hash gồm source ID/ACL/phòng ban/allowlists đã sort/file_revision/content_revision/checksum/updated_at/title. Nội dung hoặc ACL quay lại giá trị cũ vẫn phải đổi updated_at qua API nên không tự phục hồi stamp.
+
+Không backfill/migration/index mới, không auto approve legacy; record thiếu publication mặc định không công khai. Status/list Admin tính APPROVAL_REQUIRED, source/grant vô hiệu không lộ URL. Reapprove CAS revoke theo_id/active/document_id rồi insert record/code mới; active unique index hiện có chặn trùng, giữrecordold phục vụ đối chiếu. Update/revoke đều có expectedShareId, không thao tác theo document_id đơn thuần khi đã đọc snapshot.
+
+## Câu hỏi gợi ý — ADR-059 (2026-12-06)
+
+Không thêm field/collection/index/migration. Cache RAM chỉ giữ tối đa100entry mặc định, mỗi entry tối đa5chuỗi câu hỏi/max200ký tự và expiresAt, key SHA256 theo nguồn/phiên bản/model. Evidence không lưu cache hoặc DTO; không lưu prompts/chats/tài liệu giả định. Entry hết hạn được dọn khi request tiếp theo, LRU eviction trước insert; restart xóa toàn bộ cache. Request đang sinh được single-flight theo source key, mọi waiter phải kiểm quyền lại trước trả kết quả.
+
+## Gửi lại và nhật ký — ADR-057/058 (2026-12-06)
+
+- documents.submission_history là mảng tối đa100 `{action: APPROVED|REJECTED|WITHDRAWN|RESUBMITTED, actor_user_id: string, at: Date, reason?: string(max2000)}`. Chỉ DTO endpoint bản gửi cho owner/Admin trả mảng này, ngày dạng ISO. Dữ liệu cũ không cần backfill: khi gửi lại REJECTED chưa có history, lưu quyết định cũ trước event RESUBMITTED. Quyết định đang chờ được unset review_decision/review_reason/reviewed_at/reviewed_by; submitted_at/updated_at đổi cùng CAS.
+- Thay tệp khi gửi lại archive currentFileVersion vào file_versions, tăng file_revision, giữ version v1/ID/created_by, không tạo chunk/embedding hoặc queue trước duyệt. Storage mới được xóa nếu commit thất bại. Giữ tệp cũ để Admin có thể đối chiếu; không công khai storage key qua DTO bản gửi.
+- audit_logs giữ schema hiện có, thêm index `audit_recent(created_at:-1,_id:-1)`, `audit_action_recent(action:1,created_at:-1,_id:-1)`, `audit_actor_recent(actor_user_id:1,created_at:-1,_id:-1)` tại startup. API chỉ projection allowlist, không metadata. Không TTL hoặc migration dữ liệu.
+
+## VieNeu warm runtime — ADR-055 (2026-12-05)
+
+Không thêm field/collection/migration hoặc thay model identity của audio đã lưu. Việc giữ model giữa các section chỉ là runtime tối ưu; transcript, source_hash, content_revision, section index/offset, file format, lease/checkpoint và retained_versions giữ nguyên. Không lưu JSONL request hoặc nội dung/audio vào cache bền vững.
+
+## Audio dài — ADR-054 (2026-12-05)
+
+Không thêm field/collection/migration. `document_audio.lease_expires_at` được heartbeat cập nhật riêng bằng $max, guard id/status/expiry; sections và retained_versions không bị timer replace. Seed/pipeline revision chỉ thay provider model hash hiện có. Trước claim, tính BSON metadata dự kiến gồm transcript của phần sắp tạo và các bản giữ lại, giới hạn15MiB dự phòng dưới trần16MiB MongoDB; không lưu bản vượt giới hạn rồi mới báo lỗi. Tăng giới hạn tổng WAV qua cấu hình không tăng giới hạn record DB.
+
+## Thông báo trạng thái — ADR-052 (2026-12-05)
+
+`notification_reads`: `_id: ObjectId`, `user_id: ObjectId`, `notification_id: string`, `read_at: Date`; unique index `(user_id, notification_id)`. Upsert insert-only timestamp, idempotent khi gửi lại/đồng thời. `notification_id` có dạng `<document ObjectId>:<kind>:<file_revision>:<processing_attempt>`; attempt=0 trừ READY/FAILED. Đây là receipt, không lưu tiêu đề, đoạn trích, file hay bí mật. Nội dung thông báo đọc từ documents theo quyền và trạng thái hiện hành, mỗi tài liệu một mục; không lưu lịch sử sự kiện. Không cần backfill documents, bản có sẵn được projection ngay. TXT/MD chia lại chunk quá dài vẫn dùng document_chunks/canonical schema hiện có (ADR-053).
+
+ADR-051 (2026-12-04): bulk creation ghi nhiều record vào users qua repository hiện có. Mỗi record auth_source=LOCAL, status=ACTIVE, token_version=0, password_hash=bcrypt, created_by=Admin; không lưu password thô, batch request, inputTSV hoặc collection mới. Unique username/email hiện có là hàng rào chống replay/concurrent. Kết quả từng dòng không lưu thành job, không transaction toàn batch. Không thay record CCCD.
+
 ADR-050 (2026-12-04): generation mới chỉ dùng voice_id namespace vieneu__. Không đổi schema/collection, không rewrite voice_id/model/storage_key của Audio Version cũ; MP3/WAV cũ giữ nguyên và được nghe/tải theo quyền. Đổi catalogue provider có thể đổi hash model cho generation mới, không đổi file/version đã lưu.
 
 ADR-049 (2026-12-03): FileType bổ sung TXT/MD cho documents và file_versions. Không thêm collection/field/migration. allow_original_view giữ boolean legacy nhưng luôn false trong DTO/write; không cấp quyền đọc original public. Canonical/chunk của TXT/MD dùng schema hiện có, source parser plain-text-v1.
@@ -114,6 +154,7 @@ Chỉ mục: unique `{ code: 1 }`.
 {
   _id: ObjectId;
   document_code?: string;       // mã nghiệp vụ như QT.TCHC.01
+  validity?: { from: string | null; until: string | null } | null; // YYYY-MM-DD, gồm cả hai ngày theo giờ Việt Nam. Thiếu hoặc null khi chưa đặt.
   title: string;
   description?: string;
   original_file_name: string;

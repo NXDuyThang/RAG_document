@@ -4,6 +4,10 @@ export type DocumentFileTypePresentation = { label: "PDF" | "DOC" | "DOCX" | "XL
 
 const supportedDocumentTypes = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "TXT", "MD"]);
 
+export function documentImageText(element: { media_ref?: string; text?: string }): string {
+  return element.media_ref?.startsWith("docx-") ? "" : element.text ?? "";
+}
+
 export function documentFileTypePresentation(fileType: string | undefined, originalFileName?: string): DocumentFileTypePresentation {
   const normalizedType = fileType?.trim().toUpperCase();
   const extension = originalFileName?.trim().match(/\.([^.]+)$/u)?.[1]?.toUpperCase();

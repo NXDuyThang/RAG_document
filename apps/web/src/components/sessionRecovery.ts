@@ -1,4 +1,4 @@
-import { buildLoginUrl } from "./authNavigation";
+import { buildLoginUrl, workspaceDestination, type AuthenticatedRole } from "./authNavigation";
 export const ACCOUNT_PROFILE_STORAGE_KEY = "account_profile";
 
 export const SESSION_EXPIRING_EVENT = "document-session-expiring";
@@ -7,11 +7,21 @@ const draftKey = "document.qa.draft";
 const draftTtlMs = 15 * 60 * 1000;
 let redirecting = false;
 
-export function tokenOwner(token: string): string | null {
+function readTokenClaims(token: string): { sub?: unknown; role?: unknown } {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: unknown };
-    return typeof payload.sub === "string" && /^[a-f\d]{24}$/i.test(payload.sub) ? payload.sub : null;
-  } catch { return null; }
+    return JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) ?? {};
+  } catch { return {}; }
+}
+
+export function tokenOwner(token: string): string | null {
+  const { sub } = readTokenClaims(token);
+  return typeof sub === "string" && /^[a-f\d]{24}$/i.test(sub) ? sub : null;
+}
+
+/** The unverified claim is used for navigation only. The API authenticates every request. */
+export function tokenNavigationRole(token: string): AuthenticatedRole | null {
+  const { role } = readTokenClaims(token);
+  return role === "ADMIN" || role === "USER" ? role : null;
 }
 
 export function saveQuestionDraft(storage: Storage, path: string, owner: string | null, question: string, now = Date.now()): void {
@@ -28,7 +38,7 @@ export function restoreQuestionDraft(storage: Storage, path: string, owner: stri
     if (!Number.isFinite(draft.savedAt) || now - draft.savedAt > draftTtlMs || draft.savedAt > now || typeof draft.question !== "string" || draft.question.length > 3000 || (draft.owner !== null && draft.owner !== owner)) {
       storage.removeItem(draftKey); return "";
     }
-    return draft.path === path ? draft.question : "";
+    return draft.path === path || (draft.owner === owner && owner !== null && workspaceDestination(draft.path, "ADMIN") === path) ? draft.question : "";
   } catch { return ""; }
 }
 

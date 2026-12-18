@@ -1,4 +1,9 @@
+export interface PublicShareApproval {
+  policy_version: 1; approved_by: string; approved_at: Date;
+  approver_token_version: number; document_fingerprint: string;
+}
 export interface PublicDocumentShareRecord {
+  publication?: PublicShareApproval;
   id: string;
   document_id: string;
   token_hash: string;
@@ -22,7 +27,7 @@ export interface PublicDocumentShareRepository {
   findActiveByTokenHash(tokenHash: string): Promise<PublicDocumentShareRecord | null>;
   findByCodeOrTokenHash(code: string, tokenHash: string): Promise<PublicDocumentShareRecord | null>;
   listRecent(limit: number, createdBy?: string): Promise<PublicDocumentShareRecord[]>;
-  createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio?: boolean, allowAudioDownload?: boolean, allowOriginalView?: boolean): Promise<PublicDocumentShareRecord | null>;
-  updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio?: boolean, allowAudioDownload?: boolean, allowOriginalView?: boolean): Promise<PublicDocumentShareRecord | null>;
-  revokeActive(documentId: string, actorId: string, revokedAt: Date): Promise<boolean>;
+  createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio?: boolean, allowAudioDownload?: boolean, allowOriginalView?: boolean, publication?: PublicShareApproval): Promise<PublicDocumentShareRecord | null>;
+  updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio?: boolean, allowAudioDownload?: boolean, allowOriginalView?: boolean, publication?: PublicShareApproval, expectedShareId?: string): Promise<PublicDocumentShareRecord | null>;
+  revokeActive(documentId: string, actorId: string, revokedAt: Date, expectedShareId?: string): Promise<boolean>;
 }

@@ -1,0 +1,11 @@
+# F10 — Nhật ký hoạt động cho Admin
+
+## Bộ lọc theo tên — 2026-12-07
+
+Admin chọn thao tác bằng danh sách tiếng Việt thay cho mã action, nhập Người thực hiện (tên hiển thị/tên đăng nhập), Tài liệu / tài khoản liên quan (tên/mã tài liệu hoặc tài khoản), chọn loại đối tượng, kết quả, ngày. API thêm actor_query/resource_query trimmed1–120, contains không phân biệt hoa thường, escape regex; phối hợp AND với bộ lọc cũ, tìm trên toàn bộ kết quả trước count/phân trang. Giữ actor_user_id/resource_id để tương thích API. resource_type khớp log uppercase và lowercase. Mongo aggregation lookup projection chỉ display_name/username và title/document_code từ nguồn hiện hành; nguồn đã xóa không có tên tài liệu. Không dùng metadata legacy làm nhãn, không trả content/email/credential. Tên không phải snapshot lịch sử, đổi tên sẽ đổi cách tìm/hiển thị. Trả thêm actor_username/resource_name/resource_code nullable; giữ recheck Admin/private no-store. Mặc định chỉ lookup trang hiện tại; text filter lookup trước phân trang, có maxTimeMS10s, nên thu hẹp ngày nếu nhật ký lớn. Không index/schema lưu trữ/dependency mới. ID/action kỹ thuật/request_id nằm trong Xem mã, không bắt người dùng nhớ để tìm.
+
+Theo ADR-058, Admin mở Nhật ký hoạt động trong navigation quản trị để xem các sự kiện đã ghi vào audit_logs: thời gian, người thực hiện, action, loại/ID tài nguyên, kết quả và request ID. Không tạo lịch sử giả cho các thao tác trước đây chưa ghi audit; không phải chức năng theo dõi mọi cú nhấp chuột.
+
+GET /audit-logs có page1–500, limit1–100 (default20), action khớp chính xác, outcome, actor_user_id, resource_type, resource_id, from/to ISO inclusive. Unknown query, ObjectId/date/action không hợp lệ hoặc from>to trả400. Anonymous401, USER403; recheck Admin sau reads. Empty/not-found filter trả200 với mảng rỗng; repeated GET không ghi log hoặc đổi trạng thái. Không có endpoint sửa/xóa/export.
+
+Mongo projection và DTO loại metadata (kể cả legacy), chỉ lookup display_name hiện hành theo actor ID; không email/password/token/nội dung/lý do phản hồi. Response private/no-store. Có indexes theo thời gian, action và actor, không TTL. UI dùng theme tokens, bộ lọc có label, thông báo loading/error/empty, phân trang và vùng table cuộn trên mobile; USER không có navigation nhưng backend mới quyết định quyền.

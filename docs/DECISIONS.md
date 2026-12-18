@@ -1,5 +1,53 @@
 # Decision Log
 
+## ADR-061 — Dùng câu trả lời gần nhất để hiểu hội thoại (2026-12-14)
+
+Theo yêu cầu ngày2026-12-14, bước diễn giải dùng cả câu hỏi và câu trả lời COMPLETED/CONVERSATION hợp lệ từ cùng owner/session (hoặc anchor), mặc định tối đa5lượt với RAG_HISTORY_MAX_CHARS=6000. Câu trả lời mỗi lượt được chia budget theo số lượt, cắt prefix có answer_truncated=true thay vì bỏ cả lượt dài; giữ thứ tự và Unicode, tính trên JSON serialized cùng nguồn/trạng thái trong semantic planner. Các tham chiếu ý thứ hai/bước cuối phải giải từ phần answer còn lại; nếu phần cần hỏi đã bị lược thì clarify, không đoán. Không gửi answer CATALOG/NO_CONTEXT/FAILED, nguồn bị thu hồi/hết hạn/ngoài scope hoặc khác phiên bản. Kiểm lại actor/nguồn trước gửi prompt. Lịch sử chỉ giải tham chiếu, generation vẫn lấy CONTEXT mới và citation hiện hành; không xem câu trả lời cũ là bằng chứng. Bật lịch sử answer theo cờ RAG_PLANNER_INCLUDE_HISTORY_ANSWERS=true mặc định cho planner cảlocal/remote, độc lập provider generation. Người dùng đã yêu cầu cho AI đọc lịch sử; remote planner sẽ nhận answer đã lọc quyền. Tắt bằngfalse nếu chỉ cho phép câu hỏi/trạng thái ra ngoài, chấp nhận hỏi làm rõ nhiều hơn khi tham chiếu ý trong câu trả lời. Giữ store:false của OpenAI, không khẳng định zero retention. Không thêm modelcall để nén lịch sử, không fine-tune, không thêm DB/vector provider hoặc schema.
+
+## ADR-060 — Tách quyền đọc khỏi công khai tài liệu (2026-12-06)
+
+Theo yêu cầu “siết quyền”, USER chỉ sao chép link nội bộ cần JWT/ACL; chỉ ADMIN ACTIVE/current token_version được list/status/create/update/revoke public share. Không giữ ngoại lệ creator cũ. POST bắt buộc approve_publication=true, UI Admin có checkbox xác nhận và cảnh báo nguồn DEPARTMENT/RESTRICTED. Không thêm vai trò hoặc đổi access_level nội bộ.
+
+Public share có publication={policy_version:1, approved_by:string, approved_at:Date, approver_token_version:number, document_fingerprint:SHA256}. Backend sinh toàn bộ stamp từ actor hiện hành, fingerprint bao gồm ID/ACL/phòng ban/allowlists sắp xếp/file_revision/content_revision/checksum/updated_at/title. Mọi public route fail-closed nếu thiếu stamp, nguồn khôngREADY/đã xóa/thay đổi hoặc người duyệt không còn ADMIN/ACTIVE/token_version. Kiểm tra lại grant/source sau I/O trước trả text, file, media, audio; relation target cũng cần publication hợp lệ. RAG production shared statistics dùng cùng bộ lọc approved grants.
+
+Không auto approve hoặc migration link cũ (kể cả Admin tạo trước đó). Tất cả legacy fail410 ngay khi API mới chạy, Admin thấy APPROVAL_REQUIRED và không thấy URL dùng được. Duyệt lại/nguồn thay đổi/expiry tạo code mới sau CAS revoke record cũ; URL cũ không hoạt động lại. Link đang được duyệt hợp lệ đổi grants giữ code và stamp mới; update/revoke dùng expectedShareId để không ghi nhầm active record khác. Bản ghi cũ giữ đối chiếu, không xóa nội dung hoặc chạy thao tác hàng loạt lên DB thật.
+
+## ADR-055 — Tái sử dụng model VieNeu để tăng tốc (2026-12-05)
+
+Theo yêu cầu trực tiếp, thay chi phí khởi động Python/nạp model mỗi section bằng một CPU worker tái sử dụng có idle timeout. VIENEU_KEEP_ALIVE_MS mặc định30000, chấp nhận0–300000;0 dùng one-shot tương thích. Catalogue/status/playback không khởi động model. SDK3.8.3, Nano/preset/threads/steps/seed giữ nguyên; model identity không đổi vì đây là tối ưu runtime, không thay nội dung/chất lượng hay tự làm stale audio đã lưu.
+
+runner.py --session đọc từng JSON line có giới hạn từ stdin; Node sở hữu đường dẫn WAV, Python chỉ trả ready/done trên stdout. SDK stdout chuyển sang stderr bị bỏ qua để không lộ text hoặc lẫn protocol. Mỗi part vẫn được kiểm tra WAV/size/duration, đọc xong xóa output; không lưu cache text/audio. Python vẫn tự chia Nano theo thiết lập cũ.
+
+Giữ FIFO một part tại một thời điểm, worker key bao gồm cấu hình engine/runtime. Khác cấu hình, crash, cancel hoặc idle-close phải chờ process cũ thoát và cleanup trước khi mở process mới. Timeout/retry hữu hạn giữ nguyên, hủy request chờ không được hủy part của người khác. Quyền/source/lease kiểm tra ở DocumentAudioService như trước; shutdown drain xong gọi provider.close để không để model chờ idle sau khi API tắt. Không resume qua restart hoặc thêm service/cổng mới. Đánh đổi: RAM model được giữ trong thời gian tạo và tối đa idle timeout; không tăng số CPU process.
+
+## ADR-054 — Tạo âm thanh dài với VieNeu có giới hạn tài nguyên (2026-12-05)
+
+Theo yêu cầu người dùng, giữ vieneu==3.8.3/Nano CPU và voice preset local. Toàn playlist nâng mặc định từ100MiB/500phần lên512MiB/1000phần; giới hạn input giảm1800→900ký tự, ưu tiên ranh giới câu để mỗi phần dễ hoàn tất. Timeout120→300giây/phần, output mỗi phần16MiB, không tăng thread/steps hoặc tải model mới. Seed42 và pipeline revision2 vào model identity, không thay file/bản đã lưu. Seed giảm ngẫu nhiên khi text/voice/settings giống nhau, không bảo đảm byte-identical giữa mọi host/runtime.
+
+Thay fail-fast CPU busy bằng FIFO toàn Node process, tối đa4yêu cầu chờ, timeout chờ15phút. Chỉ một child chạy tại một thời điểm; giữ slot đến khi child thoát và dọn xong tệp tạm, kể cả retry/abort/timeout. Tối đa2attempt chỉ lỗi tiến trình/timeout; input/runtime/WAV sai không retry, không gửi lại HTTP generation hoặc fallback. Tác vụ queued vẫn PROCESSING với tiến độ thực sau mỗi section.
+
+DocumentAudioRepository.renewLease cập nhật riêng lease bằng $max với guard document/generation/status/expiry, không replace checkpoint từ timer. Heartbeat kiểm tra manager hiện hành, abort signal xuống provider khi mất quyền/lease; kiểm tra lại nguồn trước và sau từng synthesis trước lưu file. Shutdown API abort/drain các job rồi mới đóng DB. Không có job durable resume sau restart; bản cũ giữ được và partial chỉ công bố sau xác minh source/ACL/lease.
+
+Preflight tính BSON metadata dự kiến gồm lịch sử, transcript và storage-key reserve; quá15MiB trả409 trước CPU để tránh lỗi giới hạn16MiB của MongoDB vào cuối tác vụ dài. Không đổi schema/endpoint Audio; SpeechProvider nội bộ thêm AbortSignal tùy chọn, không thêm dependency. Cấu hình và hướng dẫn vận hành được cập nhật tương ứng.
+
+## ADR-052 — Thông báo trạng thái và mục bản gửi (2026-12-05)
+
+Theo yêu cầu trực tiếp, hộp thông báo USER/ADMIN là projection trạng thái mới nhất từ documents, mỗi tài liệu một thông báo hiện hành; không thêm ghi rời ngoài transaction upload/approval/worker nên không có thông báo mồ côi hoặc bỏ lỡ kết quả xử lý. Admin thấy tất cả bản PENDING_REVIEW và tài liệu do mình tạo; User chỉ bản gửi của mình, bản đã duyệt áp ACL cuối ngay từ query trước projection/count/paging. ID ổn định theo document/kind/file_revision/processing_attempts (attempt chỉ READY/FAILED), không đổi khi chỉnh metadata; trạng thái mới tạo ID mới. Dấu đã đọc lưu notification_reads unique(user_id,notification_id), không chứa snapshot nội dung. Thông báo không còn hiện khi tài liệu bị xóa, mất quyền, hoặc không còn thuộc nhóm cần theo dõi. Không cam kết lưu toàn bộ lịch sử chuyển trạng thái.
+
+GET /notifications và POST /notifications/read dùng JWT hiện hành, strict validation, no-store; read batch kiểm tra toàn bộ ID còn hiển thị trước upsert, không nhận user_id từ client. Sidebar tách Tài liệu đã gửi/Duyệt tài liệu; refresh 30 giây và sau thao tác. Riêng metadata bản gửi đã duyệt cho owner thỏa ACL cuối được theo dõi trước READY; không cấp quyền đọc/tải nội dung trước READY.
+
+## ADR-053 — Chia lại TXT/MD vượt context embedding (2026-12-05)
+
+Tái hiện TXT 278651 byte, FAILED ở EMBEDDING: đoạn 5867 ký tự nhưng chỉ120 từ vượt context model embedding, Ollama /api/embed trả400. Không dùng số từ làm bảo đảm token budget. Adapter phân biệt context overflow bằng lỗi cố định không chứa phản hồi gốc. Với TXT/MD, isolate input lỗi trong batch rồi chia đôi gần ranh giới từ hoặc theo Unicode code point; thử lại đến khi model nhận. Mỗi đoạn có vector/hash/metadata riêng, checkpoint/chunk_index liên tục; canonical/file gốc giữ nguyên. Không truncate:true, pooling vector, thay model hoặc cắt bỏ nguồn. Input tối thiểu vẫn lỗi thì dừng có giới hạn; lỗi kết nối/timeout/vector sai không kích hoạt chia đoạn. Không thay chiến lược chunk atomic của Excel/PDF/Word.
+
+## ADR-051 — Tạo tài khoản hàng loạt và ẩn cập nhật CCCD (2026-12-04)
+
+Theo yêu cầu trực tiếp, Admin tạo tối đa50 tài khoản LOCAL mỗi batch qua POST /users/bulk. Dùng cùng UserRepository/Mongo users, bcrypt và unique username/email hiện có; không đăng ký công khai, không gửi mật khẩu sang NKS. JSON được validate toàn bộ trước viết; mỗi tài khoản có role/phòng ban hợp lệ, ACTIVE/token_version0. Xử lý tuần tự và trả kết quả từng dòng, không transaction toàn batch; trùng không ghi đè, replay/concurrent được unique index bảo vệ. Kiểm tra lại Admin/status/token_version trước mỗi dòng, sau hash và trước trả DTO. Nếu session bị thu hồi/kết nối lỗi giữa chừng có thể đã lưu một phần, không tự retry.
+
+UI dán3–4cột từ Excel dạngTSV, vai trò/phòng ban chung, preview không có mật khẩu; chỉ giữ dòng lỗi để sửa, xóa dữ liệu nhập khi đóng, không lưu credential vào browser storage. Rate limit10batch/15phút/account. Audit lỗi sau write không biến bản đã lưu thành FAILED; log event/requestId/row an toàn để vận hành kiểm tra. Không thêm dependency/schema collection hoặc migration.
+
+Ẩn nút, form và handler cập nhật CCCD ở hồ sơ NKS; thông tin CCCD hiện tại vẫn chỉ đọc. Endpoint/self-profile permission backend giữ nguyên, đây không phải thay đổi phân quyền. Không sửa dữ liệu CCCD thật.
+
 ## ADR-050 — Chỉ tạo phiên bản âm thanh bằng VieNeu (2026-12-04)
 
 Theo yêu cầu trực tiếp, VieNeu Nano CPU là engine tạo Audio Version duy nhất. createDocumentAudioProvider chỉ dựng route vieneu__<voice_id>; không khởi tạo ElevenLabs/Piper và không fallback ra dịch vụ ngoài. VIENEU_TTS_ENABLED=false thì ngừng generation nhưng vẫn nghe/tải các bản WAV/MP3 đã lưu theo ACL/grant. Gỡ cấu hình generation ElevenLabs/Piper và route speech legacy không còn được mount; cờ cũ không thể bật lại engine đã bỏ. Adapter/validator legacy còn trong source phục vụ kiểm thử tương thích, không được production factory nối vào ứng dụng.
@@ -310,3 +358,19 @@ Tiến độ phần trăm là estimate theo công đoạn, upload progress là b
 Theo yêu cầu trực tiếp, cho phép tách semantic planner khỏi `RAG_LLM_PROVIDER=ollama`. `RAG_PLANNER_PROVIDER=ollama|openai|auto`, mặc định ollama; auto chỉ chọn OpenAI khi có key, không tự thử lại bằng Ollama sau lỗi API. OpenAI Responses qua HTTPS cố định, backend giữ key, `store:false`, reasoning low, JSON object được kiểm tra lại bằng schema Zod và công cụ chỉ đọc hiện có. Không thêm dependency, API endpoint công khai, công cụ ghi hay migration.
 
 Chỉ gửi câu hỏi, lịch sử câu hỏi có giới hạn, trạng thái tác vụ và tên/mã nguồn đã kiểm tra quyền. Không gửi câu trả lời trước, chunk, tệp hoặc embedding. Tên tài liệu và câu hỏi vẫn có thể là thông tin nhạy cảm: tổ chức phải chấp nhận việc gửi chúng ra dịch vụ ngoài; `store:false` không bảo đảm zero data retention. Câu tiếp nối dựa vào chi tiết trong câu trả lời cũ có thể cần hỏi rõ hơn. Answer generation, embeddings, summary và agent vẫn Ollama. Shortcut tóm tắt đang chọn và các truy vấn database rõ ràng giữ luồng trực tiếp. Đo riêng planner provider/model, thời gian và token; không hứa tổng thời gian dưới 10 giây khi Ollama còn là nút thắt.
+## ADR-058 — Nhật ký hoạt động chỉ đọc cho Admin (2026-12-06)
+
+Tái dùng audit_logs, thêm GET /audit-logs strict filter/page/limit, kiểm tra Admin cả trước/sau đọc dữ liệu. Chỉ projection event/action/outcome/time/actor/resource/request ID và tên hiển thị actor hiện hành; không trả metadata có thể chứa nội dung hoặc dữ liệu nhạy cảm cũ. Trang /admin/audit-logs lọc, phân trang và tải lại; không sửa/xóa/export log. Thêm index created_at/_id, action/time và actor/time tại startup, không TTL/migration/xóa log.
+
+## ADR-057 — Sửa và gửi lại bản bị từ chối (2026-12-06)
+
+Chỉ owner ACTIVE gửi lại REJECTED qua multipart POST /document-submissions/:id/resubmit với expected_updated_at, metadata strict và tệp tùy chọn. Dùng CAS status/owner/marker/deleted/updated_at; không cho Admin gửi thay owner hoặc gửi lại bản đã duyệt/hủy. Giữ ID/version v1, archive tệp cũ trong file_versions nếu thay, chưa công bố cho USER khác. Lưu submission_history cho từng quyết định và gửi lại (tối đa100event), clear review hiện tại rồi về PENDING_REVIEW; không enqueue trước duyệt. Gỡ tệp mới nếu validation/CAS lỗi; không xóa tệp cũ. Không thêm vai trò.
+
+## ADR-056 — Bộ nghiệm thu RAG model thật có giới hạn (2026-12-06)
+
+Chạy60 tình huống qua Express/RagService với planner/generation thực cấu hình hiện hành, tài liệu giả định có đáp án, ACL/history in-memory và ứng viên keyword/vector giả lập. Phân biệt rõ với150ca orchestration mock; không gọi Atlas, không đưa tệp doanh nghiệp vào API hoặc ghi dữ liệu thử lên kho thật. Script live opt-in riêng, không chạy khi npm test/test:integration mặc định. Kết quả là tiêu chí tự động, không tuyên bố độ chính xác production hoặc hiệu năng Atlas. Báo cáo lưu tmp/rag-evaluation và tóm tắt có thể tái hiện trong docs.
+## ADR-059 — Câu hỏi gợi ý theo tài liệu (2026-12-06)
+
+POST /documents/:id/question-suggestions chỉ nhận {} và ID; User/Admin có CONSUME/READY, recheck account/token_version/ACL/source trước/sau generation. Dùng generation provider/model đang cấu hình và chunk lấy mẫu đầu/giữa/cuối theo RAG_TOP_K/budget context, không embedding lại hoặc dùng lịch sử. Model trả tối đa5 question/evidence; validate strict, loại evidence không khớp nguồn, nhãn nội bộ/URL và trùng. Chỉ trả câu hỏi, không evidence hoặc answer. Không coi kiểm tra trích dẫn chuỗi là chứng minh ngữ nghĩa/đọc đủ cả tài liệu.
+
+Cache RAM bounded TTL/LRU/single-flight, mặc định1giờ/100nguồn/1generation đồng thời; cấu hình max1ngày/1000nguồn/8generation. Key gồm source versions/checksum/title/updated_at/model, hit vẫn kiểm quyền hiện hành. Không cache lỗi, không persist DB hoặc ghi chat. Timeout/close abort provider và drain, không worker nền/timer dọn cache. UI tải độc lập để người dùng vẫn nhập câu hỏi; chọn gợi ý chỉ điền composer. Chưa làm gợi ý tiếp nối sau mỗi lượt chat hoặc học từ lịch sử.

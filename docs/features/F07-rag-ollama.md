@@ -1,5 +1,29 @@
 # F07 — RAG, trích dẫn và LLM provider
 
+Ô soạn thảo Hỏi đáp chung nhận tệp hoặc ảnh từ clipboard khi trình duyệt cung cấp dữ liệu tệp. Tệp dán và tệp chọn bằng nút đính kèm dùng chung danh sách trước khi gửi. Clipboard chỉ có chữ được dán vào câu hỏi theo thao tác mặc định của trình duyệt.
+
+Trong trang Hỏi đáp chung, người dùng có thể chọn PDF có lớp chữ, DOCX, TXT, MD, PNG và JPEG làm nguồn cho câu hỏi. Tệp còn được chọn có thể dùng lại cho lượt tiếp theo. Backend chọn đoạn trích trong ngân sách và gửi ảnh nếu có đến model sinh câu trả lời đang cấu hình cho Hỏi đáp. Riêng OpenAI nhận ảnh dạng `input_image` qua Responses API. API chỉ nhận byte của lượt hiện tại, không truy xuất kho và không ghi tệp hoặc câu trả lời vào lịch sử MongoDB. Khi thiếu nguồn hoặc PDF scan không có lớp chữ, hệ thống thông báo giới hạn. Tab hỏi đáp một tài liệu tiếp tục giới hạn theo tài liệu đang mở.
+
+Câu trả lời mới và câu trả lời mở lại từ lịch sử bắt đầu trực tiếp bằng nội dung. Các loại phản hồi vẫn được dùng nội bộ để xử lý nghiệp vụ. Nguồn, nút trả lời, đánh giá và thông báo khi yêu cầu gặp lỗi vẫn dùng luồng hiện có.
+
+## Trả lời một tin nhắn — 2026-12-15
+
+User và Admin có thể bấm Trả lời ở câu hỏi hoặc câu trả lời đã có, kể cả khi mở lịch sử. Ô soạn thảo giữ nội dung đang nhập và hiển thị trích dẫn ngắn có thể bỏ. Gửi cùng `session_id`, `context_chat_id` của lượt được chọn và bộ lọc tài liệu hiện tại nếu có. Backend kiểm chủ sở hữu, phiên, thời hạn và quyền nguồn theo luồng tham chiếu hiện có. Lỗi mạng giữ nguyên tham chiếu khi thử lại. Nếu lượt tham chiếu trả 404, người dùng có thể gửi lại trong cùng phiên mà không kèm đoạn trích. Trích dẫn hiển thị trong lượt đang mở, chưa được lưu để dựng lại khi tải lịch sử. Không đổi API hoặc schema.
+
+## Lịch sử hỏi–đáp có giới hạn — 2026-12-14
+
+Theo yêu cầu ngày2026-12-14, bước diễn giải dùng cả câu hỏi và câu trả lời COMPLETED/CONVERSATION hợp lệ từ cùng owner/session (hoặc anchor), mặc định tối đa5lượt với RAG_HISTORY_MAX_CHARS=6000. Câu trả lời mỗi lượt được chia budget theo số lượt, cắt prefix có answer_truncated=true thay vì bỏ cả lượt dài; giữ thứ tự và Unicode, tính trên JSON serialized cùng nguồn/trạng thái trong semantic planner. Các tham chiếu ý thứ hai/bước cuối phải giải từ phần answer còn lại; nếu phần cần hỏi đã bị lược thì clarify, không đoán. Không gửi answer CATALOG/NO_CONTEXT/FAILED, nguồn bị thu hồi/hết hạn/ngoài scope hoặc khác phiên bản. Kiểm lại actor/nguồn trước gửi prompt. Lịch sử chỉ giải tham chiếu, generation vẫn lấy CONTEXT mới và citation hiện hành; không xem câu trả lời cũ là bằng chứng. RAG_PLANNER_INCLUDE_HISTORY_ANSWERS mặc địnhtrue, có thểfalse cho cả Ollama/OpenAI. OpenAI nhận phần answer hợp lệ ngay cả khi Ollama sinh câu trả lời; thay chính sách chỉ gửi lịch sử câu hỏi của bản trước theo yêu cầu đã xác nhận. Không thêm endpoint hoặc lưu bản rút gọn vào DB.
+
+## Đổi cách trình bày trong cùng chủ đề — 2026-12-06
+
+Các yêu cầu tiếp nối chỉ đổi định dạng (“tạo bảng giúp mình”, “chuyển nội dung trên thành bảng”, “viết lại thành đoạn văn”) tiếp tục truy vấn độc lập và nguồn của lượt COMPLETED gần nhất đã kiểm quyền/phiên bản, cùng session hoặc context_chat_id; không chuyển thành tóm tắt toàn bộ tài liệu. Hỗ trợ “bạn có thể mô tả dài hơn được không” như giải thích thêm. Semantic và legacy dùng chung grammar hẹp: câu có tên nguồn/chủ đề mới hoặc thao tác khác vẫn đi luồng diễn giải thông thường. Không tự lấy số thứ tự làm tài liệu mới.
+
+Truy vấn lưu trong conversation_context.query giữ chủ đề khi chuyển đoạn văn/bảng/đoạn văn liên tiếp; thay phần hướng dẫn định dạng, không lồng thêm nhiều lớp. Lịch sử vẫn lưu nguyên câu hỏi người dùng. Generation có chỉ dẫn riêng cho bảng theo ý nội dung, ưu tiên hơn mặc định tóm tắt một tài liệu bằng đoạn văn. Kiểm bảng Markdown trước nhận kết quả; model trả sai định dạng sẽ thử lại trong giới hạn hai attempt/deadline hiện có, cùng nguồn và câu hỏi. Không coi câu trả lời cũ là bằng chứng; tiếp tục lấy context/citations từ nguồn được phép hiện hành. Thiếu chủ đề phù hợp thì hỏi làm rõ. Không endpoint, schema DB, cấu hình, dependency hoặc giao diện mới.
+
+## Giải thích thêm từ chủ đề trước — 2026-12-06
+
+Các câu tiếp nối thuần túy như “bạn hãy nói rõ hơn được không”, “giải thích kỹ hơn”, “chi tiết hơn” giữ truy vấn độc lập và nguồn của lượt COMPLETED gần nhất, cùng owner/session/anchor còn hạn. Semantic planner giải tham chiếu trực tiếp không gọi thêm model; nhánh legacy dùng cùng grammar. Chỉ dùng lịch sử để xác định câu hỏi, lấy lại chunks từ nguồn hiện hành để sinh câu trả lời có trích dẫn. Kiểm tra ACL, phiên bản, giới hạn lịch sử và bộ lọc tài liệu đang mở; không phục hồi nguồn hết quyền/đã thay phiên bản. Thiếu chủ đề phù hợp thì hỏi làm rõ, không tìm kiếm bằng lời yêu cầu mơ hồ. Câu có chủ đề mới không dùng shortcut. Hỏi tiếp nhiều lần không lồng thêm chỉ dẫn; giữ nguyên câu người dùng trong lịch sử. Không API/schema/env/dependency mới.
+
 ## Giữ đúng danh mục/phòng ban khi hỏi “trong đây” — 2026-11-26
 
 - Khung câu database nhận vị trí hệ thống rõ ràng “trong đây/ở đây/trong này/ở trong đây/ở trong này/trên đây”, “trên/trong/của hệ thống này”, “trên web/website này”, “trong ứng dụng này”; hỗ trợ cả câu đếm và liệt kê, vị trí ở sau thực thể hoặc cuối câu. Chỉ chuẩn hóa vị trí sau khi toàn bộ câu khớp grammar, không sửa tên lọc hay bỏ điều kiện chưa hỗ trợ. Câu hỏi gốc được giữ trong history.
@@ -228,3 +252,13 @@ Không đổi API HTTP công khai. JSON/citation và tool arguments vẫn do bac
 Catalog nội bộ bổ sung file_revision/file_updated_at/chunk_count. RAG so sánh epoch khi dựng context, ngay trước gọi model và trước publish; agent theo dõi epoch tài liệu đã dùng. Planner không đưa câu trả lời từ bản cũ vào history và kiểm tra lại epoch sau diễn giải. Lịch sử hiển thị thông báo yêu cầu hỏi lại thay cho câu trả lời/citation cũ khi tệp đã thay. `source_read_at` do server đặt lúc nhận request giúp kiểm tra cả lượt thất bại có tác vụ pending; record cũ fallback created_at. Giữ JWT/ACL/READY/session/TTL và schema/citation checks hiện có.
 
 Tóm tắt dài đọc candidate từ cửa sổ đầu/giữa/cuối dựa trên chunk_count, hoặc đầu/cuối nếu chỉ có hai slot; lọc nguồn/trùng và cân đối theo số tài liệu. Không tăng candidate/topK/context/output budgets, không thêm model calls. Thiếu chunk_count giữ fallback tương thích. Không tuyên bố tóm tắt toàn văn đầy đủ khi chỉ dùng một tập chunk giới hạn. Các trường hợp nguồn cuối tài liệu, giữa tài liệu, budget, lỗi I/O và nguồn ngoài quyền được thêm regression test.
+## Nghiệm thu model thật — ADR-056, 2026-12-06
+
+Bổ sung npm run test:rag-live tách khỏi suite mặc định:60ca nghiệp vụ có dữ liệu công ty giả định qua Express/RagService, planner và generation thực cấu hình. So sánh status, tập nguồn, fact, định dạng bảng, nhãn C1/C2 và phân quyền. Repository/embedding/candidates/history in-memory nên không đo Atlas/ingestion hoặc chất lượng tổng thể trên tài liệu upload thật. Giữ150ca mock để kiểm tra orchestration nhanh; báo cáo live lưu tmp/rag-evaluation, không coi pass tự động là độ chính xác production.
+
+Các regression phát hiện trong đợt nghiệm thu: chỉ dẫn “Tóm lược tài liệu thành đoạn văn” không phải đổi nguồn; câu hỏi bên tiếp nhận/phê duyệt hồ sơ (ví dụ “Nộp cho phòng ban nào?”) là nội dung tài liệu, không danh bạ hệ thống hoặc department metadata của tệp. Giữ các mẫu đếm/liệt kê phòng ban rõ ràng và mọi ACL/READY/source checks.
+## Gợi ý câu hỏi riêng cho tài liệu — ADR-059, 2026-12-06
+
+Mở tab Hỏi đáp khi chưa có lượt chat sẽ gọi POST question-suggestions và hiển thị trạng thái phân tích. Tối đa5 câu do model generation hiện hành tạo từ chunk nguồn đã qua quyền, ưu tiên nhiều ý khác nhau và có evidence khớp nguồn. Bấm gợi ý điền ô nhập/focus, người dùng chủ động gửi; không tự phát câu hỏi hoặc sinh thêm lịch sử. Câu mẫu ở Hỏi đáp chung giữ nguyên. Gợi ý lỗi/nguồn rỗng không chặn composer; có nút thử lại, không tự retry vòng lặp.
+
+Cache RAM1giờ/100nguồn/1tác vụ đồng thời mặc định, dùng chung theo source key nhưng recheck ACL cho mỗi caller. Thay tệp/chỉnh nội dung/tên/metadata hoặc đổi model vô hiệu key; mở lại tab lấy dữ liệu mới. Retry/reload cùng phiên bản dùng cache; server restart mất cache. Lấy mẫu theo RAG_TOP_K, input/output/timeout dùng giới hạn generation/RAG hiện có; không bảo đảm đã đọc đủ mọi chương của tài liệu dài. Không đưa nội dung vào training/dataset, không persist DB mới hoặc thêm dependency.

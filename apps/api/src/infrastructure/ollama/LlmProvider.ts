@@ -1,4 +1,9 @@
 export type LlmMetrics = Partial<Record<"ollama_load_ms" | "ollama_prompt_ms" | "ollama_generate_ms" | "ollama_prompt_tokens" | "ollama_generated_tokens" | "ollama_output_limit_hits" | "openai_request_ms" | "openai_input_tokens" | "openai_output_tokens", number>>;
+export interface LlmImage {
+  mimeType: "image/png" | "image/jpeg";
+  base64: string;
+}
+
 export interface LlmRequest {
   systemPrompt: string;
   userPrompt: string;
@@ -6,6 +11,7 @@ export interface LlmRequest {
   maxOutputTokens?: number;
   responseFormat?: "json";
   responseSchema?: Record<string, unknown>;
+  images?: readonly LlmImage[];
   signal?: AbortSignal;
   onMetrics?: (metrics: LlmMetrics) => void;
 }
@@ -48,7 +54,7 @@ export class OllamaLlmProvider implements LlmProvider {
         const response = await fetch(new URL("/api/chat", this.baseUrl), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model: this.model, stream: false, think: false, keep_alive: this.runtime.keepAliveSeconds ?? 900, messages: [{ role: "system", content: request.systemPrompt }, { role: "user", content: request.userPrompt }], options: { temperature: request.responseSchema ? 0 : 0.2, ...this.runtimeOptions(request.maxOutputTokens) }, ...(request.responseSchema ? { format: request.responseSchema } : request.responseFormat === "json" ? { format: "json" } : {}) }),
+          body: JSON.stringify({ model: this.model, stream: false, think: false, keep_alive: this.runtime.keepAliveSeconds ?? 900, messages: [{ role: "system", content: request.systemPrompt }, { role: "user", content: request.userPrompt, ...(request.images?.length ? { images: request.images.map(image => image.base64) } : {}) }], options: { temperature: request.responseSchema ? 0 : 0.2, ...this.runtimeOptions(request.maxOutputTokens) }, ...(request.responseSchema ? { format: request.responseSchema } : request.responseFormat === "json" ? { format: "json" } : {}) }),
           signal: request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal,
         });
         if (!response.ok) {

@@ -3,6 +3,8 @@
 import type { DocumentAudioDto, DocumentAudioResponse } from "@document-rag/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import StoredDocumentAudioPlayer from "./StoredDocumentAudioPlayer";
+import AnimatedIcon from "./AnimatedIcon";
+import DocumentReloadButton from "./DocumentReloadButton";
 
 interface Props { apiBase: string; documentId: string; title: string; token: string }
 
@@ -80,7 +82,7 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
   }
   return <div className="document-audio-version">
     {loading && <p role="status">Đang tải phiên bản âm thanh…</p>}
-    {error && <p role="alert" className="document-audio-error">{error} <button type="button" onClick={() => void load()}>Tải lại</button></p>}
+    {error && <div role="alert" className="document-audio-error"><span>{error}</span><DocumentReloadButton disabled={busy || loading} onReload={() => load()} /></div>}
     {!loading && status && <>
       {!status.audio && !versions.length && <section className="document-audio-empty"><h3>Chưa có phiên bản âm thanh</h3><p>{status.can_manage ? "Tạo một phiên bản âm thanh từ nội dung hiện tại để người đọc nghe lại." : "Người quản lý chưa tạo phiên bản âm thanh cho tài liệu này."}</p></section>}
       {processing && !status.can_manage && <p className="audio-version-notice" role="status">Đang tạo phiên bản âm thanh… Bạn có thể rời trang và quay lại sau.</p>}
@@ -90,14 +92,14 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
       {status.can_manage && <section className="audio-management" aria-label="Quản lý phiên bản âm thanh">
         <div className="audio-management-heading"><h3>Phiên bản âm thanh</h3><span className={`audio-version-badge audio-version-badge-${status.audio?.status.toLowerCase() ?? "empty"}`}>{statusLabel}</span></div>
         <div className="audio-management-body">
-          <p className="audio-management-description">Chọn giọng đọc để tạo âm thanh. Các bản cũ được giữ lại cho đến khi bạn xóa.</p>
+          <p className="audio-management-description">Chọn giọng đọc để tạo âm thanh toàn tài liệu. Tài liệu dài được chia thành các phần và lưu lần lượt; các bản cũ được giữ lại cho đến khi bạn xóa.</p>
           {processing && <div className="audio-generation-progress">
             <p className="audio-generation-progress-label" role="status">{generationProgress ? `Đã tạo ${generationProgress.completed_sections}/${generationProgress.total_sections} phần · ${generationPercent}%` : "Đang chuẩn bị tạo âm thanh…"}</p>
             <progress max={100} value={generationPercent} aria-label="Tiến độ tạo âm thanh" aria-valuetext={generationProgress ? `Đã tạo ${generationProgress.completed_sections} trên ${generationProgress.total_sections} phần` : "Đang xử lý"} />
-            <p className="audio-generation-progress-hint">{generationProgress && generationProgress.completed_sections === generationProgress.total_sections ? "Đang hoàn tất và kiểm tra bản âm thanh…" : "Tiến độ cập nhật sau mỗi phần đã tạo và lưu thành công."} Bạn có thể rời trang và quay lại sau.</p>
+            <p className="audio-generation-progress-hint">{generationProgress && generationProgress.completed_sections === generationProgress.total_sections ? "Đang hoàn tất và kiểm tra bản âm thanh…" : "VieNeu xử lý lần lượt các yêu cầu. Tiến độ cập nhật sau mỗi phần đã tạo và lưu thành công."} Bạn có thể rời trang và quay lại sau.</p>
           </div>}
           <div className="audio-management-form"><label className="audio-management-voice">Giọng đọc<select value={voice} disabled={busy || processing || !status.can_generate} onChange={(event) => setVoice(event.target.value)}>{!status.voices.length && <option value="">Chưa cấu hình giọng đọc</option>}{status.voices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <div className="stored-audio-controls audio-management-actions"><button type="button" className="btn-submit" disabled={busy || processing || !status.can_generate || !voice} onClick={() => void change("POST")}>{busy ? "Đang xử lý…" : processing ? "Đang tạo âm thanh…" : status.audio ? status.audio.status === "FAILED" ? "Thử lại" : "Tạo lại âm thanh" : "Tạo phiên bản âm thanh"}</button><button type="button" className="danger-btn" disabled={busy || processing || !status.audio} onClick={() => { if (window.confirm(selectedAudio ? "Xóa bản âm thanh đang chọn? Các bản khác vẫn được giữ lại." : "Xóa yêu cầu tạo âm thanh thất bại?")) void change("DELETE", selectedAudio?.id); }}>Xóa âm thanh</button></div></div>
+          <div className="stored-audio-controls audio-management-actions"><button type="button" className="btn-submit" aria-busy={busy || processing} disabled={busy || processing || !status.can_generate || !voice} onClick={() => void change("POST")}><span className={busy || processing ? "document-action-spinner" : undefined}><AnimatedIcon name={busy || processing ? "reload" : status.audio ? "replay" : "volume"} size={20} /></span>{busy ? "Đang xử lý…" : processing ? "Đang tạo âm thanh…" : status.audio ? status.audio.status === "FAILED" ? "Thử lại" : "Tạo lại âm thanh" : "Tạo phiên bản âm thanh"}</button><button type="button" className="danger-btn" disabled={busy || processing || !status.audio} onClick={() => { if (window.confirm(selectedAudio ? "Xóa bản âm thanh đang chọn? Các bản khác vẫn được giữ lại." : "Xóa yêu cầu tạo âm thanh thất bại?")) void change("DELETE", selectedAudio?.id); }}><AnimatedIcon name="trash" size={18} />Xóa âm thanh</button></div></div>
           {!status.can_generate && <p className="audio-version-notice">Bộ máy tạo âm thanh chưa được cấu hình hoặc tài liệu chưa sẵn sàng.</p>}
           {selectedAudio && <div className="audio-version-metadata"><span>Giọng bản đang xem: <strong>{selectedAudio.voice_name}</strong></span><span>Tạo lúc: <time dateTime={selectedAudio.created_at}>{new Date(selectedAudio.created_at).toLocaleString("vi-VN")}</time></span></div>}
         </div></section>}

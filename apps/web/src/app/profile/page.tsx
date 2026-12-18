@@ -7,7 +7,6 @@ import { DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY, type AccountProfile } from "../../components/AccountIdentity";
 import AdminLayout from "../../components/AdminLayout";
 import ProfileImageEditor from "../../components/ProfileImageEditor";
-import ProfileImageUpload from "../../components/ProfileImageUpload";
 import UserLayout from "../../components/UserLayout";
 import { canSubmitPasswordChange, generateStrongPassword, removePasswordWhitespace } from "../../components/passwordGenerator";
 
@@ -21,8 +20,6 @@ export default function ProfilePage() {
   const [role, setRole] = useState<"ADMIN" | "USER">("USER");
   const [authSource, setAuthSource] = useState<"LOCAL" | "NKS">("LOCAL");
   const [avatarData, setAvatarData] = useState("");
-  const [cccdFrontFile, setCccdFrontFile] = useState<File | null>(null);
-  const [cccdBackFile, setCccdBackFile] = useState<File | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
@@ -31,7 +28,6 @@ export default function ProfilePage() {
   const [passwordWasGenerated, setPasswordWasGenerated] = useState(false);
   const [avatarPanelOpen, setAvatarPanelOpen] = useState(false);
   const [passwordPanelOpen, setPasswordPanelOpen] = useState(false);
-  const [cccdPanelOpen, setCccdPanelOpen] = useState(false);
   const currentPasswordRef = useRef<HTMLInputElement>(null);
   const newPasswordRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -92,19 +88,6 @@ export default function ProfilePage() {
     } catch { /* mutate displays the error */ }
   }
 
-  async function submitCccd(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!cccdFrontFile || !cccdBackFile) { setError("Vui lòng chọn đủ ảnh mặt trước và mặt sau CCCD."); return; }
-    const data = new FormData(event.currentTarget);
-    setBusy(true); clearFeedback();
-    try {
-      const [front, back] = await Promise.all([readFileAsDataUrl(cccdFrontFile), readFileAsDataUrl(cccdBackFile)]);
-      const next = await requestProfile("/auth/profile/cccd", "PATCH", stringEntries({ front, back, number: data.get("number"), date: data.get("date"), place: data.get("place") }));
-      if (next) { setProfile(next); storeHeaderProfile(next); }
-      setCccdFrontFile(null); setCccdBackFile(null); setCccdPanelOpen(false); setMessage("Đã cập nhật CCCD.");
-    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
-  }
-
   async function mutate(path: string, values: Record<string, FormDataEntryValue | null>, success: string) {
     setBusy(true); clearFeedback();
     try {
@@ -151,10 +134,6 @@ export default function ProfilePage() {
     setAvatarPanelOpen(false); setAvatarData(""); clearFeedback();
   }
 
-  function closeCccdPanel() {
-    setCccdPanelOpen(false); setCccdFrontFile(null); setCccdBackFile(null); clearFeedback();
-  }
-
   const content = <div className="account-profile-page">
     <section className="account-profile-card">
       <div className="account-profile-hero">
@@ -178,19 +157,6 @@ export default function ProfilePage() {
     </section>
 
     {authSource === "NKS" && <>
-      <section className="account-profile-card identity-document-card">
-        <div className="identity-document-heading"><div><h3>Căn cước công dân</h3><p>Thông tin hiện tại được lấy trực tiếp từ hồ sơ NKS.</p></div><button type="button" onClick={() => { clearFeedback(); setCccdPanelOpen(true); }}>Thay đổi thông tin CCCD</button></div>
-        <dl>
-          <ProfileValue label="Số CCCD" value={profile.id_number} />
-          <ProfileValue label="Ngày cấp" value={profile.id_date} />
-          <ProfileValue label="Nơi cấp" value={profile.id_place} wide />
-        </dl>
-        <div className="identity-document-images">
-          <IdentityImage label="Mặt trước" url={profile.cccd_front_url} />
-          <IdentityImage label="Mặt sau" url={profile.cccd_back_url} />
-        </div>
-      </section>
-
       <div className="account-profile-forms">
         <form key={`info-${profile.display_name}-${profile.phone ?? ""}`} onSubmit={submitInfo}><div className="account-profile-form-heading"><h3>Thông tin cá nhân</h3><button type="submit" disabled={busy}>Lưu thông tin</button></div><div className="account-profile-form-grid">
           <label>Họ<input name="firstname" defaultValue={profile.firstname ?? ""} maxLength={100} /></label><label>Tên<input name="lastname" defaultValue={profile.lastname ?? ""} maxLength={100} /></label>
@@ -223,21 +189,6 @@ export default function ProfilePage() {
         </form>
       </div>}
 
-      {cccdPanelOpen && <div className="account-profile-action-backdrop">
-        <form className="account-profile-action-dialog account-profile-cccd-dialog" onSubmit={submitCccd} role="dialog" aria-modal="true" aria-labelledby="cccd-dialog-title">
-          <div className="account-profile-action-heading"><h3 id="cccd-dialog-title">Thay đổi thông tin căn cước công dân</h3><button type="button" className="account-profile-action-close" onClick={closeCccdPanel} aria-label="Đóng cửa sổ cập nhật căn cước công dân"><AnimatedIcon name="close" size={20} /></button></div>
-          <p className="form-help">Chọn ảnh gốc mặt trước và mặt sau. Ảnh chỉ được chuyển đổi để gửi sau khi bạn bấm cập nhật.</p>
-          <div className="identity-document-editors">
-            <ProfileImageUpload label="CCCD mặt trước" currentUrl={profile.cccd_front_url} value={cccdFrontFile} maxBytes={profileImageMaxBytes} onChange={(value) => { setCccdFrontFile(value); clearFeedback(); }} />
-            <ProfileImageUpload label="CCCD mặt sau" currentUrl={profile.cccd_back_url} value={cccdBackFile} maxBytes={profileImageMaxBytes} onChange={(value) => { setCccdBackFile(value); clearFeedback(); }} />
-          </div>
-          <div className="account-profile-form-grid">
-            <label>Số CCCD<input name="number" defaultValue={profile.id_number ?? ""} maxLength={50} /></label><label>Ngày cấp<input name="date" type="date" defaultValue={dateInputValue(profile.id_date)} maxLength={30} /></label><label className="account-profile-wide">Nơi cấp<input name="place" defaultValue={profile.id_place ?? ""} maxLength={300} /></label>
-          </div>
-          {error && <p className="error account-profile-form-feedback" role="alert">{error}</p>}
-          <button type="submit" disabled={busy || !cccdFrontFile || !cccdBackFile}>{busy ? "Đang cập nhật..." : "Cập nhật CCCD"}</button>
-        </form>
-      </div>}
     </>}
   </div>;
 
@@ -246,13 +197,6 @@ export default function ProfilePage() {
 
 function ProfileValue({ label, value, wide = false }: { label: string; value?: string | null; wide?: boolean }) {
   return <div className={wide ? "account-profile-wide" : undefined}><dt>{label}</dt><dd>{value || "Chưa cập nhật"}</dd></div>;
-}
-
-function IdentityImage({ label, url }: { label: string; url?: string | null }) {
-  return <figure><figcaption>{label}</figcaption><div>{url
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={url} alt={`CCCD ${label.toLocaleLowerCase("vi")}`} referrerPolicy="no-referrer" loading="lazy" />
-    : <span>Chưa có ảnh</span>}</div></figure>;
 }
 
 async function requestProfile(path: string, method: "GET" | "PATCH", body?: Record<string, string>): Promise<AccountProfile | undefined> {
@@ -266,11 +210,9 @@ async function requestProfile(path: string, method: "GET" | "PATCH", body?: Reco
 
 function sanitizeProfile(value: AccountProfile): AccountProfile {
   const result: AccountProfile = { display_name: typeof value.display_name === "string" && value.display_name.trim() ? value.display_name.trim() : emptyProfile.display_name, avatar_url: safeHttpUrl(value.avatar_url) };
-  for (const key of ["firstname", "lastname", "email", "phone", "intro", "gender", "dob", "pob", "id_number", "id_date", "id_place"] as const) {
+  for (const key of ["firstname", "lastname", "email", "phone", "intro", "gender", "dob", "pob"] as const) {
     const field = value[key]; if (typeof field === "string" && field.trim()) result[key] = field.trim();
   }
-  result.cccd_front_url = safeHttpUrl(value.cccd_front_url);
-  result.cccd_back_url = safeHttpUrl(value.cccd_back_url);
   return result;
 }
 
@@ -299,12 +241,3 @@ function isGender(value: string | null | undefined, expected: "male" | "female")
 }
 function stringEntries(values: Record<string, FormDataEntryValue | null>): Record<string, string> { return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === "string")); }
 function errorMessage(reason: unknown): string { return reason instanceof Error && reason.message ? reason.message : "Không thể cập nhật hồ sơ NKS."; }
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Không thể đọc ảnh CCCD đã chọn."));
-    reader.onerror = () => reject(new Error("Không thể đọc ảnh CCCD đã chọn."));
-    reader.onabort = () => reject(new Error("Đã hủy đọc ảnh CCCD."));
-    reader.readAsDataURL(file);
-  });
-}

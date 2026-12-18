@@ -4,8 +4,8 @@ import { ragFixture } from "../helpers/ragFixture";
 const plan = (action: string, extra: object = {}) => ["answer_general", "count_accounts", "clarify", "unsupported"].includes(action)
   ? ({ action, question: "Yêu cầu độc lập", scope: "none", ...(action === "count_accounts" ? { account_status: null, account_role: null } : {}), ...extra })
   : ({ action, question: "Yêu cầu độc lập", scope: "all", sources: [], ...(["list_documents", "count_documents"].includes(action) ? { category: null, department: null, uploader: null, file_type: null, shared: null } : {}), ...extra });
-async function fixture(plans: unknown[]) {
-  const f = await ragFixture(100, true, true);
+async function fixture(plans: unknown[], plannerEnabled = true) {
+  const f = await ragFixture(100, true, plannerEnabled);
   f.repository.documents[1]!.title = "baocao";
   f.llm.complete.mockImplementation(async (input) => {
     if (input.systemPrompt.startsWith("Bạn diễn giải")) return typeof plans[0] === "string" ? String(plans.shift()) : JSON.stringify(plans.shift());
@@ -148,4 +148,53 @@ test("does not let the model invent an existing source that was never mentioned"
   const f = await fixture([plan("query_documents", { scope: "explicit", sources: ["PUB.01"] })]);
   expect((await f.ask("Giải thích thêm giúp mình")).body.data.status).toBe("NO_CONTEXT");
   expect(f.embeddings.embedBatch).not.toHaveBeenCalled();
+});
+
+
+test('elaboration retrieves the prior topic again and keeps one session across repeated follow-ups', async () => {
+  const topic = 'Trong giai đoạn 2, những kiểm định nào được áp dụng cho tệp tải lên?';
+  const f = await fixture([plan('query_documents', { question: topic, scope: 'current' })]);
+  const id = f.repository.documents[0]!.id;
+  expect((await f.ask(topic, f.userBToken, { document_ids: [id] })).body.data.status).toBe('COMPLETED');
+  f.llm.complete.mockClear();
+  for (const question of ['bạn hãy nói rõ hơn được không', 'chi tiết hơn']) {
+    const response = await f.ask(question);
+    expect(response.body.data).toMatchObject({ status: 'COMPLETED', session_id: 'semantic-session' });
+    expect(response.body.data.citations[0].document_id).toBe(id);
+    const record = f.chats.records.at(-1)!;
+    expect(record.question).toBe(question);
+    expect(record.conversation_context?.query).toContain(topic);
+  }
+  expect(f.llm.complete).toHaveBeenCalledTimes(2); // Generation only; no planner for generic elaboration.
+  for (const [input] of f.llm.complete.mock.calls) expect(input.userPrompt).toContain(topic);
+});
+
+
+test.each([true, false])('description to table to prose retains the cliff topic, citations and session (planner=%s)',async plannerEnabled=>{
+ const topic='Những đặc điểm nào của vách đá khiến lòng sông Đà trở nên hẹp và thiếu ánh mặt trời?';
+ const f=await fixture([plan('query_documents',{question:topic,scope:'current'})], plannerEnabled);const id=f.repository.documents[0]!.id;
+ expect((await f.ask(topic,f.userBToken,{document_ids:[id]})).body.data.status).toBe('COMPLETED');
+ f.llm.complete.mockClear();
+ for(const question of ['bạn có thể mô tả dài hơn được không','tạo bảng giúp mình','viết lại thành đoạn văn','tạo bảng giúp mình']){
+  const response=await f.ask(question);
+  expect(response.body.data).toMatchObject({status:'COMPLETED',session_id:'semantic-session'});
+  expect(response.body.data.citations[0].document_id).toBe(id);
+  if(question.includes('bảng'))expect(response.body.data.answer).toContain('|');
+  else expect(response.body.data.answer).not.toContain('|');
+  const row=f.chats.records.at(-1)!;
+  expect(row.question).toBe(question);expect(row.conversation_context?.query).toContain(topic);
+ }
+ expect(f.llm.complete).toHaveBeenCalledTimes(4);
+ for(const [input] of f.llm.complete.mock.calls){expect(input.userPrompt).toContain(topic);expect(input.systemPrompt).not.toContain('Chỉ có một tài liệu: bắt buộc tóm tắt');}
+});
+
+test('retries prose returned for an explicit table transformation with the same topic and sources',async()=>{
+ const topic='Vách đá chẹt lòng sông Đà như thế nào?';
+ const f=await fixture([plan('query_documents',{question:topic,scope:'current'})]);const id=f.repository.documents[0]!.id;
+ await f.ask(topic,f.userBToken,{document_ids:[id]});f.llm.complete.mockClear();
+ f.llm.complete.mockResolvedValueOnce(JSON.stringify({status:'COMPLETED',answer:'Vách đá dựng đứng và che ánh sáng.',citation_keys:['C1']}));
+ const response=await f.ask('tạo bảng giúp mình');
+ expect(response.body.data.status).toBe('COMPLETED');expect(response.body.data.answer).toContain('|');
+ expect(f.llm.complete).toHaveBeenCalledTimes(2);
+ for(const [input] of f.llm.complete.mock.calls)expect(input.userPrompt).toContain(topic);
 });

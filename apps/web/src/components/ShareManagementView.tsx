@@ -7,6 +7,7 @@ import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
 import { buildLoginUrl } from "./authNavigation";
 import { canRevokePublicShare, type ShareState } from "./shareManagement";
+import { ControlIcon } from "./ControlIcon";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 type ShareSort = "created_desc" | "created_asc" | "title_asc" | "title_desc" | "state" | "expires_asc";
@@ -26,8 +27,9 @@ interface ShareRow {
   shared_by?: { display_name: string; username: string; email: string | null } | null;
 }
 
-const stateLabels: Record<ShareState, string> = { ACTIVE: "Đang hoạt động", EXPIRED: "Đã hết hạn", REVOKED: "Đã thu hồi", DOCUMENT_ARCHIVED: "Tài liệu không khả dụng" };
-const stateOrder: Record<ShareState, number> = { ACTIVE: 0, EXPIRED: 1, REVOKED: 2, DOCUMENT_ARCHIVED: 3 };
+const stateLabels: Record<ShareState, string> = { ACTIVE: "Đang hoạt động", EXPIRED: "Đã hết hạn", REVOKED: "Đã thu hồi", DOCUMENT_ARCHIVED: "Tài liệu không khả dụng", APPROVAL_REQUIRED: "Cần Admin duyệt lại" };
+const stateOrder: Record<ShareState, number> = { ACTIVE: 0, APPROVAL_REQUIRED: 1, EXPIRED: 2, REVOKED: 3, DOCUMENT_ARCHIVED: 4 };
+const stateIcons = { ACTIVE: "check", EXPIRED: "replay", REVOKED: "lock", DOCUMENT_ARCHIVED: "folder", APPROVAL_REQUIRED: "warning" } as const;
 const date = (value: string | null) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "Không hết hạn";
 
 export default function ShareManagementView({ admin = false }: { admin?: boolean }) {
@@ -85,17 +87,43 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
   const title = admin ? "Quản lý chia sẻ" : "Liên kết đã chia sẻ";
   const documentPath = admin ? "/admin/documents" : "/documents";
   const activePath = admin ? "/admin/shares" : "/shares";
-  return <Layout title={title} count={shares.length} activePath={activePath}>
-    <section className={`share-management-page ${admin ? "is-admin" : "is-user"}`}>
-    <p className="share-management-description">{admin ? "Danh sách liên kết của toàn hệ thống, kèm tài khoản đã tạo liên kết." : "Danh sách các liên kết do bạn chia sẻ."}</p>
-    {message && <p className="public-share-message" aria-live="polite">{message}</p>}
-    {error && <p className="share-dialog-error" role="alert">{error}</p>}
-    <div className="share-management-toolbar"><label htmlFor="share-sort">Sắp xếp</label><select id="share-sort" value={sort} onChange={(event) => setSort(event.target.value as ShareSort)}><option value="created_desc">Mới nhất</option><option value="created_asc">Cũ nhất</option><option value="title_asc">Tên tài liệu A–Z</option><option value="title_desc">Tên tài liệu Z–A</option><option value="state">Theo trạng thái</option><option value="expires_asc">Hết hạn gần nhất</option></select></div>
-    <div className="card share-management-table-wrap" style={{ overflowX: "auto" }}><table className="data-table share-management-table"><thead><tr><th>Tài liệu</th>{admin && <th>Người chia sẻ</th>}<th>Trạng thái</th><th>Tải bản gốc</th><th>Âm thanh</th><th>Hết hạn</th><th>Ngày tạo</th><th>Thao tác</th></tr></thead><tbody>
-      {sortedShares.map((share) => <tr key={share.id}><td><a className="share-document-link" href={`${documentPath}/${share.document_id}`}><strong>{share.document_title}</strong></a>{share.document_code && <div style={{ color: "var(--ws-muted, #94a3b8)", marginTop: 4 }}>{share.document_code}</div>}</td>{admin && <td>{share.shared_by ? <><strong>{share.shared_by.display_name}</strong><small className="share-actor-meta">{share.shared_by.email || share.shared_by.username}</small></> : "Tài khoản không còn tồn tại"}</td>}<td><span className={`badge share-state-badge ${share.state === "ACTIVE" ? "active" : "inactive"}`}>{stateLabels[share.state]}</span></td><td>{share.allow_download ? "Có" : "Không"}</td><td>{share.allow_audio ? share.allow_audio_download ? "Nghe và tải" : "Chỉ nghe" : "Không"}</td><td>{date(share.expires_at)}</td><td>{date(share.created_at)}</td><td className="share-management-actions-cell"><div className="share-management-actions">{share.state === "ACTIVE" && share.short_code && <button className="btn-secondary share-copy-button" type="button" title="Sao chép liên kết" aria-label={`Sao chép liên kết: ${share.document_title}`} onClick={() => void copy(share)}><AnimatedIcon name="copy" size={20} /></button>}{admin && canRevokePublicShare(share.state) && <button className="danger-btn" type="button" disabled={busyId === share.id} onClick={() => void revoke(share)}>{busyId === share.id ? "Đang xử lý…" : "Ngừng chia sẻ"}</button>}</div></td></tr>)}
-      {!loading && shares.length === 0 && <tr><td colSpan={admin ? 8 : 7} style={{ textAlign: "center", color: "var(--ws-muted, #94a3b8)" }}>{admin ? "Chưa có liên kết chia sẻ trong hệ thống." : "Bạn chưa chia sẻ liên kết nào."}</td></tr>}
-      {loading && <tr><td colSpan={admin ? 8 : 7} style={{ textAlign: "center", color: "var(--ws-muted, #94a3b8)" }}>Đang tải danh sách…</td></tr>}
-    </tbody></table></div>
+  return <Layout title={title} activePath={activePath}>
+    <section className={`share-management-page ${admin ? "is-admin" : "is-user"}`} aria-labelledby="share-list-heading">
+      {!loading && !error && <div className="share-overview">
+        <div><span className="feature-icon"><ControlIcon name="link" /></span><dl><dt>Tổng liên kết</dt><dd>{shares.length}</dd></dl></div>
+        <div><span className="feature-icon is-positive"><AnimatedIcon name="check" size={20} /></span><dl><dt>Đang hoạt động</dt><dd>{shares.filter((share) => share.state === "ACTIVE").length}</dd></dl></div>
+        <div><span className="feature-icon"><AnimatedIcon name="warning" size={20} /></span><dl><dt>Cần duyệt lại</dt><dd>{shares.filter((share) => share.state === "APPROVAL_REQUIRED").length}</dd></dl></div>
+      </div>}
+      {message && <p className="public-share-message" role="status">{message}</p>}
+      {error && <p className="share-dialog-error" role="alert">{error}</p>}
+      <div className="feature-panel share-register">
+        <div className="feature-panel-heading">
+          <h2 id="share-list-heading">{admin ? "Liên kết chia sẻ ra ngoài" : "Liên kết của bạn"}</h2>
+          <div className="share-management-toolbar">
+            <label htmlFor="share-sort"><AnimatedIcon name="list" size={16} />Sắp xếp</label>
+            <select id="share-sort" value={sort} onChange={(event) => setSort(event.target.value as ShareSort)}><option value="created_desc">Mới nhất</option><option value="created_asc">Cũ nhất</option><option value="title_asc">Tên tài liệu A–Z</option><option value="title_desc">Tên tài liệu Z–A</option><option value="state">Theo trạng thái</option><option value="expires_asc">Hết hạn gần nhất</option></select>
+          </div>
+        </div>
+        <div className="share-management-table-wrap" role="region" aria-labelledby="share-list-heading" tabIndex={0}>
+          <table className="data-table share-management-table">
+            <thead><tr><th scope="col">Tài liệu</th>{admin && <th scope="col">Người chia sẻ</th>}<th scope="col">Trạng thái</th><th scope="col">Quyền truy cập</th><th scope="col">Thời hạn</th><th scope="col">Thao tác</th></tr></thead>
+            <tbody>
+              {!loading && sortedShares.map((share) => <tr key={share.id}>
+                <td><div className="share-document-cell"><span className="feature-icon"><AnimatedIcon name="document" size={18} /></span><div><a className="share-document-link" href={`${documentPath}/${share.document_id}`}><strong>{share.document_title}</strong></a>{share.document_code && <small className="share-actor-meta">{share.document_code}</small>}</div></div></td>
+                {admin && <td>{share.shared_by ? <><strong>{share.shared_by.display_name}</strong><small className="share-actor-meta">{share.shared_by.email || share.shared_by.username}</small></> : "Tài khoản không còn tồn tại"}</td>}
+                <td><span className={`share-state-badge share-state-${share.state.toLowerCase()}`}><AnimatedIcon name={stateIcons[share.state]} size={14} />{stateLabels[share.state]}</span></td>
+                <td><span className="feature-inline"><AnimatedIcon name={share.allow_download ? "download" : "lock"} size={15} />{share.allow_download ? "Tải bản gốc" : "Khóa tải bản gốc"}</span><small className="feature-inline share-detail"><AnimatedIcon name={share.allow_audio ? "volume" : "mute"} size={15} />{share.allow_audio ? share.allow_audio_download ? "Nghe và tải âm thanh" : "Chỉ nghe âm thanh" : "Tắt âm thanh"}</small></td>
+                <td><span>{share.expires_at ? <time dateTime={share.expires_at}>{date(share.expires_at)}</time> : "Không hết hạn"}</span><small className="share-detail">Tạo <time dateTime={share.created_at}>{date(share.created_at)}</time></small></td>
+                <td className="share-management-actions-cell"><div className="share-management-actions">
+                  {share.state === "ACTIVE" && share.short_code && <button className="btn-secondary share-copy-button" type="button" title="Sao chép liên kết" aria-label={`Sao chép liên kết: ${share.document_title}`} onClick={() => void copy(share)}><AnimatedIcon name="copy" size={18} /></button>}
+                  {admin && canRevokePublicShare(share.state) && <button className="danger-btn" type="button" disabled={busyId === share.id} onClick={() => void revoke(share)}><AnimatedIcon name="lock" size={15} />{busyId === share.id ? "Đang xử lý…" : "Ngừng chia sẻ"}</button>}
+                </div></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+        {(loading || (!error && shares.length === 0)) && <p className="feature-empty" role="status"><span className="feature-icon"><ControlIcon name="link" /></span>{loading ? "Đang tải danh sách…" : admin ? "Chưa có liên kết chia sẻ trong hệ thống." : "Bạn chưa chia sẻ liên kết nào."}</p>}
+      </div>
     </section>
   </Layout>;
 }

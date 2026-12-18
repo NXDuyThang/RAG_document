@@ -3,9 +3,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 
-export type AnimatedIconName = "search" | "document" | "chat" | "lock" | "unlock" | "user" | "share" | "download" | "upload" | "folder" | "chart" | "logout" | "copy" | "add" | "building" | "play" | "pause" | "stop" | "bookmark" | "eye" | "volume" | "mute" | "close" | "trash" | "reload" | "replay" | "repeat" | "arrow" | "grid" | "list" | "check" | "warning";
+export type AnimatedIconName = "search" | "document" | "chat" | "lock" | "unlock" | "user" | "share" | "download" | "upload" | "folder" | "chart" | "logout" | "copy" | "add" | "building" | "play" | "pause" | "stop" | "bookmark" | "eye" | "volume" | "mute" | "close" | "trash" | "reload" | "replay" | "repeat" | "reply" | "arrow" | "grid" | "list" | "check" | "warning" | "like" | "dislike" | "attach";
+
+const thumb = <><path d="M7 10h-3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3M7 10v11h10a2 2 0 0 0 2-1.7l1.1-7a2 2 0 0 0-2-2.3H14V5a3 3 0 0 0-3-3l-4 8Z" /></>;
 
 const standardIcons: Record<AnimatedIconName, ReactNode> = {
+  attach: <path d="m20 11-8.8 8.8a4.4 4.4 0 0 1-6.2-6.2l10-10a3 3 0 0 1 4.2 4.2l-9.4 9.4a1.5 1.5 0 0 1-2.1-2.1L16 6.8" />,
+  like: thumb,
+  dislike: <g transform="rotate(180 12 12)">{thumb}</g>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
   document: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h6" /></>,
   chat: <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z" />,
@@ -32,6 +37,7 @@ const standardIcons: Record<AnimatedIconName, ReactNode> = {
   trash: <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></>,
   reload: <path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 2M4 17l2 2a7 7 0 0 0 12-2" />,
   replay: <path d="M3 10a9 9 0 1 1 2.6 8.4M3 4v6h6" />,
+  reply: <path d="m9 5-6 6 6 6m-6-6h11a6 6 0 0 1 6 6v2" />,
   repeat: <><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-3v4a3 3 0 0 1-3 3H3" /></>,
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,

@@ -16,11 +16,12 @@ import { extractDocxParagraphFormatting, type DocxParagraphFormatting } from "..
 import type { StructuredDocument } from "../processing/types";
 import { currentFileVersion, toFileVersionDto } from "./documentFileVersions";
 import { decodePlainText } from "../processing/PlainTextExtractor";
+import { compareText, versionText } from "./versionComparison";
 
 export interface DocumentFileInput { buffer?: Buffer; temporary_path?: string; mime_type: string; original_file_name: string }
 export interface UploadFileVersionInput extends DocumentFileInput { version: string; expected_updated_at: string }
 
-export interface UploadInput { buffer?: Buffer; temporary_path?: string; mime_type: string; original_file_name: string; title: string; document_code?: string; description?: string; category_id: string; department_id: string; access_level: DocumentRecord["access_level"]; allowed_department_ids?: string[]; allowed_user_ids?: string[]; version?: string }
+export interface UploadInput { validity?: DocumentRecord["validity"]; buffer?: Buffer; temporary_path?: string; mime_type: string; original_file_name: string; title: string; document_code?: string; description?: string; category_id: string; department_id: string; access_level: DocumentRecord["access_level"]; allowed_department_ids?: string[]; allowed_user_ids?: string[]; version?: string }
 type AccessFilterFactory = (user: UserRecord, context: "CONSUME" | "MANAGE") => Record<string, unknown>;
 const mimeToType: Record<string, DocumentRecord["file_type"]> = { "application/pdf": "PDF", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX", "application/msword": "DOC", "application/vnd.ms-excel": "XLS", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX" };
 function uploadFileType(input: DocumentFileInput): DocumentRecord["file_type"] | undefined {
@@ -43,6 +44,14 @@ export class DocumentService {
   async fileVersions(id: string, actor: UserRecord) {
     const document = await this.get(id, await this.currentAdmin(actor));
     return [toFileVersionDto(currentFileVersion(document), true), ...(document.file_versions ?? []).slice().reverse().map((item) => toFileVersionDto(item, false))];
+  }
+  async compareVersions(id: string, from: number, to: number, actor: UserRecord) {
+    const first = await this.downloadFileVersion(id, from, actor);
+    const second = await this.downloadFileVersion(id, to, actor);
+    const changes = compareText(await versionText(first), await versionText(second));
+    await this.get(id, await this.currentAdmin(actor));
+    await this.audit("DOCUMENT_VERSIONS_COMPARED", actor, id);
+    return { identical: first.file.checksum_sha256 === second.file.checksum_sha256, changes };
   }
   async downloadFileVersion(id: string, revision: number, actor: UserRecord) {
     const document = await this.get(id, await this.currentAdmin(actor));
@@ -138,6 +147,9 @@ export class DocumentService {
     actor = await this.currentUser(actor);
     if (!this.repo.listSubmissions) throw new DependencyUnavailableError("Danh sách tài liệu gửi chưa được bật");
     const readable = this.accessFilterFactory ? this.accessFilterFactory(actor, "CONSUME") : this.access.buildReadableDocumentFilter(actor);
+    // Owner may track an approved upload while processing, subject to its final
+    // ACL. This is metadata only; content and download still require READY.
+    delete readable.status;
     return this.repo.listSubmissions(actor.role === "ADMIN" ? undefined : actor.id, page, limit, readable, status);
   }
   async submission(id: string, actor: UserRecord) {
@@ -175,13 +187,50 @@ export class DocumentService {
     const now = new Date(Math.max(Date.now(), previous.updated_at.getTime() + 1));
     const values: Partial<DocumentRecord> = { updated_at: now };
     if (!decision || decision === "APPROVED") Object.assign(values, { title: input.title ?? previous.title, document_code: input.document_code ?? previous.document_code, description: input.description ?? previous.description, version: input.version ?? previous.version, category_id: category, department_id: department, access_level: accessLevel, allowed_department_ids: acl!.allowedDepartmentIds, allowed_user_ids: acl!.allowedUserIds });
-    if (decision) Object.assign(values, { status: decision === "APPROVED" ? "PENDING" : decision, review_decision: decision, review_reason: reason?.trim() ?? "", reviewed_at: now, reviewed_by: actor.id });
+    if (decision) {
+      if ((previous.submission_history?.length ?? 0) >= 100) throw new ConflictError("Bản gửi đã đạt giới hạn lịch sử kiểm duyệt");
+      Object.assign(values, { status: decision === "APPROVED" ? "PENDING" : decision, review_decision: decision, review_reason: reason?.trim() ?? "", reviewed_at: now, reviewed_by: actor.id, submission_history: [...previous.submission_history ?? [], { action: decision, actor_user_id: actor.id, at: now, ...(reason?.trim() ? { reason: reason.trim() } : {}) }] });
+    }
     const updated = await this.repo.updateSubmission(previous, values);
     if (!updated) throw new ConflictError("Bản gửi đã thay đổi hoặc đã được xử lý; hãy tải lại");
     // Approval commits PENDING durably; the worker sweep recovers a queue outage.
     if (decision === "APPROVED") try { await this.queue?.enqueue({ documentId: id }); } catch { /* Durable PENDING backlog. */ }
     await this.audit(`DOCUMENT_SUBMISSION_${decision ?? "UPDATED"}`, actor, id);
     return updated;
+  }
+  async resubmit(id: string, expected: string, input: Partial<UploadInput>, actor: UserRecord, replacement?: Pick<UploadInput, "temporary_path" | "buffer" | "mime_type" | "original_file_name">) {
+    actor = { ...await this.currentUser(actor) };
+    const previous = { ...await this.submission(id, actor) };
+    if (previous.created_by !== actor.id) throw new NotFoundError("Không tìm thấy tài liệu gửi");
+    if (previous.status !== "REJECTED" || previous.updated_at.toISOString() !== expected) throw new ConflictError("Chỉ gửi lại bản bị từ chối chưa thay đổi; hãy tải lại danh sách");
+    if (!this.repo.updateSubmission) throw new DependencyUnavailableError("Gửi lại tài liệu chưa được bật");
+    const history = [...previous.submission_history ?? []];
+    if (!history.length && previous.reviewed_at && previous.reviewed_by) history.push({ action: "REJECTED", at: previous.reviewed_at, actor_user_id: previous.reviewed_by, reason: previous.review_reason });
+    if (history.length >= 99) throw new ConflictError("Bản gửi đã đạt giới hạn lịch sử kiểm duyệt");
+    const category = input.category_id ?? previous.category_id, department = input.department_id ?? previous.department_id;
+    const accessLevel = input.access_level ?? previous.access_level;
+    await this.assertActiveMasterData(category, department);
+    const acl = await this.validateAcl(accessLevel, [], accessLevel === "RESTRICTED" ? [actor.id] : []);
+    const now = new Date(Math.max(Date.now(), previous.updated_at.getTime() + 1));
+    const values: Partial<DocumentRecord> = { title: input.title ?? previous.title, document_code: input.document_code ?? previous.document_code, description: input.description ?? previous.description, category_id: category, department_id: department, access_level: accessLevel, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, status: "PENDING_REVIEW", submitted_at: now, updated_at: now, review_decision: undefined, review_reason: undefined, reviewed_at: undefined, reviewed_by: undefined, submission_history: [...history, { action: "RESUBMITTED", actor_user_id: actor.id, at: now }] };
+    let stored: string | undefined, committed = false;
+    try {
+      if (replacement) {
+        const fileType = uploadFileType(replacement); if (!fileType) throw new UnsupportedMediaTypeError();
+        const size = replacement.buffer?.length ?? (replacement.temporary_path ? (await fsp.stat(replacement.temporary_path)).size : 0);
+        if (!size) throw new ValidationError("File không được để trống"); if (size > this.maxUploadBytes) throw new PayloadTooLargeError();
+        if (fileType === "XLS") await this.validateLegacySpreadsheet(replacement.original_file_name, replacement); else await this.validateFileContent(fileType, replacement.original_file_name, replacement);
+        const checksum = await this.checksum(replacement);
+        stored = await this.storage.save({ content: replacement.buffer, temporaryPath: replacement.temporary_path, mimeType: replacement.mime_type, originalName: replacement.original_file_name });
+        Object.assign(values, { storage_key: stored, original_file_name: replacement.original_file_name, file_type: fileType, mime_type: storedMime(fileType, replacement.mime_type), file_size: size, checksum_sha256: checksum, file_versions: [...previous.file_versions ?? [], { ...currentFileVersion(previous), replaced_at: now }], file_revision: (previous.file_revision ?? 0) + 1, file_updated_at: now, file_uploaded_by: actor.id });
+      }
+      await this.currentUser(actor);
+      const updated = await this.repo.updateSubmission(previous, values);
+      if (!updated) throw new ConflictError("Bản gửi đã thay đổi; hãy tải lại danh sách");
+      committed = true;
+      await this.audit("DOCUMENT_SUBMISSION_RESUBMITTED", actor, id);
+      return updated;
+    } finally { if (stored && !committed) await this.storage.delete(stored); }
   }
   private async saveUpload(input: UploadInput, actor: UserRecord, submission: boolean): Promise<DocumentRecord> {
     const file_type = uploadFileType(input); if (!file_type) throw new UnsupportedMediaTypeError();
@@ -199,7 +248,7 @@ export class DocumentService {
     try {
       await this.currentUser(actor);
       if (!submission) await this.currentAdmin(actor);
-      const created = await this.repo.create({ document_code: input.document_code, title: input.title, description: input.description, original_file_name: input.original_file_name, storage_key, file_type, mime_type: storedMime(file_type, input.mime_type), file_size: fileSize, checksum_sha256, category_id: input.category_id, department_id: input.department_id, access_level: input.access_level, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, version: INITIAL_DOCUMENT_VERSION, status: submission ? "PENDING_REVIEW" : "PENDING", ...(submission ? { submitted_at: now } : {}), processing_attempts: 0, chunk_count: 0, created_by: actor.id, created_at: now, updated_at: now });
+      const created = await this.repo.create({ validity: input.validity ?? null, document_code: input.document_code, title: input.title, description: input.description, original_file_name: input.original_file_name, storage_key, file_type, mime_type: storedMime(file_type, input.mime_type), file_size: fileSize, checksum_sha256, category_id: input.category_id, department_id: input.department_id, access_level: input.access_level, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, version: INITIAL_DOCUMENT_VERSION, status: submission ? "PENDING_REVIEW" : "PENDING", ...(submission ? { submitted_at: now } : {}), processing_attempts: 0, chunk_count: 0, created_by: actor.id, created_at: now, updated_at: now });
       committed = true;
       // A private submission never enters processing, summaries, search or RAG.
       let result = created;
@@ -216,7 +265,14 @@ export class DocumentService {
   async addBookmark(id: string, actor: UserRecord) { await this.get(id, actor); if (!this.bookmarks) throw new DependencyUnavailableError("Đánh dấu tài liệu chưa được bật"); await this.bookmarks.add(actor.id, id, new Date()); }
   async removeBookmark(id: string, actor: UserRecord) { if (!this.bookmarks) throw new DependencyUnavailableError("Đánh dấu tài liệu chưa được bật"); await this.bookmarks.remove(actor.id, id); }
   async listBookmarks(limit: number, actor: UserRecord) { if (!this.bookmarks) throw new DependencyUnavailableError("Đánh dấu tài liệu chưa được bật"); const context = actor.role === "ADMIN" ? "MANAGE" : "CONSUME"; const accessFilter = this.accessFilterFactory ? this.accessFilterFactory(actor, context) : this.access.buildReadableDocumentFilter(actor, context); return this.bookmarks.list(actor.id, limit, accessFilter); }
-  async update(id: string, values: Partial<DocumentRecord>, actor: UserRecord) { if (actor.role !== "ADMIN") throw new ForbiddenError(); const existing = await this.repo.findById(id); if (!existing || existing.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu"); const categoryId = values.category_id ?? existing.category_id; const departmentId = values.department_id ?? existing.department_id; await this.assertActiveMasterData(categoryId, departmentId); const accessLevel = values.access_level ?? existing.access_level; const submittedAcl = values.allowed_department_ids !== undefined || values.allowed_user_ids !== undefined; const departmentAcl = accessLevel === "RESTRICTED" || submittedAcl ? values.allowed_department_ids ?? existing.allowed_department_ids : []; const userAcl = accessLevel === "RESTRICTED" || submittedAcl ? values.allowed_user_ids ?? existing.allowed_user_ids : []; const acl = await this.validateAcl(accessLevel, departmentAcl, userAcl); const d = await this.repo.update(id, { ...values, access_level: accessLevel, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, updated_at: new Date() }); if (!d) throw new NotFoundError("Không tìm thấy tài liệu"); await this.audit("DOCUMENT_UPDATED", actor, id); return d; }
+  async update(id: string, values: Partial<DocumentRecord>, actor: UserRecord) { if (actor.role !== "ADMIN") throw new ForbiddenError(); const existing = await this.repo.findById(id); if (!existing || existing.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
+    if (Object.keys(values).length === 1 && values.validity !== undefined) {
+      const updated = await this.repo.update(id, { validity: values.validity, updated_at: new Date() });
+      if (!updated) throw new NotFoundError("Không tìm thấy tài liệu");
+      await this.audit("DOCUMENT_UPDATED", actor, id);
+      return updated;
+    }
+    const categoryId = values.category_id ?? existing.category_id; const departmentId = values.department_id ?? existing.department_id; await this.assertActiveMasterData(categoryId, departmentId); const accessLevel = values.access_level ?? existing.access_level; const submittedAcl = values.allowed_department_ids !== undefined || values.allowed_user_ids !== undefined; const departmentAcl = accessLevel === "RESTRICTED" || submittedAcl ? values.allowed_department_ids ?? existing.allowed_department_ids : []; const userAcl = accessLevel === "RESTRICTED" || submittedAcl ? values.allowed_user_ids ?? existing.allowed_user_ids : []; const acl = await this.validateAcl(accessLevel, departmentAcl, userAcl); const d = await this.repo.update(id, { ...values, access_level: accessLevel, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, updated_at: new Date() }); if (!d) throw new NotFoundError("Không tìm thấy tài liệu"); await this.audit("DOCUMENT_UPDATED", actor, id); return d; }
   async remove(id: string, actor: UserRecord) {
     if (actor.role !== "ADMIN") throw new ForbiddenError();
     const finalizeAudio = await this.cleanupAudio?.(id, actor);

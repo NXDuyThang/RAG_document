@@ -6,8 +6,9 @@ import "react-pdf/dist/Page/TextLayer.css";
 import PdfReadingOverlay from "./PdfReadingOverlay";
 import type { PdfReadingLink } from "./pdfReadingLinks";
 import type { PDFPageProxy } from "pdfjs-dist";
+import { visiblePdfPage } from "./pdfPageNavigation";
 
-function SourcePage({ number, width, stage, links, highlight, sourceIds }: { number: number; width: number; stage: React.RefObject<HTMLDivElement>; links: PdfReadingLink[]; highlight: string; sourceIds: string[] }) {
+function SourcePage({ number, width, stage, links, highlight, sourceIds, onError }: { number: number; width: number; stage: React.RefObject<HTMLDivElement>; links: PdfReadingLink[]; highlight: string; sourceIds: string[]; onError: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const [renderedWidth, setRenderedWidth] = useState<number>();
@@ -28,6 +29,7 @@ function SourcePage({ number, width, stage, links, highlight, sourceIds }: { num
       {visible && <Page pageNumber={number} width={width} renderAnnotationLayer={false} renderTextLayer
         loading={<span className="source-pdf-page-loading">Đang tải trang {number}…</span>}
         onRenderTextLayerSuccess={textReady}
+        onLoadError={onError} onRenderError={onError}
         onLoadSuccess={pageReady} />}
       {visible && renderedWidth === width && <PdfReadingOverlay paper={paper} revision={renderedWidth} links={links} highlight={highlight} />}
     </div>
@@ -38,6 +40,8 @@ function SourcePage({ number, width, stage, links, highlight, sourceIds }: { num
 export default function PaginatedPdfViewer({ data, title, onError, links = [], highlight = "", sourceIds = {}, focusPage }: { data: ArrayBuffer; title: string; onError: () => void; links?: PdfReadingLink[]; highlight?: string; sourceIds?: Record<number, string[]>; focusPage?: number }) {
   const frame = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null);
   const animationFrame = useRef<number>();
+  const reportError = useRef(onError);
+  useEffect(()=>{reportError.current=onError;},[onError]);
   const [worker, setWorker] = useState<InstanceType<typeof pdfjs.PDFWorker>>();
   const [width, setWidth] = useState(760), [pages, setPages] = useState(0), [page, setPage] = useState(1), [zoom, setZoom] = useState(1), [target, setTarget] = useState("1");
   // PDF.js may transfer its buffer to the worker. Preserve the caller's data
@@ -47,10 +51,15 @@ export default function PaginatedPdfViewer({ data, title, onError, links = [], h
   useEffect(() => {
     // A global shared worker can still be closing when the next document
     // mounts. A dedicated port prevents cross-document destroy/create races.
-    const port = new Worker(new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
-    const instance = pdfjs.PDFWorker.create({ port });
-    setWorker(instance);
-    return () => { instance.destroy(); port.terminate(); };
+    let port: Worker | undefined;
+    try {
+      port = new Worker(new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
+      const instance = pdfjs.PDFWorker.create({ port });
+      const failed = () => reportError.current();
+      port.addEventListener("error", failed);
+      setWorker(instance);
+      return () => { port?.removeEventListener("error",failed); instance.destroy(); port?.terminate(); };
+    } catch { port?.terminate(); reportError.current(); }
   }, []);
   useEffect(() => {
     const element = frame.current;
@@ -61,6 +70,7 @@ export default function PaginatedPdfViewer({ data, title, onError, links = [], h
   }, []);
   const goTo = useCallback((value: number) => {
     if (!Number.isInteger(value) || value < 1 || value > pages) { setTarget(String(page)); return; }
+    if (animationFrame.current) cancelAnimationFrame(animationFrame.current);
     const element = stage.current?.querySelector<HTMLElement>(`[data-page-number="${value}"]`);
     if (element && stage.current) stage.current.scrollTo({ top: stage.current.scrollTop + element.getBoundingClientRect().top - stage.current.getBoundingClientRect().top - 16 });
     setPage(value); setTarget(String(value));
@@ -76,10 +86,8 @@ export default function PaginatedPdfViewer({ data, title, onError, links = [], h
     animationFrame.current = requestAnimationFrame(() => {
       const root = stage.current;
       if (!root) return;
-      const top = root.getBoundingClientRect().top + 64;
-      const current = [...root.querySelectorAll<HTMLElement>("[data-page-number]")].find(element => element.getBoundingClientRect().bottom > top);
-      const number = Number(current?.dataset.pageNumber);
-      if (Number.isInteger(number) && number > 0) { setPage(number); setTarget(String(number)); }
+      const number = visiblePdfPage([...root.querySelectorAll<HTMLElement>("article.source-pdf-page")].map(element=>({number:Number(element.dataset.pageNumber),bottom:element.getBoundingClientRect().bottom})),root.getBoundingClientRect().top,root.scrollTop,root.scrollHeight,root.clientHeight);
+      if (number !== undefined && Number.isInteger(number) && number > 0) { setPage(number); setTarget(String(number)); }
     });
   };
   return <div ref={frame} className="source-pdf-viewer" aria-label={`Bản đọc phân trang: ${title}`}>
@@ -94,7 +102,7 @@ export default function PaginatedPdfViewer({ data, title, onError, links = [], h
     </div>
     <div ref={stage} className="source-pdf-stage" onScroll={trackPage}>
       {worker && <Document file={file} options={options} loading={<p role="status">Đang mở các trang tài liệu…</p>} onLoadSuccess={({ numPages }) => { setPages(numPages); setPage(1); setTarget("1"); }} onLoadError={onError}>
-        {Array.from({ length: pages }, (_, index) => <SourcePage key={index + 1} number={index + 1} width={Math.round(width * zoom)} stage={stage} links={links} highlight={highlight} sourceIds={sourceIds[index + 1] ?? []} />)}
+        {Array.from({ length: pages }, (_, index) => <SourcePage key={index + 1} number={index + 1} width={Math.round(width * zoom)} stage={stage} links={links} highlight={highlight} sourceIds={sourceIds[index + 1] ?? []} onError={onError} />)}
       </Document>}
     </div>
   </div>;

@@ -1,0 +1,124 @@
+/* Shared document actions and saved-audio controls, in both viewing surfaces. */
+html[data-theme] .workspace .document-view-page > [role="tabpanel"],
+html[data-theme] .workspace .document-view-content { background:var(--ws-surface); color:var(--ws-text); }
+html[data-theme] .workspace .document-relations-empty { background:var(--ws-canvas); color:var(--ws-muted); border-color:var(--ws-line); }
+html[data-theme] .workspace .document-content-search button.secondary { background:var(--ws-raised); color:var(--ws-text); border:1px solid var(--ws-line); min-height:44px; }
+html[data-theme] .workspace .document-content-search button.secondary:hover:not(:disabled) { background:var(--ws-surface); border-color:var(--ws-accent); }
+html[data-theme] .workspace .document-content-search button:focus-visible { outline:3px solid var(--ws-accent); outline-offset:3px; }
+@media(max-width:900px) { .workspace .document-relation-rail { order:0; } }
+.document-reading-feedback { padding:16px; margin:12px 0; border:1px solid var(--ws-line,#dbe3ef); border-radius:12px; color:var(--ws-text,#17283d); background:var(--ws-surface,#fff); line-height:1.6; }
+.document-reading-feedback p { margin:0 0 12px; }
+.document-reading-feedback button { min-height:44px; margin:0; }
+.document-reading-feedback button:focus-visible { outline:3px solid var(--ws-accent,#2563eb); outline-offset:3px; }
+.share-publication-consent { display:flex; align-items:flex-start; gap:12px; padding:14px; margin:12px 0; border:1px solid var(--ws-line); border-radius:12px; color:var(--ws-text); background:var(--ws-raised); font-size:.85rem; line-height:1.6; }
+.share-publication-consent input[type="checkbox"] { flex:0 0 18px; width:18px; height:18px; margin:4px 0 0; accent-color:var(--ws-action); }
+.share-dialog label.share-publication-consent > span { color:var(--ws-text); }
+.answer-feedback { margin-top:12px; padding-top:4px; }
+.answer-feedback-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+html[data-theme] .workspace .answer-feedback-icon { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; min-height:44px; margin:0; padding:0; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--ws-muted); cursor:pointer; transition:background .15s,color .15s; }
+html[data-theme] .workspace .answer-feedback-icon:hover:not(:disabled) { background:var(--ws-raised); color:var(--ws-text); }
+html[data-theme] .workspace .answer-feedback-icon[aria-pressed="true"] { color:var(--ws-accent); background:var(--ws-raised); border-color:var(--ws-line); }
+html[data-theme] .workspace .answer-feedback-icon[aria-expanded="true"] { color:var(--ws-accent); }
+.answer-feedback-icon:disabled { opacity:.45; cursor:not-allowed; }
+.answer-feedback-message { color:var(--ws-muted); font-size:.8rem; line-height:1.5; }
+.answer-feedback-message.is-error { color:var(--ws-danger); }
+.answer-feedback-form { max-width:560px; margin:10px 0 0; padding:18px; border:1px solid var(--ws-line); border-radius:14px; background:var(--ws-canvas); display:grid; gap:8px; }
+.answer-feedback-form > p { margin:0 0 6px; color:var(--ws-text); font-weight:600; font-size:.9rem; }
+.answer-feedback-form > label { color:var(--ws-muted); font-size:.8rem; margin-top:6px; }
+html[data-theme] .workspace .answer-feedback-form :is(select,textarea) { width:100%; box-sizing:border-box; padding:10px 12px; margin:0; border:1px solid var(--ws-line); border-radius:10px; color:var(--ws-text); background:var(--ws-surface); font:inherit; font-size:.875rem; }
+.answer-feedback-form select { min-height:44px; }
+.answer-feedback-form textarea { resize:vertical; min-height:88px; max-height:240px; }
+.answer-feedback-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; margin-top:8px; }
+html[data-theme] .workspace .answer-feedback-actions button { width:auto; min-height:44px; padding:10px 14px; margin:0; border-radius:10px; font-size:.85rem; cursor:pointer; }
+.answer-feedback-actions button:disabled { opacity:.5; cursor:not-allowed; }
+.answer-feedback :is(button,select,textarea):focus-visible { outline:3px solid var(--ws-accent); outline-offset:3px; }
+@media(prefers-reduced-motion:reduce) { html[data-theme] .workspace .answer-feedback-icon { transition:none; } }
+.document-question-suggestions { width:100%; max-width:700px; margin:12px auto 0; }
+.document-question-suggestions > p,.document-question-suggestions-state { color:var(--ws-muted); font-size:.85rem; line-height:1.6; }
+.document-question-suggestions-state { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; }
+.document-question-suggestions-state button { min-height:44px; padding:10px 14px; }
+.qa-conversation:has(.qa-welcome) { display:flex; flex-direction:column; overflow-y:auto; }
+.workspace .qa-welcome { box-sizing:border-box; flex:none; width:min(100%, 580px); min-width:0; margin:auto; padding:12px 4px; }
+.workspace .qa-welcome h4 { font-size:clamp(1.24rem,2vw,1.55rem); font-weight:650; line-height:1.32; letter-spacing:-.02em; margin:0 0 6px; color:var(--ws-text); text-wrap:balance; }
+.workspace .qa-welcome p { margin:0; }
+.workspace .qa-welcome .document-question-suggestions { margin:0; }
+.workspace .qa-welcome .document-question-suggestions-state { justify-content:flex-start; }
+html[data-theme] .workspace .qa-document-workspace:has(.qa-welcome) { border:0; border-radius:0; }
+@media(max-width:600px) {
+  .workspace .document-question-tab:has(.qa-welcome) { padding:12px; }
+  .workspace .qa-conversation:has(.qa-welcome) { padding:12px; }
+  .workspace .qa-document-question-panel:has(.qa-welcome) .qa-conversation-heading { padding:12px; }
+}
+html[data-theme] :is(.workspace, .public-document-page) .document-reload-button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-width:112px; min-height:44px; width:auto; padding:10px 14px; margin:0;
+  border:1px solid var(--ws-line); border-radius:12px;
+  background:var(--ws-surface); color:var(--ws-text); box-shadow:0 2px 4px rgb(0 0 0 / .04);
+  font:inherit; font-size:.85rem; font-weight:650; line-height:1.35; white-space:nowrap; cursor:pointer;
+  transition:background .16s, border-color .16s, box-shadow .16s;
+}
+html[data-theme] :is(.workspace, .public-document-page) .document-reload-button:not(:disabled):hover {
+  border-color:var(--ws-accent); background:var(--ws-raised); box-shadow:0 3px 10px rgb(0 0 0 / .08);
+}
+.document-reload-button > span:first-child, .document-action-spinner { display:inline-flex; flex-shrink:0; }
+.document-action-spinner { animation:document-action-spin 1s linear infinite; }
+@keyframes document-action-spin { to { transform:rotate(360deg); } }
+html[data-theme] :is(.workspace, .public-document-page) .document-reload-button:disabled { opacity:.6; cursor:not-allowed; }
+html[data-theme] :is(.workspace, .public-document-page) .document-reload-button[aria-busy="true"] { cursor:wait; }
+.card-actions .document-reload-button { position:relative; z-index:1; }
+
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding:16px 0 12px;
+}
+.document-audio-transport, .document-audio-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.document-audio-options { padding-left:16px; border-left:1px solid var(--ws-line); }
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-control {
+  display:inline-flex; align-items:center; justify-content:center; flex:0 0 44px;
+  width:44px; height:44px; min-height:44px; padding:0; margin:0;
+  border:1px solid var(--ws-line); border-radius:12px; color:var(--ws-text); background:var(--ws-raised);
+  box-shadow:none; transform:none; transition:background .16s, border-color .16s;
+}
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-control > span { display:inline-flex; align-items:center; justify-content:center; width:auto; height:auto; }
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-control:not(:disabled):hover { border-color:var(--ws-accent); background:var(--ws-surface); transform:none; }
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-main-control {
+  flex-basis:56px; width:56px; height:56px; border-color:var(--ws-action)!important;
+  background:var(--ws-action)!important; color:var(--ws-on-action); padding:0!important;
+  box-shadow:0 4px 12px color-mix(in srgb, var(--ws-action) 24%, transparent);
+}
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-main-control:hover { filter:brightness(1.1); }
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-control.is-active { background:var(--ws-action); border-color:var(--ws-action); color:var(--ws-on-action); }
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar .document-audio-control.is-active:hover { background:var(--ws-action); }
+.document-audio-toolbar .document-audio-rate { display:flex; align-items:center; gap:8px; margin:0; color:var(--ws-muted); font-size:.8rem; }
+html[data-theme] :is(.workspace, .public-document-page) .document-audio-rate select { width:auto; height:44px; min-height:44px; margin:0; padding:0 10px; border-radius:12px; color:var(--ws-text); background:var(--ws-raised); border:1px solid var(--ws-line); }
+.document-audio-toolbar .document-audio-volume-group { gap:8px; margin-left:auto; }
+.document-audio-toolbar .document-audio-volume { min-width:80px; margin:0; }
+.document-audio-toolbar .document-audio-volume input { width:90px; height:44px; margin:0; }
+html[data-theme] :is(.workspace, .public-document-page) .audio-management-form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:16px; }
+.audio-management-form .audio-management-voice { flex:1 1 240px; min-width:0; margin:0; }
+.audio-management-form .audio-management-actions { display:flex; flex-wrap:wrap; flex:0 1 auto; gap:10px; }
+html[data-theme] :is(.workspace, .public-document-page) .audio-management-actions button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; width:auto; min-height:44px; height:auto; padding:11px 16px;
+  border-radius:12px; font:inherit; font-size:.875rem; font-weight:650; line-height:1.4; margin:0;
+}
+html[data-theme] :is(.workspace, .public-document-page) .audio-management-actions .btn-submit { background:var(--ws-action); color:var(--ws-on-action); border:1px solid var(--ws-action); }
+html[data-theme] :is(.workspace, .public-document-page) .audio-management-actions button.danger-btn { background:transparent; color:var(--ws-danger); border:1px solid var(--ws-line); }
+html[data-theme] :is(.workspace, .public-document-page) .audio-management-actions button.danger-btn:not(:disabled):hover { border-color:var(--ws-danger); background:color-mix(in srgb, var(--ws-danger) 8%, transparent); }
+.audio-management-actions button:disabled { cursor:not-allowed; }
+.document-audio-error { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+html[data-theme] :is(.workspace, .public-document-page) :is(.document-reload-button, .document-audio-control, .document-audio-rate select, .audio-management-actions button):focus-visible { outline:3px solid var(--ws-accent); outline-offset:3px; }
+@media (max-width:640px) {
+  html[data-theme] :is(.workspace, .public-document-page) .document-audio-toolbar { gap:12px; }
+  .document-audio-transport { flex:1 0 100%; justify-content:center; }
+  .document-audio-options { border-left:0; padding-left:0; }
+  .document-audio-toolbar .document-audio-rate > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .document-audio-toolbar .document-audio-volume-group { width:auto; flex:1 1 120px; }
+  .document-audio-toolbar .document-audio-volume input { width:100%; }
+  .document-audio-toolbar .document-audio-volume { min-width:64px; }
+  .audio-management-form .audio-management-actions { flex:1 1 100%; }
+  .audio-management-form .audio-management-actions button { flex:1 1 160px; }
+  .submission-list-heading { flex-wrap:wrap; gap:12px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .document-action-spinner { animation:none; }
+  html[data-theme] :is(.workspace, .public-document-page) :is(.document-reload-button, .document-audio-control) { transition:none; }
+}

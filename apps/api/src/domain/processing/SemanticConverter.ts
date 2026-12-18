@@ -12,12 +12,16 @@ export class SemanticConverter {
     const repeatedMarginText = this.repeatedMarginText(document);
     let headings: Array<{ level: number; text: string }> = [];
     for (const page of document.pages) for (const element of [...page.elements].sort((a, b) => a.order - b.order)) {
+      // Embedded Word pictures are display media, including legacy OCR results.
+      // PDF scan page OCR has a pdf-page media reference and remains searchable.
+      if (element.type === "image" && element.media_ref?.startsWith("docx-")) continue;
       if (element.type === "table" && element.normalized_rows?.length) {
         const headingPath = headings.map((item) => item.text);
         let dataRow = 0;
         for (const row of element.normalized_rows) {
           if (row.type !== "data") continue;
           dataRow += 1;
+          const rowNumber = element.source_type === "spreadsheet" ? (element.row_from ?? 1) + row.source_row_index : dataRow;
           const readableText = normalizeReadableText(this.normalizedTableRowText(element, row)).trim();
           if (!readableText) continue;
           semanticChunks.push({
@@ -27,8 +31,8 @@ export class SemanticConverter {
             page: row.page,
             table_id: element.id,
             source_row_ids: [row.id],
-            row_from: dataRow,
-            row_to: dataRow,
+            row_from: rowNumber,
+            row_to: rowNumber,
             ...(headingPath.length ? { heading_path: headingPath, ...sectionMetadata(headingPath.at(-1)!) } : {}),
             source_location: element.source_type === "spreadsheet" ? `sheet:${element.sheet_name}${element.range ? `!${element.range}` : ""}` : `page:${row.page}`,
             ...(element.source_type ? { source_type: element.source_type } : {}), ...(element.sheet_name ? { sheet_name: element.sheet_name } : {}),
@@ -64,6 +68,10 @@ export class SemanticConverter {
 
   private normalizedTableRowText(element: StructuredElement, row: NormalizedTableRowDto): string {
     const lines = [element.caption ? `Bảng: ${element.caption}.` : "Bảng dữ liệu."];
+    if (element.source_type === "spreadsheet") {
+      const firstRow = element.cells?.[0]?.filter((cell) => cell.text.trim()) ?? [];
+      if (firstRow.length === 1 && (firstRow[0]!.colspan ?? 1) > 1) lines[0] = `Bảng: ${firstRow[0]!.text}.`;
+    }
     if (row.context) {
       if (row.context.name) lines.push(`${row.context.label}: ${row.context.name}.`);
       else lines.push(`${row.context.text}.`);

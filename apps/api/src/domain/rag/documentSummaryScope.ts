@@ -17,7 +17,9 @@ export function requestsSummaryTable(question: string): boolean {
 export function isSimpleSelectedDocumentSummary(question: string): boolean {
   const plain = normalizeMetadata(question).replace(/[?!.]+$/u, "").trim()
     .replace(/^(?:(?:hay|vui long|lam on|toi muon|minh muon|ban co the|ban|giup toi|giup minh)\s+)*/u, "")
-    .replace(/(?:\s+(?:(?:cho|giup) (?:toi|minh)|nhe|voi))+$/u, "");
+    .replace(/(?:\s+(?:(?:cho|giup) (?:toi|minh)|nhe|voi))+$/u, "")
+    .replace(/^tom luoc\b/u, "tom tat")
+    .replace(/\s+(?:thanh|bang|duoi dang) (?:mot )?doan van$/u, "");
   const source = "(?:tai lieu|van ban)(?: (?:nay|dang mo|dang xem|vua tai len))?";
   const detail = "(?:ngan gon|noi dung(?: chinh)?|(?:cac )?(?:diem|y) chinh)";
   return new RegExp(`^tom tat(?: lai)?(?: ${detail})?(?: (?:cua )?${source})?(?: ${detail})?$`, "u").test(plain)

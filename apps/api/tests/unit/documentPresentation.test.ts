@@ -1,4 +1,4 @@
-import { documentFileTypePresentation, forceLeftAlignedStyle, isSpreadsheetDocumentType, usesLeftAlignedDocumentPresentation } from "../../../web/src/components/documentPresentation";
+import { documentFileTypePresentation, documentImageText, forceLeftAlignedStyle, isSpreadsheetDocumentType, usesLeftAlignedDocumentPresentation } from "../../../web/src/components/documentPresentation";
 
 describe("document grid file type presentation", () => {
   it.each([
@@ -48,4 +48,11 @@ describe("spreadsheet document presentation", () => {
   it.each(["PDF", "DOCX", undefined])("does not recognize %s as a spreadsheet", (fileType) => {
     expect(isSpreadsheetDocumentType(fileType)).toBe(false);
   });
+});
+
+
+test('keeps embedded Word images free of legacy OCR text while retaining PDF scan text',()=>{
+ expect(documentImageText({media_ref:'docx-fixture',text:'Legacy OCR hidden'})).toBe('');
+ expect(documentImageText({media_ref:'pdf-page-1',text:'Chữ trong PDF scan'})).toBe('Chữ trong PDF scan');
+ expect(documentImageText({media_ref:'pdf-page-2'})).toBe('');
 });

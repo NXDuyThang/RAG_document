@@ -10,12 +10,12 @@ import * as os from "os";
 import * as path from "path";
 import crypto from "crypto";
 import type { DocumentRecord } from "../documents/types";
-import { ProcessingError, type ExtractedBlock, type ExtractedDocument, type ExtractionProgress, type StructuredElement, type TextExtractor } from "./types";
+import type { ExtractedBlock, ExtractedDocument, ExtractionProgress, StructuredElement, TextExtractor } from "./types";
 import { likelyHeading, listMarker } from "./StructureDetection";
 import { reconstructPdfLayout } from "./PdfLayout";
 import { extractDocxParagraphFormatting } from "./SourceFormatting";
-import { createPdfOcrRenderer, extractDocxImages, type ExtractedDocumentImage } from "./DocumentMedia";
-import { OcrProviderError, type OcrProvider } from "../../infrastructure/ollama/OcrProvider";
+import { createPdfOcrRenderer, extractDocxImages } from "./DocumentMedia";
+import type { OcrProvider } from "../../infrastructure/ollama/OcrProvider";
 import { OcrPipeline } from "./OcrPipeline";
 
 export function inlineImagesFromHtml(value: string): Array<{ content: Buffer; mimeType: string; alt?: string }> {
@@ -283,12 +283,10 @@ export class PdfTextExtractor implements TextExtractor {
   }
 }
 export class DocxTextExtractor implements TextExtractor {
-  constructor(private readonly ocr?: OcrProvider, private readonly maxOcrImageBytes = 5 * 1024 * 1024) {}
   async extract(document: DocumentRecord, content: Buffer, onProgress?: ExtractionProgress): Promise<ExtractedDocument> {
     const sourceParagraphs = await extractDocxParagraphFormatting(content);
     const sourceImages = await extractDocxImages(content);
     const sourceImageByHash = new Map(sourceImages.map((image) => [crypto.createHash("sha256").update(image.content).digest("hex"), image]));
-    const pendingOcr = new Map<string, { image: ExtractedDocumentImage; elements: StructuredElement[] }>();
     let sourceParagraphIndex = 0;
     const result = await mammoth.convertToHtml({ buffer: content });
     let html = result.value;
@@ -322,10 +320,7 @@ export class DocxTextExtractor implements TextExtractor {
           ...(htmlImage.alt ? { caption: htmlImage.alt } : {}),
         };
         elements.push(element);
-        if (!this.ocr || sourceImage.content.length > this.maxOcrImageBytes) continue;
-        const existing = pendingOcr.get(sourceImage.ref);
-        if (existing) existing.elements.push(element);
-        else pendingOcr.set(sourceImage.ref, { image: sourceImage, elements: [element] });
+
       }
     };
     
@@ -445,33 +440,10 @@ export class DocxTextExtractor implements TextExtractor {
       }
     }
 
-    let completedImages = 0;
-    let failedImages = 0;
-    const errorCodes = new Set<string>();
-    let documentOcrError: OcrProviderError | undefined;
-    if (this.ocr) {
-      for (const { image, elements: placements } of pendingOcr.values()) {
-        try {
-          const text = normalizeExtractedText(await this.ocr.recognize({ content: image.content, mimeType: image.mimeType, source: image.path }));
-          for (const placement of placements) {
-            placement.text = text;
-            placement.ocr_applied = true;
-          }
-        } catch (error) {
-          failedImages += 1;
-          errorCodes.add(error instanceof OcrProviderError ? error.code : "OCR_IMAGE_FAILED");
-          if (error instanceof OcrProviderError && error.stopDocumentOcr) documentOcrError = error;
-        }
-        completedImages += 1;
-        await onProgress?.(completedImages, pendingOcr.size);
-        if (documentOcrError) break;
-      }
-    }
-
     const structured_document: import("./types").StructuredDocument = {
       documentId: document.id,
       type: "structured_document",
-      parserVersion: "2.3.1-ocr-media",
+      parserVersion: "2.4.0-images-only",
       pages: [{
         pageNumber: 1,
         width: 800,
@@ -483,15 +455,6 @@ export class DocxTextExtractor implements TextExtractor {
     // For raw text and blocks, we can just use the HTML text content
     const raw = elements.map(e => e.type === "table" ? (e.rows?.map(r => r.join("\t")).join("\n") || "") : e.text).join("\n\n");
     const paragraphs = raw.replace(/\r\n?/g, "\n").split(/\n{2,}/).map(normalizeExtractedText).filter(meaningful); 
-    if (failedImages && !paragraphs.length) {
-      throw new ProcessingError(
-        documentOcrError?.code ?? "OCR_NO_TEXT",
-        documentOcrError?.code === "OCR_RATE_LIMITED"
-          ? "Dịch vụ OCR đã chạm giới hạn. Hãy thử xử lý lại sau."
-          : "Không đọc được chữ từ ảnh nhúng và tài liệu không có văn bản để lập chỉ mục.",
-      );
-    }
-    
     let headingPath: string[] = []; 
     const blocks: ExtractedBlock[] = paragraphs.map((paragraph, index) => { 
       const heading = paragraph.length <= 160 && (/^(\d+(\.\d+)*[.)]?|[IVX]+[.)]|[A-ZĐ][.)])\s+/u.test(paragraph) || paragraph === paragraph.toUpperCase()); 
@@ -499,9 +462,11 @@ export class DocxTextExtractor implements TextExtractor {
       return { content: paragraph, source_location: `paragraph:${index + 1}`, heading_path: [...headingPath] }; 
     }); 
 
+    const imageCount = elements.filter(element => element.type === "image").length;
+    if (imageCount) await onProgress?.(imageCount, imageCount);
     return {
       raw_text: raw, blocks, structured_document,
-      ...(failedImages ? { ocrIssues: { failedImages, skippedImages: pendingOcr.size - completedImages, errorCodes: [...errorCodes] } } : {}),
+
     };
   } 
 }

@@ -19,4 +19,10 @@ export class InMemoryDocumentAudio implements DocumentAudioRepository {
     if (!previous || previous.id !== generationId || previous.status !== "PROCESSING" || previous.lease_expires_at <= now) return false;
     return this.records.delete(documentId);
   }
+  async renewLease(documentId: string, generationId: string, now: Date, expiresAt: Date) {
+    const previous = this.records.get(documentId);
+    if (!previous || previous.id !== generationId || !["PENDING", "PROCESSING"].includes(previous.status) || previous.lease_expires_at <= now) return false;
+    previous.lease_expires_at = new Date(Math.max(previous.lease_expires_at.getTime(), expiresAt.getTime()));
+    return true;
+  }
 }

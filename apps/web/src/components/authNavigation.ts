@@ -27,6 +27,14 @@ export function safeReturnTo(value: unknown, role: AuthenticatedRole): string | 
   }
 }
 
+export function workspaceDestination(destination: string, role: AuthenticatedRole | null): string {
+  if (role === "ADMIN" && (destination === "/documents" || destination === "/ask")) {
+    return `/admin${destination}`;
+  }
+  return destination;
+}
+
 export function postLoginDestination(value: unknown, role: AuthenticatedRole): string {
-  return safeReturnTo(value, role) ?? (role === "ADMIN" ? "/admin/users" : "/documents");
+  const destination = safeReturnTo(value, role);
+  return destination ? workspaceDestination(destination, role) : role === "ADMIN" ? "/admin/users" : "/documents";
 }

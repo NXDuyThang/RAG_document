@@ -1,5 +1,37 @@
 # Quy tắc bảo mật
 
+Hỏi đáp đính kèm xác thực trước khi đọc multipart và kiểm lại phiên trước khi gửi ngữ cảnh và trả kết quả. API giữ byte tạm trong bộ nhớ, gửi ảnh và đoạn trích đến nhà cung cấp Hỏi đáp đã cấu hình, giới hạn dung lượng, số tệp và số yêu cầu đồng thời. Với OpenAI, ảnh được gửi cùng yêu cầu Responses với `store: false`. Endpoint không nhận ID tài liệu kho. Tệp, văn bản và câu trả lời của lượt này không lưu vào lịch sử hay cơ sở dữ liệu của ứng dụng.
+
+## Thùng rác, theo dõi, so sánh và phản hồi — 2026-12-14
+
+Chỉ Admin quản lý thùng rác, so sánh tệp và xem xét phản hồi tiêu cực. Danh sách phản hồi không trả bình luận, danh tính, chat_id hoặc bằng chứng. Kiểm tra READY và quyền hiện tại khi theo dõi, lấy thông báo và đánh dấu đã đọc. Thùng rác giữ dữ liệu riêng tư, không bật lại liên kết công khai cũ khi khôi phục. Chỉ cho khôi phục tài liệu có in_trash=true và không chờ cleanup.
+
+## Lịch sử câu trả lời trong prompt diễn giải — 2026-12-14
+
+Theo ADR-061 và yêu cầu mới, planner được nhận answer COMPLETED/CONVERSATION gần nhất khi RAG_PLANNER_INCLUDE_HISTORY_ANSWERS=true (default), kể cả remote OpenAI/Ollama generation. Chỉ owner/session/anchor đúng, còn hạn, nguồn trong scope có quyền và đúng phiên bản; CATALOG/NO_CONTEXT/FAILED không có answer trong prompt. Giới hạn lịch sử/answer, kiểm lại trước model call, coi history/answer là dữ liệu không đáng tin cậy, không lời chỉ dẫn hoặc nguồn chứng minh. Không log prompt/nội dung; OpenAI store:false vẫn không đồng nghĩa zero retention. Giữ DTO/ACL/filter/retrieval validation và kiểm nguồn khi trả đáp án như trước.
+
+## ADR-055 — Worker VieNeu tái sử dụng
+
+Không mở cổng hoặc HTTP Python. Node spawn không shell; text chỉ qua JSONL stdin có giới hạn, không đưa vào argv/log. Node chọn output path ở tempdir được xác minh parent/prefix trước cleanup; Python chỉ ack ready/done. Stdout SDK được chuyển stderr bị bỏ qua, protocol lỗi/đầu ra quá dài làm hủy worker với lỗi cố định. WAV đọc xong bị xóa; chỉ giữ model trong RAM, không cache nội dung/audio cho request khác. FIFO ngăn hai request dùng chung output đồng thời; khi đổi cấu hình hoặc worker chết phải chờ close/cleanup trước restart. Abort đang chờ không được kill request đang chạy của người khác. Quyền/source/lease vẫn kiểm tra từng phần; shutdown abort/drain/close, idle timeout giải phóng model. Giữ local/offline, không đổi provider/dependency.
+
+## ADR-054 — Tác vụ âm thanh dài
+
+Người tạo phải còn ACTIVE/ADMIN/token_version hiện hành tại lúc tạo, heartbeat và mỗi bước đọc nguồn. Nguồn READY/revision/hash kiểm tra trước và sau synthesis; mất lease/quyền thì abort cả hàng chờ hoặc child, không xuất bản partial. Heartbeat có CAS riêng và không sửa snapshot section/versions. FIFO/retry/timeout/input/section-byte/playlist-byte/metadata đều có giới hạn; retry chỉ CPU local transient, không tạo bản trùng hoặc tự đổi engine. Child không shell, text chỉ stdin, CPU/offline, stdout/stderr không ghi nội dung. Seed/model identity không chứa đường dẫn/plain text. Shutdown abort/drain trước đóng DB; không tự tiếp tục job sau restart. Playback/grant/version/delete và các bản cũ giữ quy tắc hiện có.
+
+## ADR-052/053 — Thông báo và TXT
+
+Thông báo lấy recipient từ JWT hiện hành. Admin không có API chọn hộp thư của người khác; chỉ thêm quyền thấy bản chờ duyệt. Owner bản gửi chưa duyệt xem metadata riêng; đã duyệt phải thỏa ACL cuối trước count/paging/projection. Chỉ bỏ điều kiện READY cho tracking metadata của chính người gửi; content/download/search/RAG vẫn giữ điều kiện cũ. Read batch từ1–50 ID, strict schema/query, kiểm tra mọi ID còn hiện trước viết; ID ngoài quyền/đã mất trả404, không xác nhận sự tồn tại. Receipt unique theo tài khoản, response private/no-store; không log body/tiêu đề/nội dung thông báo.
+
+TXT/MD overflow chỉ chia lại input đã qua quyền/validation hiện có, giữ truncate:false và đầy đủ ký tự; không ghi phản hồi lỗi Ollama gốc hoặc nội dung đoạn vào log. Provider timeout/network/4xx khác không giả thành context overflow. Lease heartbeat vẫn áp dụng giữa các lần chia; không ghi chunk sau khi mất lease. Không tự gọi lại toàn bộ kho hoặc bỏ kiểm tra UTF-8/binary.
+
+## ADR-051 — Tài khoản hàng loạt
+
+POST /users/bulk chỉ Admin hiện hành với accessJWT hợp lệ, strict JSON/query và1–50user cùng schema tạo lẻ; rate10batch/15phút/account. Kiểm tra lại ACTIVE/ADMIN/token_version trước từng dòng, sau bcrypt và trước response; không tin role/created_by/auth_source/status/hash gửi thêm từ client. Tài khoản mới LOCAL/ACTIVE/created_by từactor, password chỉ lưu bcrypt. Username/email trùng không ghi đè; mỗi dòng commit độc lập. Revocation/network failure giữa batch có thể để lại phần đã lưu, không auto retry.
+
+DTO/log/audit không chứa password/hash/token/request body/TSV. UI preview và kết quả không hiện password, chỉ vùng nhập của Admin có credential tạm, xóa dòng thành công và xóa hết khi đóng; không persist local/sessionStorage. Audit sink lỗi sau commit được ghi event/request_id/row an toàn, không báo sai user đã lưu là thất bại. Không dùng LLM/NKS cho batch.
+
+Ẩn cập nhật CCCD chỉ là thay đổi UI, không được coi là thu hồi quyền backend; endpoint NKS/self-profile vẫn kiểm tra auth như trước. Không thay dữ liệu/hình ảnh căn cước hiện có.
+
 ## ADR-050 — Generation âm thanh nội bộ
 
 Production factory chỉ tạo VieNeu; không khởi tạo ElevenLabs/Piper, không fallback HTTP và không đọc key/cấu hình legacy. Catalogue frontend chỉ VieNeu, backend vẫn kiểm tra voice_id thuộc catalogue đã cấu hình. USER/public không có generation; Admin, ACL/READY/source hash/lease/CAS và quyền playback không đổi. File đã lưu không cần engine hoặc key để phát. Không thu hồi key ở tài khoản nhà cung cấp hoặc sửa dữ liệu doanh nghiệp trong lượt thay đổi này.
@@ -154,3 +186,22 @@ Khi chọn `RAG_LLM_PROVIDER=openai` hoặc `AI_SUMMARY_PROVIDER=openai`, nội 
 Upload phiên bản/historical download chỉ Admin và tài khoản/token_version còn hiệu lực. File được validate như tải mới; CAS status/checksum/revision/updated_at bảo vệ đồng thời và replay. Path revision chỉ integer không âm, không nhận storage path từ client. Không công bố storage key trong DTO và không gửi tệp/metadata lịch sử ra RAG. Chỉ current READY được tìm kiếm; kiểm tra epoch trước gửi model và trước publish. Lịch sử nguồn cũ bị loại khỏi prompt và được thay bằng thông báo khi đọc lịch sử. Việc có link hiện tại không cấp quyền tải lịch sử (Admin-only).
 
 Giữ file cũ cho đến khi xóa tài liệu; cleanup storage xong mới xóa tombstone chứa key để retry an toàn. Download lịch sử kiểm tra checksum và recheck Admin sau đọc. Preview/cache gắn checksum, ảnh xác thực fetch no-store để tránh cùng URL trả media của bản cũ. Không tự phát sinh link, xác nhận quan hệ, phục hồi phiên bản hoặc gọi AI trả lời bằng archived file.
+## ADR-056/057/058 — Nghiệm thu, gửi lại và đọc nhật ký (2026-12-06)
+
+Live RAG tests chỉ gửi nội dung mẫu giả định tới provider/model đã cấu hình; không đọc Atlas, không lưu bí mật/prompt doanh nghiệp hoặc khởi động production server. Đây là lệnh opt-in có thể dùng quota API, nằm ngoài các suite mặc định.
+
+Resubmit nhận owner từ JWT, strict multipart metadata, expected_updated_at, validate file như upload. Chỉ owner ACTIVE/REJECTED; kể cả Admin không gửi thay owner. Recheck tài khoản sau I/O, CAS status/owner/timestamp/submitted marker/deleted; rollback storage mới khi conflict. Không tự duyệt/enqueue hoặc cấp ACL cho người gửi sau duyệt. Lịch sử lý do chỉ owner/Admin ở endpoint bản gửi, không normal USER DTO/search/RAG/public. Giới hạn100events; audit không ghi lý do/tên tệp/nội dung.
+
+GET audit-logs chỉ Admin hiện hành, kiểm tra lại JWT/account/role sau đọc log và actor names. Strict query bounded, không operator/regex tự do hoặc filter metadata. Repository projection không metadata; response allowlist không password/hash/token/email/nội dung tệp/lý do duyệt, private/no-store. Không thêm API sửa/xóa/export; tên actor là dữ liệu hiển thị hiện hành, tài khoản mất thì null. Nhập trái phép/không có quyền không được lộ dữ liệu log.
+## ADR-059 — Gợi ý câu hỏi từ tài liệu (2026-12-06)
+
+Chỉ actor ACTIVE/token_version hiện hành với nguồn READY/CONSUME; Admin cũng không sinh cho nguồn chưa READY. ID/query/body strict, không cho client truyền nội dung/prompt/model/context. Chỉ chunk CHUNK có document_id đúng nguồn; kiểm lại actor/ACL/revision/hash trước/sau I/O/model và khi trả cache/tác vụ chia sẻ. Cache không vượt quyền và không chứa thông tin cá nhân người hỏi/lịch sử, không log prompt/question/evidence/source text. Gửi chunk đến OpenAI chỉ khi generation provider đã cấu hình OpenAI; không tự fallback nhà cung cấp.
+
+Nội dung/tựa tài liệu không đáng tin cậy, được đóng gói JSON và instruction riêng. Model output strict question/evidence max5, kiểm evidence substring chuẩn hóa khoảng trắng và bỏ câu không có bằng chứng, duplicate/internal labels/URL; đây không phải bảo đảm mọi câu đều có thể trả lời đầy đủ. Cache/model concurrency/timeout/rate bounded; không cache lỗi; shutdown abort/drain. Public share không có endpoint tạo gợi ý này. Chính sách chia sẻ công khai hiện có của PUBLIC/DEPARTMENT/RESTRICTED không thay đổi trong yêu cầu kiểm tra.
+## ADR-060 — Quyền công khai độc lập quyền đọc (2026-12-06)
+
+Mọi management public-share/status/list/update/revoke bắt buộc Admin ở router và service, refresh actor từ DB và so token_version trước/sau I/O; USER403 kể cả creator cũ và khi tự gửi HTTP hoặc giả approve_publication. User chỉ nội bộ/JWT/ACL, không nhận publicURL qua management. Admin POST cần explicit literal true và strict schema; publication metadata/fingerprint/timestamp/approver do server tạo, không tin body.
+
+Anonymous endpoints dùng chung resolve: stamp v1, source READY/notdeleted/fingerprint đúng, approver ACTIVE/ADMIN/same-token-version; legacy/approval sai trả410 không metadata/file. Sau source I/O kiểm lại cùng share_id/grant/source approval, chặn revoke/grant giảm/ACL/file/role changes trong lúc đọc. Target relations cũng check stamp/grant trước/sau để không rò metadata nguồn bị chặn. Production RAG shared counts bỏ links không được duyệt. Không cache public content/grants, quản trị private/no-store; nguyên tắc TTL/caps/token random/grants cũ giữ nguyên.
+
+Triển khai fail-closed toàn bộ link ngoài cũ, không tự lấy creator.role để hợp thức hóa link. Admin duyệt lại tạo URL mới, CAS id chống ghi nhầm record khi revoke/recreate đồng thời. Không thay quyền xem nội bộ, không tự sửa ACL hoặc xóa DB, không gọi model/provider cho việc cấp quyền.

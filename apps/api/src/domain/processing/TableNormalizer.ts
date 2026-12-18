@@ -75,7 +75,7 @@ function repairColumnMisalignment(headers: readonly NormalizedTableHeaderDto[], 
 }
 
 function expandedRows(element: StructuredElement): string[][] {
-  if (element.rows?.length) return element.rows.map((row) => row.map(textValue));
+  if (element.rows?.length && (element.source_type !== "spreadsheet" || !element.cells?.length)) return element.rows.map((row) => row.map(textValue));
   const rows: string[][] = [];
   const rowOffset = element.row_from ? element.row_from - 1 : 0;
   const columnOffset = element.column_from ? element.column_from - 1 : 0;
@@ -86,7 +86,7 @@ function expandedRows(element: StructuredElement): string[][] {
     rows[row] ??= [];
     rows[row]![column] = textValue(cell.text);
   }
-  return rows;
+  return Array.from(rows, (row) => row ?? []);
 }
 
 function richCellMaps(element: StructuredElement) {
@@ -124,7 +124,12 @@ function physicalTable(element: StructuredElement, page: number, key: string): P
   const rowOffset = element.row_from ? element.row_from - 1 : 0;
   const explicitHeaderIndex = explicitHeaderRow === undefined ? -1 : explicitHeaderRow - 1 - rowOffset;
   const inferredHeaderIndex = rawRows.findIndex((row) => row.filter(meaningful).length >= 2);
-  const headerIndex = explicitHeaderIndex >= 0 ? explicitHeaderIndex : Math.max(0, inferredHeaderIndex);
+  // Older spreadsheets flag the first used row, which may be a merged title.
+  const minimumHeaderCells = Math.max(2, Math.ceil(columnCount / 2));
+  const spreadsheetHeaderIndex = element.source_type === "spreadsheet" && (rawRows[explicitHeaderIndex]?.filter(meaningful).length ?? 0) <= 1
+    ? rawRows.findIndex((row) => row.filter(meaningful).length >= minimumHeaderCells && row.filter((cell) => /\p{L}/u.test(cell)).length >= 2)
+    : -1;
+  const headerIndex = spreadsheetHeaderIndex >= 0 ? spreadsheetHeaderIndex : explicitHeaderIndex >= 0 ? explicitHeaderIndex : Math.max(0, inferredHeaderIndex);
   const headerValues = Array.from({ length: columnCount }, (_, column) => normalizeTableHeader(rawRows[headerIndex]?.[column] ?? ""));
   const headers = headerValues.map((text, column) => ({ column, text }));
   const existingRows = element.normalized_rows ?? [];
@@ -140,7 +145,8 @@ function physicalTable(element: StructuredElement, page: number, key: string): P
     const rich = richCellMaps(element).origins.get(`${sourceRowIndex}:${nonEmpty[0]!.column}`);
     const inferredGroup = nonEmpty.length === 1 && nonEmpty[0]!.column === 0 && groupLabel.test(nonEmpty[0]!.value);
     const spannedGroup = nonEmpty.length === 1 && (rich?.colspan ?? 1) > 1;
-    const existing = existingRows[normalizedRowIndex++];
+    const previousRow = existingRows[normalizedRowIndex++];
+    const existing = element.source_type === "spreadsheet" ? undefined : previousRow;
     const provenance = existing ? { page: existing.page, sourceElementId: existing.source_element_id, sourceRowIndex: existing.source_row_index } : { page, sourceElementId: element.source_element_ids?.[0] ?? element.id, sourceRowIndex };
     if (inferredGroup || spannedGroup) {
       const text = nonEmpty[0]!.value;
@@ -155,6 +161,7 @@ function physicalTable(element: StructuredElement, page: number, key: string): P
 }
 
 function sameSchema(left: PhysicalTable, right: PhysicalTable): boolean {
+  if (left.element.source_type === "spreadsheet" || right.element.source_type === "spreadsheet") return false;
   if (left.columnCount !== right.columnCount || !left.headers.every((header, index) => header.text === right.headers[index]?.text)) return false;
   const ordinalColumn = left.headers.find((header) => ["stt", "sothutu"].includes(headerKey(header.text)))?.column;
   if (ordinalColumn === undefined) return true;

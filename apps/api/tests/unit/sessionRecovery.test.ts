@@ -1,4 +1,4 @@
-import { clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, takeSessionNotice, tokenOwner, SESSION_EXPIRING_EVENT } from "../../../web/src/components/sessionRecovery";
+import { clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, takeSessionNotice, tokenNavigationRole, tokenOwner, SESSION_EXPIRING_EVENT } from "../../../web/src/components/sessionRecovery";
 
 const owner = "64a000000000000000000001";
 const other = "64a000000000000000000002";
@@ -28,6 +28,21 @@ test("tolerates unavailable/malformed storage and extracts only a UI partition f
   expect(takeSessionNotice(broken)).toBe(false);
   expect(tokenOwner(`header.${btoa(JSON.stringify({ sub: owner }))}.signature`)).toBe(owner);
   expect(tokenOwner("bad")).toBeNull();
+});
+
+test("reads only a recognized role for workspace navigation", () => {
+  const token = (role: unknown) => `header.${Buffer.from(JSON.stringify({ sub: owner, role })).toString("base64url")}.signature`;
+  expect(tokenNavigationRole(token("ADMIN"))).toBe("ADMIN");
+  expect(tokenNavigationRole(token("USER"))).toBe("USER");
+  expect(tokenNavigationRole(token("unknown"))).toBeNull();
+  expect(tokenNavigationRole("malformed")).toBeNull();
+});
+
+test("restores a draft for the same account when the general Ask route moves to Admin", () => {
+  const saved = storage();
+  saveQuestionDraft(saved, "/ask", owner, "Câu hỏi đang viết", 1000);
+  expect(restoreQuestionDraft(saved, "/admin/ask", owner, 2000)).toBe("Câu hỏi đang viết");
+  expect(restoreQuestionDraft(saved, "/admin/ask", other, 2000)).toBe("");
 });
 
 test("deduplicates expiry redirects, saves draft before clearing token and consumes one notice", () => {

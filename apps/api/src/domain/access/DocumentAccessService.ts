@@ -26,7 +26,7 @@ export class DocumentAccessService {
   }
 
   canShareDocument(user: UserRecord, document: DocumentAccessRecord): boolean {
-    return this.canReadDocument(user, document, "CONSUME") && document.status === "READY";
+    return user.role === "ADMIN" && this.canReadDocument(user, document, "CONSUME") && document.status === "READY";
   }
 
   canEditDocument(user: UserRecord, document: DocumentAccessRecord): boolean {

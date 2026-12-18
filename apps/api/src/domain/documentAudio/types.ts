@@ -32,5 +32,6 @@ export interface DocumentAudioRepository {
   /** Compare-and-swap, including absent records; unique document index prevents duplicates. */
   claim(record: DocumentAudioRecord, previousId: string | null, now: Date): Promise<boolean>;
   save(record: DocumentAudioRecord, now: Date, expectedId?: string): Promise<boolean>;
+  renewLease?(documentId: string, generationId: string, now: Date, expiresAt: Date): Promise<boolean>;
   remove(documentId: string, generationId: string, now: Date): Promise<boolean>;
 }

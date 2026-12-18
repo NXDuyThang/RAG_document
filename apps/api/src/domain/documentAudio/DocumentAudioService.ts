@@ -1,12 +1,14 @@
 import crypto from "crypto";
+import { BSON } from "mongodb";
 import type { DocumentAudioDto } from "@document-rag/contracts";
 import { NotFoundError } from "../../common/errors/AppError";
 import { ConflictError, DependencyUnavailableError, ForbiddenError } from "../../common/errors/httpErrors";
-import type { UserRecord } from "../auth/types";
+import type { UserRecord, UserRepository } from "../auth/types";
 import type { DocumentService } from "../documents/DocumentService";
 import type { ProcessingRepository } from "../processing/types";
 import type { SpeechProvider } from "../../infrastructure/elevenlabs/SpeechProvider";
 import { ElevenLabsSpeechError } from "../../infrastructure/elevenlabs/ElevenLabsSpeechProvider";
+import { VieNeuSpeechError } from "../../infrastructure/vieneu/VieNeuSpeechProvider";
 import type { StorageService } from "../../infrastructure/storage/StorageService";
 import { buildTtsEntries, splitTtsEntries } from "../documents/TtsNormalizer";
 import type { DocumentAudioRecord, DocumentAudioRepository, DocumentAudioVersion } from "./types";
@@ -15,9 +17,21 @@ interface Options { maxInputChars: number; maxSections: number; maxAudioBytes: n
 
 export class DocumentAudioService {
   private readonly tasks = new Set<Promise<void>>();
-  constructor(private readonly repo: DocumentAudioRepository, private readonly documents: DocumentService, private readonly processing: ProcessingRepository, private readonly storage: StorageService, private readonly provider: SpeechProvider | undefined, private readonly options: Options) {}
+  private readonly controllers = new Set<AbortController>();
+  constructor(private readonly repo: DocumentAudioRepository, private readonly documents: DocumentService, private readonly processing: ProcessingRepository, private readonly storage: StorageService, private readonly provider: SpeechProvider | undefined, private readonly options: Options, private readonly users?: UserRepository) {}
 
   private assertManager(actor: UserRecord) { if (actor.role !== "ADMIN") throw new ForbiddenError(); }
+  private async currentManager(actor: UserRecord) {
+    if (!this.users) return actor;
+    const current = await this.users.findById(actor.id);
+    if (!current || current.status !== "ACTIVE" || current.role !== "ADMIN" || current.token_version !== actor.token_version) throw new ForbiddenError();
+    return current;
+  }
+  private async assertSource(record: DocumentAudioRecord, actor: UserRecord) {
+    const current = await this.documents.get(record.document_id, await this.currentManager(actor));
+    const canonical = await this.processing.getStructuredDocument(record.document_id);
+    if (current.status !== "READY" || (current.content_revision ?? 0) !== record.content_revision || !canonical || this.sourceHash(current.title, canonical) !== record.source_hash) throw new ConflictError("Tài liệu đã thay đổi khi tạo âm thanh");
+  }
   private busy(record: DocumentAudioRecord) { return (record.status === "PENDING" || record.status === "PROCESSING") && record.lease_expires_at.getTime() > Date.now(); }
   private sourceHash(title: string, structured: NonNullable<Awaited<ReturnType<ProcessingRepository["getStructuredDocument"]>>>) {
     return crypto.createHash("sha256").update(JSON.stringify({ title, revision: structured.revision ?? 0, entries: buildTtsEntries(structured) })).digest("hex");
@@ -44,6 +58,7 @@ export class DocumentAudioService {
   }
   async generate(documentId: string, actor: UserRecord, options: { voice_id?: string; regenerate?: boolean }) {
     this.assertManager(actor);
+    actor = { ...await this.currentManager(actor) };
     const document = await this.documents.get(documentId, actor);
     if (document.status !== "READY") throw new ConflictError("Chỉ tài liệu sẵn sàng mới được tạo âm thanh");
     if (!this.provider) throw new DependencyUnavailableError("Dịch vụ tạo âm thanh chưa được bật");
@@ -66,15 +81,21 @@ export class DocumentAudioService {
     const now = new Date();
     const record: DocumentAudioRecord = { document_id: documentId, id: crypto.randomUUID(), status: "PENDING", content_revision: revision, source_hash: sourceHash, voice_id: voice.id, voice_name: voice.name, model: this.provider.model, sections: [], retained_versions: retained, cleanup_keys: [...new Set([...(previous?.cleanup_keys ?? []), ...(previous && previous.status !== "READY" ? previous.sections.map((section) => section.storage_key) : [])])], duration_seconds: 0, created_by: actor.id, created_at: now, updated_at: now, lease_expires_at: new Date(now.getTime() + this.options.leaseMs), error: null };
     record.total_sections = sections.length;
+    // MongoDB has a fixed 16 MiB record limit. Reserve space for actual storage
+    // keys/timings before spending CPU on a long playlist with retained versions.
+    const planned = { ...record, sections: sections.map((input, index) => ({ ...input, index, start_seconds: 0, duration_seconds: 0, content_type: "audio/wav", storage_key: "x".repeat(256) })) };
+    if (BSON.calculateObjectSize(planned) > 15 * 1024 * 1024) throw new ConflictError("Thông tin các bản âm thanh vượt dung lượng lưu trữ. Hãy xóa bớt bản âm thanh cũ trước khi tạo bản dài.");
+    await this.currentManager(actor);
     if (!await this.repo.claim(record, previous?.id ?? null, now)) throw new ConflictError("Yêu cầu tạo âm thanh khác đã được nhận");
     const response = this.dto(record, revision, true);
     const task = this.process(record, sections, actor);
     this.tasks.add(task);
-    void task.finally(() => this.tasks.delete(task));
+    void task.then(() => this.tasks.delete(task), () => this.tasks.delete(task));
     return response;
   }
   /** Used by shutdown/tests; all failures are persisted as safe messages. */
   async drain() { await Promise.all([...this.tasks]); }
+  async shutdown() { for (const controller of this.controllers) controller.abort(); await this.drain(); await this.provider?.close?.(); }
   private async persist(record: DocumentAudioRecord) {
     const now = new Date();
     record.updated_at = now;
@@ -89,18 +110,38 @@ export class DocumentAudioService {
     }
   }
   private async process(record: DocumentAudioRecord, inputs: Array<{ element_id: string | null; text: string }>, actor: UserRecord) {
+    const controller = new AbortController();
+    this.controllers.add(controller);
+    let renewing: Promise<void> | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const heartbeat = async () => {
+      if (controller.signal.aborted) throw new ConflictError("Yêu cầu tạo âm thanh đã hết hiệu lực");
+      if (renewing) return renewing;
+      renewing = (async () => {
+        try {
+          await this.currentManager(actor);
+          const now = new Date();
+          if (this.repo.renewLease && !await this.repo.renewLease(record.document_id, record.id, now, new Date(now.getTime() + this.options.leaseMs))) throw new ConflictError("Yêu cầu tạo âm thanh đã hết hiệu lực");
+        } catch (error) { controller.abort(); throw error; }
+      })();
+      try { await renewing; } finally { renewing = undefined; }
+    };
+    const stopHeartbeat = async () => { if (timer) clearInterval(timer); await renewing; };
     try {
       record.status = "PROCESSING";
       await this.persist(record);
+      timer = setInterval(() => { void heartbeat().catch(() => undefined); }, Math.max(1, Math.min(10000, Math.floor(this.options.leaseMs / 3))));
+      timer.unref();
       await this.cleanup(record);
       let bytes = 0;
       for (const input of inputs) {
         // Check current ACL/status/revision before every provider request.
-        const current = await this.documents.get(record.document_id, actor);
-        const canonical = await this.processing.getStructuredDocument(record.document_id);
-        if (current.status !== "READY" || (current.content_revision ?? 0) !== record.content_revision || !canonical || this.sourceHash(current.title, canonical) !== record.source_hash) throw new ConflictError("Tài liệu đã thay đổi khi tạo âm thanh");
+        await this.assertSource(record, actor);
+        await heartbeat();
         await this.persist(record);
-        const result = await this.provider!.synthesize(input.text, record.voice_id);
+        const result = await this.provider!.synthesize(input.text, record.voice_id, controller.signal);
+        if (controller.signal.aborted) throw new VieNeuSpeechError("CANCELLED");
+        await this.assertSource(record, actor);
         const content = Buffer.from(result.audioBase64, "base64");
         bytes += content.length;
         const duration = result.durationSeconds ?? result.alignment.character_end_times_seconds.at(-1) ?? 0;
@@ -108,31 +149,29 @@ export class DocumentAudioService {
         const key = await this.storage.save({ content, mimeType: result.contentType, originalName: `audio-${record.id}-${record.sections.length}.${result.contentType === "audio/mpeg" ? "mp3" : "wav"}` });
         record.sections.push({ index: record.sections.length, ...input, start_seconds: record.duration_seconds, duration_seconds: duration, content_type: result.contentType, storage_key: key });
         record.duration_seconds += duration;
-        try { await this.persist(record); } catch (error) { record.sections.pop(); record.duration_seconds -= duration; await this.storage.delete(key).catch(() => undefined); throw error; }
+        try { if (controller.signal.aborted) throw new VieNeuSpeechError("CANCELLED"); await this.persist(record); } catch (error) { record.sections.pop(); record.duration_seconds -= duration; await this.storage.delete(key).catch(() => undefined); throw error; }
       }
-      const current = await this.documents.get(record.document_id, actor);
-      const structured = await this.processing.getStructuredDocument(record.document_id);
-      if (current.status !== "READY" || (current.content_revision ?? 0) !== record.content_revision || !structured || this.sourceHash(current.title, structured) !== record.source_hash) throw new ConflictError("Tài liệu đã thay đổi khi tạo âm thanh");
+      await this.assertSource(record, actor);
+      await stopHeartbeat();
+      if (controller.signal.aborted) throw new VieNeuSpeechError("CANCELLED");
       record.status = "READY";
       await this.persist(record);
     } catch (error) {
-      record.error = error instanceof ElevenLabsSpeechError ? error.message : "Không thể tạo phiên bản âm thanh. Hãy kiểm tra nội dung hoặc thử lại.";
+      await stopHeartbeat().catch(() => undefined);
+      record.error = error instanceof ElevenLabsSpeechError || error instanceof VieNeuSpeechError ? error.message : "Không thể tạo phiên bản âm thanh. Hãy kiểm tra nội dung hoặc thử lại.";
       // Publish only the persisted prefix, after checking the source and ACL again.
       // CAS/lease checks in persist still fence expired or replaced workers.
-      if (record.sections.length) {
+      if (record.sections.length && !controller.signal.aborted) {
         try {
-          const current = await this.documents.get(record.document_id, actor);
-          const canonical = await this.processing.getStructuredDocument(record.document_id);
-          if (current.status === "READY" && (current.content_revision ?? 0) === record.content_revision && canonical && this.sourceHash(current.title, canonical) === record.source_hash) {
-            record.status = "READY"; record.is_partial = true;
-            await this.persist(record);
-            return;
-          }
+          await this.assertSource(record, actor);
+          record.status = "READY"; record.is_partial = true;
+          await this.persist(record);
+          return;
         } catch { /* Keep source/access/lease failures non-playable. */ }
       }
       record.status = "FAILED"; record.is_partial = false;
       await this.persist(record).catch(() => undefined);
-    }
+    } finally { await stopHeartbeat().catch(() => undefined); this.controllers.delete(controller); }
   }
   async remove(documentId: string, actor: UserRecord) {
     const finalize = await this.prepareRemoval(documentId, actor, false);

@@ -23,3 +23,9 @@ test("separates an answer point from document references and a new named source"
   expect(understandQuery("Tài liệu này có nội dung gì?").reference).toBe(true);
   expect(understandQuery("Tóm tắt tài liệu PB.02")).toMatchObject({ intent: "summary", subjects: ["pb.02"], summary: true });
 });
+import { parseMetadataQuestion, parseSystemCatalogQuestion } from "../../src/domain/rag/metadataQuestions";
+
+test.each(["Nộp cho phòng ban nào?", "Gửi hồ sơ đến đơn vị nào?", "Trình phòng ban nào phê duyệt?"])("workflow recipients are not a system catalog: %s", question => {
+  expect(parseSystemCatalogQuestion(question)).toBeNull();
+  expect(parseMetadataQuestion(question)).toBeNull();
+});

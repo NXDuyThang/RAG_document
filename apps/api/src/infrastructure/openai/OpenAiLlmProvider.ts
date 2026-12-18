@@ -3,7 +3,7 @@ import { LlmOutputLimitError, type LlmMetrics, type LlmProvider, type LlmRequest
 type JsonObject = Record<string, unknown>;
 const object = (value: unknown): value is JsonObject => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-/** Stateless text generation. Backend authorization remains outside the provider. */
+/** Stateless generation from text and optional images. Authorization stays in the caller. */
 export class OpenAiLlmProvider implements LlmProvider {
   constructor(private readonly apiKey: string, private readonly model: string, private readonly defaultMaxOutputTokens = 2048, private readonly toolReasoningEffort: "none" | "minimal" | "low" | "medium" = "none") {}
 
@@ -52,10 +52,15 @@ export class OpenAiLlmProvider implements LlmProvider {
 
   async complete(request: LlmRequest): Promise<string> {
     const json = Boolean(request.responseSchema || request.responseFormat === "json");
+    const content = request.images?.length
+      ? [{ type: "input_text", text: request.userPrompt }, ...request.images.map(image => ({
+          type: "input_image", image_url: `data:${image.mimeType};base64,${image.base64}`, detail: "auto",
+        }))]
+      : request.userPrompt;
     const data = await this.send("responses", {
       max_output_tokens: this.budget(request.maxOutputTokens), reasoning: { effort: "low" },
       ...(json ? { text: { format: { type: "json_object" } } } : {}),
-      input: [{ role: "system", content: `${request.systemPrompt}${request.responseSchema ? `\nReturn one JSON object satisfying this schema. Omit optional fields rather than inventing values.\n${JSON.stringify(request.responseSchema)}` : json ? "\nReturn one JSON object." : ""}` }, { role: "user", content: request.userPrompt }],
+      input: [{ role: "system", content: `${request.systemPrompt}${request.responseSchema ? `\nReturn one JSON object satisfying this schema. Omit optional fields rather than inventing values.\n${JSON.stringify(request.responseSchema)}` : json ? "\nReturn one JSON object." : ""}` }, { role: "user", content }],
     }, request);
     if (data.status === "incomplete" && object(data.incomplete_details) && data.incomplete_details.reason === "max_output_tokens") throw new LlmOutputLimitError("OpenAI LLM completion exceeded token budget");
     if (data.status !== "completed" || !Array.isArray(data.output)) throw new Error("OpenAI LLM response incomplete");

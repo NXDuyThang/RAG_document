@@ -53,6 +53,7 @@ export function asksDocumentContent(question: string): boolean {
   // Remove titles/codes and quoted labels before checking the requested operation.
   let plain = normalizeMetadata(question).replace(/["“][^"”]+["”]/gu, "");
   for (const subject of documentSubjects(question)) plain = plain.replace(subject, "");
+  if (/\b(?:nop|gui|trinh|chuyen|phe duyet|tiep nhan|phu trach)\b.*\b(?:phong ban|don vi)\b/u.test(plain)) return true;
   if (/\b(noi dung|tom tat|dieu kien|thu tuc|huong dan|thoi han|buoc|bieu mau|dieu khoan|tien phat|muc phat|chi phi|le phi|quyen loi|nghia vu|quy dinh (?:ve|cua)|quy trinh thuc hien|giai thich)\b/u.test(plain)) return true;
   return /\bso sanh\b/u.test(plain) && !/\b(loai tai lieu|phong ban|nguoi dang|phien ban|dinh dang)\b/u.test(plain);
 }
@@ -85,6 +86,8 @@ export interface SystemCatalogQuestion {
 
 export function parseSystemCatalogQuestion(question: string): SystemCatalogQuestion | null {
   const plain = normalizeMetadata(question);
+  // A workflow recipient/approver is document content, not the system directory.
+  if (/\b(?:nop|gui|trinh|chuyen|phe duyet|tiep nhan|phu trach)\b.*\b(?:phong ban|don vi)\b/u.test(plain)) return null;
   if (isDocumentReference(question) || documentSubject(question) || asksDocumentContent(question) || /\b(thuoc|cua phong|nguoi dang|do ai|pdf|docx?|xlsx?|txt|md)\b/u.test(plain)) return null;
   const category = /\b(loai (?:tai lieu|van ban)|the loai)\b/u.test(plain)
     || (/\bdanh muc\b/u.test(plain) && !/\b(tai lieu|van ban|ho so)\b/u.test(plain) && !/\b(?:trong|thuoc|o) danh muc\b/u.test(plain));

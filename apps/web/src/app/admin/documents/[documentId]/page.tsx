@@ -1,4 +1,7 @@
 "use client";
+import { DocumentModes, DocumentToolbar } from "../../../../components/DocumentControls";
+import { ControlIcon } from "../../../../components/ControlIcon";
+import { ValidityEditor } from "../../../../components/DocumentValidity";
 import SourceDocumentReader from "../../../../components/SourceDocumentReader";
 
 import DocumentFileVersions from "../../../../components/DocumentFileVersions";
@@ -29,7 +32,7 @@ const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/a
 // Giữ implementation để có thể bật lại theo yêu cầu; hiện không hiển thị điểm vào trên UI.
 const STRUCTURED_EDITING_ENABLED = false;
 
-interface Document {
+interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null;
   id: string;
   title: string;
   document_code: string | null;
@@ -53,7 +56,7 @@ function relationTargetLabel(document: Document) {
 }
 
 const accessLevelLabels: Record<string, string> = {
-  PUBLIC: "Công khai",
+  PUBLIC: "Toàn công ty",
   DEPARTMENT: "Theo phòng ban",
   RESTRICTED: "Hạn chế",
 };
@@ -337,7 +340,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
     if (!structuredDoc || !structuredDoc.pages) {
       const text = rawText || "Không có văn bản thô cho tài liệu này.";
-      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1.25rem", fontFamily: "Arial, Helvetica, sans-serif", fontSize: "16px", lineHeight: 1.7, textAlign: "left" }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), activeHighlight) }} />;
+      return <div data-search-document-content className="document-plain-reading" dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), activeHighlight) }} />;
     }
 
     
@@ -408,7 +411,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} data-block-type={el.type} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} data-block-type={el.type} data-physical-line={el.line_id ? true : undefined} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
@@ -435,7 +438,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
       const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
       return href && matchText ? [{ href, matchText, label: targetDocument?.title ?? relation.note ?? externalUrl ?? "Link", external: Boolean(externalUrl && !targetDocument) }] : [];
     });
-    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} revision={structuredDoc?.revision ?? 0} embedded={embedded} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
+    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
   }
 
   if (embedded) {
@@ -448,7 +451,12 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
 
   return (
     <AdminLayout title={doc ? doc.title : "Đang tải..."} activePath="/admin/documents" hideTitle={true}>
-      <div className="document-detail-toolbar"><a href="/admin/documents"><AnimatedIcon name="arrow" direction="left" size={20} /> Quay lại trang tài liệu</a>{doc && <div className="document-detail-actions"><DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} /><DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} /></div>}</div>
+      <DocumentToolbar back="/admin/documents" doc={doc} busy={busy} download={() => { if (doc) void download(doc.id, doc.original_file_name); }}>
+        {doc && <>
+          <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
+          <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} accessLevel={doc.access_level} />
+        </>}
+      </DocumentToolbar>
       {error && <p className="error" role="alert">{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
@@ -458,32 +466,24 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           {doc ? (
             <section className="card">
-              <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", margin: "0 0 16px 0" }}>Thông tin chung</h2>
-              
-              <div>
-                <strong style={{ display: "block", fontSize: "1.1rem", marginBottom: "4px", color: "var(--ws-text, white)" }}>{doc.title}</strong>
-                <span style={{ color: "var(--ws-muted, #94a3b8)" }}>{doc.document_code ?? "Không có mã"} · {doc.access_level}</span>
-                <div className="document-detail-processing"><DocumentProcessingStatus status={doc.status} progress={doc.processing_progress} /></div>
-              </div>
+              <header className="doc-admin-heading">
+                <div className="doc-admin-meta">
+                  <span>{doc.document_code || "Chưa có mã"} · {accessLevelLabels[doc.access_level] ?? doc.access_level}</span>
+                  <DocumentProcessingStatus status={doc.status} progress={doc.processing_progress} />
+                </div>
+                <h1>{doc.title}</h1>
+                <div className="doc-meta-actions">
+                  <ValidityEditor key={doc.id} period={doc.validity} token={token} url={apiBase + "/documents/" + doc.id}
+                  onSaved={(validity, updated_at) => setDoc(prev => prev?.id === doc.id ? { ...prev, validity, updated_at } : prev)} />
+                  <div className="doc-version-actions">
+                    <DocumentFileVersions document={doc} apiBase={apiBase} token={token} disabled={busy || isEditing} onUploaded={async () => { setRawText(""); setStructuredDoc(null); setViewMode("INFO"); await load(); }} />
+                    {viewMode === "TEXT" && !isEditing && <button type="button" className="doc-secondary" disabled={busy} aria-haspopup="dialog" aria-expanded={showRelationForm} aria-controls="add-document-relation-dialog" onClick={() => { setRelationError(""); setShowRelationForm(true); }}><ControlIcon name="link" />Thêm liên kết</button>}
+                  </div>
+                </div>
+              </header>
 
-              <div style={{ marginTop: "24px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <button className={viewMode === "INFO" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("INFO")}>Thông tin</button>
-                {doc.status === "READY" && (
-                  <>
-                    <button className={viewMode === "TEXT" ? "btn-action" : "btn-secondary"} onClick={() => setViewMode("TEXT")}>Nội dung</button>
-                    <button className={viewMode === "AUDIO" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>
-                    {doc.ai_summary_status !== "DISABLED" && (
-                      <button className={viewMode === "SUMMARY" ? "btn-action" : "btn-secondary"} disabled={isEditing} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>
-                    )}
-                    <button className={viewMode === "QA" ? "btn-action" : "btn-secondary"} disabled={isEditing || doc.status !== "READY"} onClick={() => setViewMode("QA")}>Hỏi đáp</button>
-                  </>
-                )}
-                <DocumentFileVersions document={doc} apiBase={apiBase} token={token} disabled={busy || isEditing} onUploaded={async () => { setRawText(""); setStructuredDoc(null); setViewMode("INFO"); await load(); }} />
-                <button className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>Tải bản gốc</button>
-                {viewMode === "TEXT" && !isEditing && (
-                  <button type="button" className="btn-action" disabled={busy} aria-haspopup="dialog" aria-expanded={showRelationForm} aria-controls="add-document-relation-dialog" onClick={() => { setRelationError(""); setShowRelationForm(true); }}>Thêm liên kết</button>
-                )}
-              </div>
+            <DocumentModes value={viewMode} change={setViewMode} ready={doc.status === "READY"}
+              summary={doc.ai_summary_status !== "DISABLED"} admin editing={isEditing} />
 
               {STRUCTURED_EDITING_ENABLED && viewMode === "TEXT" && structuredDoc && (
                 <div style={{ marginTop: "12px", padding: "12px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: "var(--ws-canvas, #0f172a)", border: "1px solid var(--ws-line, #334155)", borderRadius: "8px" }}>
@@ -499,7 +499,8 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
                 </div>
               )}
 
-              {viewMode === "INFO" ? (
+              <div role="tabpanel" aria-labelledby={"doc-mode-" + (doc.status === "READY" ? viewMode : "INFO")}>
+              {viewMode === "INFO" || doc.status !== "READY" ? (
                 <div className="document-info-panel" style={{ marginTop: "20px", padding: 0, background: "transparent" }}>
                   <dl className="document-info-grid">
                     <div><dt>Mã tài liệu</dt><dd>{doc.document_code ?? "—"}</dd></div>
@@ -526,6 +527,7 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
               ) : (
                  <p style={{ marginTop: "1rem", color: "var(--ws-muted, #94a3b8)" }}>Tài liệu chưa được xử lý hoặc không hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải xuống để xem nội dung.</p>
               )}
+              </div>
             </section>
           ) : (
             <div style={{ color: "var(--ws-muted, #94a3b8)" }}>Đang tải dữ liệu tài liệu...</div>

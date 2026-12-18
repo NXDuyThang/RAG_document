@@ -44,7 +44,7 @@ test("extracts paragraph provenance from a real DOCX fixture without invented pa
 test("preserves DOCX paragraph spacing, indentation, alignment and inline emphasis", async () => {
   const body = `<w:p><w:pPr><w:jc w:val="right"/><w:spacing w:before="120" w:after="240" w:line="360" w:lineRule="auto"/><w:ind w:left="720" w:right="360" w:firstLine="360"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Đậm</w:t></w:r><w:r><w:t xml:space="preserve"> thường </w:t></w:r><w:r><w:rPr><w:i/><w:u w:val="single"/></w:rPr><w:t>nghiêng</w:t></w:r></w:p>`;
   const result = await new DocxTextExtractor().extract(document("DOCX"), await docxWithBody(body));
-  expect(result.structured_document.parserVersion).toBe("2.3.1-ocr-media");
+  expect(result.structured_document.parserVersion).toBe("2.4.0-images-only");
   expect(result.structured_document.pages[0]?.elements[0]).toMatchObject({
     text: "Đậm thường nghiêng",
     style: { alignment: "right", lineSpacing: 1.5, spaceBefore: 6, spaceAfter: 12, indentLeft: 36, indentRight: 18, firstLineIndent: 18 },
@@ -55,7 +55,7 @@ test("preserves paragraph and explicit line boundaries inside DOCX table cells",
   const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
   const body = `<w:tbl><w:tr><w:tc>${paragraph("CHÍNH PHỦ")}${paragraph("__________")}${paragraph("Số: 367/2025/NĐ-CP")}</w:tc><w:tc>${paragraph("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM")}${paragraph("Độc lập - Tự do - Hạnh phúc")}${paragraph("______________________")}${paragraph("Hà Nội, ngày 31 tháng 12 năm 2025")}</w:tc></w:tr></w:tbl>`;
   const result = await new DocxTextExtractor().extract(document("DOCX"), await docxWithBody(body));
-  expect(result.structured_document.parserVersion).toBe("2.3.1-ocr-media");
+  expect(result.structured_document.parserVersion).toBe("2.4.0-images-only");
   expect(result.structured_document.pages[0]?.elements[0]?.rows).toEqual([[
     "CHÍNH PHỦ\n__________\nSố: 367/2025/NĐ-CP",
     "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nĐộc lập - Tự do - Hạnh phúc\n______________________\nHà Nội, ngày 31 tháng 12 năm 2025",

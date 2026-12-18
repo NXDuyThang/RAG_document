@@ -21,7 +21,7 @@ test("remote interpretation excludes previous answer content and records only ac
   const f = fixture([base], { action: "query_documents", question: "Giải thích thời hạn", scope: "current", sources: [] });
   const onModelCall = jest.fn();
   const planner = new SemanticConversationPlanner(f.llm, f.repository, f.chats, { turns: 3, chars: 6000, timeoutMs: 1000, maxSources: 10, includeHistoryAnswers: false, onModelCall });
-  await planner.resolve({ question: "Giải thích thêm giúp mình", session_id: "session" }, user, null);
+  await planner.resolve({ question: "Giải thích thời hạn giúp mình", session_id: "session" }, user, null);
   expect(onModelCall).toHaveBeenCalledTimes(1);
   expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toContain("PRIVATE_HISTORY_CONTENT");
   expect(JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt).history[0]).not.toHaveProperty("answer");
@@ -70,7 +70,7 @@ function fixture(rows: Array<typeof base>, output: unknown, allowed = true, char
   const chats = { findLatestTurnBySession: async () => rows[0] ?? null, findRecentBySession: async () => rows } as unknown as ChatRepository;
   const llm = { complete: jest.fn(async (_input: LlmRequest) => JSON.stringify(output)) };
   const planner = new SemanticConversationPlanner(llm, repository, chats, { turns: 3, chars, timeoutMs: 30, maxSources: 10 });
-  const run = () => planner.resolve({ question: "Giải thích thêm giúp mình", session_id: "session" }, user, null);
+  const run = () => planner.resolve({ question: "Giải thích thời hạn giúp mình", session_id: "session" }, user, null);
   return { planner, llm, run, repository, chats };
 }
 
@@ -237,4 +237,91 @@ test("revalidates the actor before sending history and propagates revoked authen
   const planner = new SemanticConversationPlanner(f.llm, f.repository, f.chats, { turns: 3, chars: 6000, timeoutMs: 30, maxSources: 10 }, undefined, async () => { throw new ForbiddenError(); });
   await expect(planner.resolve({ question: "Hỏi tiếp", session_id: "session" }, user, null)).rejects.toBeInstanceOf(ForbiddenError);
   expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test.each(['bạn hãy nói rõ hơn được không', 'nói rõ hơn', 'Giải thích kỹ hơn giúp tôi', 'chi tiết hơn'])('expands the last verified document topic without a model rewrite: %s', async question => {
+  const topic = 'Trong giai đoạn 2, những kiểm định nào được áp dụng cho tệp tải lên?';
+  const f = fixture([{ ...base, question: topic, conversation_context: { query: topic, document_ids: [docId] } }], {});
+  const result = await f.planner.resolve({ question, session_id: 'session' }, user, null);
+  expect(result.question).toContain(topic);
+  expect(result.question).toContain('Giải thích chi tiết');
+  expect(result.filters?.document_ids).toEqual([docId]);
+  expect(result.understood?.summary).toBe(false);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+test.each(['owner', 'session', 'expired', 'revoked', 'stale'])('does not revive invalid history for elaboration: %s', async reason => {
+  const row = { ...base, ...(reason === 'owner' ? { user_id: 'another' } : {}), ...(reason === 'session' ? { session_id: 'other' } : {}), ...(reason === 'expired' ? { expires_at: new Date(0) } : {}) };
+  const f = fixture([row], { action: 'clarify', question: 'Nêu chủ đề cần hỏi', scope: 'none' }, reason !== 'revoked');
+  if (reason === 'stale') jest.spyOn(f.repository, 'findAuthorizedDocuments').mockResolvedValue([{ id: docId, title: 'A', file_revision: 2, file_updated_at: new Date(Date.now()+1000) }]);
+  const result = await f.planner.resolve({ question: 'bạn hãy nói rõ hơn được không', session_id: 'session' }, user, null);
+  expect(result.clarification).toBeTruthy();
+  expect(result.question).not.toContain('Giải thích chi tiết');
+});
+
+
+test('asks for the topic when a generic follow-up has no previous answer', async () => {
+  const f = fixture([], {});
+  const result = await f.planner.resolve({ question: 'bạn hãy nói rõ hơn được không', session_id: 'session', filters: { document_ids: [docId] } }, user, null);
+  expect(result.clarification).toContain('làm rõ nội dung nào');
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test.each(['tạo bảng giúp mình', 'viết lại thành đoạn văn', 'bạn có thể mô tả dài hơn được không'])('keeps the verified answer topic for presentation follow-ups: %s', async question => {
+ const topic='Những đặc điểm nào của vách đá khiến lòng sông Đà trở nên hẹp và thiếu ánh mặt trời?';
+ const f=fixture([{...base, question:topic, conversation_context:{query:topic,document_ids:[docId]}}],{});
+ const result=await f.planner.resolve({question,session_id:'session'},user,null);
+ expect(result.question).toContain(topic);
+ expect(result.understood?.summary).toBe(false);
+ expect(result.filters?.document_ids).toEqual([docId]);
+ expect(f.llm.complete).not.toHaveBeenCalled();
+});
+test.each(['revoked','stale','scope','missing'])('format changes cannot reuse unavailable or different sources: %s', async reason => {
+ const f=fixture(reason==='missing'?[]:[base],{},reason!=='revoked');
+ if(reason==='stale')jest.spyOn(f.repository,'findAuthorizedDocuments').mockResolvedValue([{id:docId,title:'A',file_revision:2,file_updated_at:new Date(Date.now()+1000)}]);
+ const result=await f.planner.resolve({question:'tạo bảng giúp mình',session_id:'session',...(reason==='scope'?{filters:{document_ids:['other-id']}}:{})},user,null);
+ expect(result.clarification).toBeTruthy();
+ expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test('includes the prior answer to resolve its second point without treating it as a second document',async()=>{
+ const prior={...base,question:'Quy trình kiểm định tệp gồm những bước nào?',answer:'1. Tiếp nhận tệp.\n2. Kiểm tra metadata, MIME và dung lượng.'};
+ const f=fixture([prior],{action:'query_documents',question:'Giải thích kiểm tra metadata, MIME và dung lượng khi tải tệp',scope:'current',sources:[]});
+ const result=await f.planner.resolve({question:'Giải thích ý thứ hai trong câu trả lời vừa rồi',session_id:'session'},user,null);
+ const input=JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt);
+ expect(input.history.at(-1).answer).toBe(prior.answer);
+ expect(result.filters?.document_ids).toEqual([docId]);expect(result.question).toContain('metadata');expect(result.understood?.summary).toBe(false);
+});
+test('packs the most recent long answer and labels truncation within the shared state/history budget',async()=>{
+ const f=fixture([{...base,answer:'1. Nhận tệp. 2. Kiểm tra MIME. '+ 'dài '.repeat(1000)}],{action:'query_documents',question:'Kiểm tra MIME của tệp',scope:'current',sources:[]},true,600);
+ await f.planner.resolve({question:'Giải thích ý thứ hai',session_id:'session'},user,null);
+ const input=JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt);
+ expect(input.history).toHaveLength(1);expect(input.history[0].answer_truncated).toBe(true);expect(input.history[0].answer).toContain('Kiểm tra MIME');
+ expect(JSON.stringify(input.history).length+JSON.stringify({state:input.state,selected_documents:input.selected_documents}).length).toBeLessThanOrEqual(600);
+});
+test('never sends answers from failed, no-context, or catalog turns',async()=>{
+ const rows=['FAILED','NO_CONTEXT','CATALOG'].map((status,index)=>({...base,status:status as 'FAILED'|'NO_CONTEXT'|'CATALOG',question:'Câu '+index,answer:'DO_NOT_SEND_'+status}));
+ const f=fixture(rows,{action:'clarify',question:'Cần làm rõ',scope:'none'});
+ await f.planner.resolve({question:'Giải thích ý thứ hai',session_id:'session'},user,null);
+ expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toContain('DO_NOT_SEND_');
+});
+test('rechecks changed historical files after assembling answers and before sending the prompt',async()=>{
+ const f=fixture([base],{});let calls=0;
+ jest.spyOn(f.repository,'findAuthorizedDocuments').mockImplementation(async()=>[{id:docId,title:'A',file_revision:0,...(++calls>1?{file_updated_at:new Date(Date.now()+1000)}:{})}]);
+ const result=await f.planner.resolve({question:'Giải thích ý thứ hai',session_id:'session'},user,null);
+ expect(result.clarification).toBeTruthy();expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test('uses at most the configured five newest turns, in chronological prompt order',async()=>{
+ const rows=Array.from({length:7},(_,index)=>({...base,question:'Câu hỏi '+index,answer:'Trả lời '+index,created_at:new Date(Date.now()-index*1000)}));
+ const f=fixture(rows,{action:'query_documents',question:'Nội dung liên quan',scope:'current',sources:[]});
+ const planner=new SemanticConversationPlanner(f.llm,f.repository,f.chats,{turns:5,chars:6000,timeoutMs:1000,maxSources:10});
+ await planner.resolve({question:'Giải thích ý thứ hai',session_id:'session'},user,null);
+ const history=JSON.parse(f.llm.complete.mock.calls[0]![0].userPrompt).history;
+ expect(history.map((entry:{question:string})=>entry.question)).toEqual(['Câu hỏi 4','Câu hỏi 3','Câu hỏi 2','Câu hỏi 1','Câu hỏi 0']);
+ expect(history.every((entry:{answer?:string})=>entry.answer)).toBe(true);
 });

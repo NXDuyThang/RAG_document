@@ -1,5 +1,6 @@
 "use client";
 
+import AnimatedIcon from "./AnimatedIcon";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { documentHighlightQuery, searchDocumentSources, type DocumentKeywordMatch, type DocumentSearchResult, type DocumentSearchSource } from "./documentSearchQuery";
@@ -68,8 +69,8 @@ export default function DocumentContentSearch({ contentReady, documentTitle, sou
           <option value="EXACT">Tuyệt đối (khớp nguyên cụm)</option>
         </select>
       </label>
-      <button type="submit" disabled={!query.trim()}>Tìm kiếm</button>
-      {submitted && <button type="button" className="secondary" onClick={clear}>Xóa</button>}
+      <button type="submit" disabled={!query.trim()} aria-label="Tìm kiếm" title="Tìm kiếm"><AnimatedIcon name="search" size={19}/></button>
+      {submitted && <button type="button" className="secondary" onClick={clear} aria-label="Xóa tìm kiếm" title="Xóa tìm kiếm"><AnimatedIcon name="close" size={19}/></button>}
     </form>
 
     {submitted ? <div className="document-search-workspace">
@@ -100,9 +101,9 @@ export default function DocumentContentSearch({ contentReady, documentTitle, sou
             })}
           </div>
           {results.length > 1 && <div className="document-content-search-navigation">
-            <button type="button" className="secondary" onClick={() => focusResult(activeIndex - 1)}>Trước</button>
+            <button type="button" className="secondary" onClick={() => focusResult(activeIndex - 1)} aria-label="Kết quả trước" title="Kết quả trước"><AnimatedIcon name="arrow" direction="left" size={18}/></button>
             <span>{activeIndex + 1}/{results.length}</span>
-            <button type="button" className="secondary" onClick={() => focusResult(activeIndex + 1)}>Sau</button>
+            <button type="button" className="secondary" onClick={() => focusResult(activeIndex + 1)} aria-label="Kết quả sau" title="Kết quả sau"><AnimatedIcon name="arrow" size={18}/></button>
           </div>}
         </>
       </div>

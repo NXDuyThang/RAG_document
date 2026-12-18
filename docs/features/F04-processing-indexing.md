@@ -1,5 +1,13 @@
 # F04 — Trích xuất, chia đoạn và lập chỉ mục
 
+## Ảnh Word giữ nguyên, PDF scan vẫn OCR — 2026-12-13
+
+Theo yêu cầu mới nhất, ảnh nhúng DOCX chỉ giữ media_ref/MIME/vị trí/caption và ocr_applied=false/text rỗng; không gọi OCR cho ảnh, không đưa chữ trong ảnh vào raw text/blocks/embedding/RAG. Chữ gốc, bảng và bố cục Word vẫn trích xuất như trước. PdfTextExtractor tiếp tục dùng OCR provider hiện có cho trang scan/thiếu lớp text theo OCR_ENABLED/OCR_MIN_TEXT_CHARACTERS/OCR_MAX_PAGES; không tắt OCR toàn hệ thống. Parser DOCX phiên bản2.4.0-images-only. SemanticConverter bỏ image có media_ref docx- khi reindex canonical cũ, giữ OCR text pdf-page- của PDF scan. Không tự sửa DB hoặc chạy lại tài liệu thật. DOCX chỉ ảnh không có chữ không có nội dung để tạo chunks và tiếp tục nhận NO_TEXT theo trạng thái hiện có, không tự tạo chữ giả để READY.
+
+### TXT/MD vượt context embedding — ADR-053, 2026-12-05
+
+Đoạn ít từ nhưng dài theo ký tự/token không còn làm cả TXT/MD fail ở45%. OllamaEmbeddingProvider phát lỗi typed khi HTTP400 báo input vượt context. EmbeddingChunker chỉ isolate/chia các input bị từ chối, giữ ký tự/nguồn/hash, không truncate; ProcessingService cập nhật chunk_index/count và checkpoint theo batch đã refine. Một Unicode code point vẫn bị từ chối trả EMBEDDING_INPUT_TOO_LONG; lỗi dịch vụ khác trả EMBEDDING_PROVIDER_FAILED, vector sai giữ mã kiểm tra cũ. Giữ parser/UTF-8, checksum, lease, current-version, READY/ACL và schema canonical/chunks. PDF/Word/Excel giữ chiến lược chia cũ.
+
 ### Cập nhật ADR-049 — 2026-12-03
 
 Định dạng hỗ trợ: PDF/DOC/DOCX/XLS/XLSX/TXT/MD. TXT/MD bắt buộc UTF-8 hợp lệ, có nội dung, không có control binary hoặc header PDF giả đuôi; hỗ trợ upload đầu và thay phiên bản, giữ size limit/ACL/checksum/CAS/hàng đợi duyệt hiện có. PlainTextExtractor tạo canonical và chunk/embedding, giữ newline trong đoạn; Markdown không chạy HTML/URL. Nội dung PDF/Word đọc phân trang từ nguồn/rendition, quan hệ đã cấp quyền xuất hiện trong tab và trên chữ khớp; bản sửa tay/lỗi rendition giữ bản canonical. Bỏ tab Bản gốc, giữ download. XLS/XLSX không đổi renderer.

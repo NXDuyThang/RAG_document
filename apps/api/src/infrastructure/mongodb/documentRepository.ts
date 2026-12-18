@@ -17,17 +17,20 @@ export class MongoDocumentRepository implements DocumentRepository {
     return { documents: rows.map(from), total };
   }
   async updateSubmission(previous: DocumentRecord, values: Partial<DocumentRecord>) {
+    if (!["PENDING_REVIEW", "REJECTED"].includes(previous.status)) return null;
     const update: Record<string, unknown> = { ...values }; delete update.id;
+    const unset: Record<string, ""> = {};
+    for (const key of Object.keys(update)) if (update[key] === undefined) { delete update[key]; unset[key] = ""; }
     for (const key of ["category_id", "department_id"]) if (typeof update[key] === "string") update[key] = new ObjectId(update[key] as string);
     for (const key of ["allowed_department_ids", "allowed_user_ids"]) if (Array.isArray(update[key])) update[key] = (update[key] as string[]).map(value => new ObjectId(value));
     try {
-      const result = await this.documents.findOneAndUpdate({ _id: new ObjectId(previous.id), submitted_at: { $exists: true }, created_by: new ObjectId(previous.created_by), deleted_at: { $exists: false }, status: "PENDING_REVIEW", updated_at: previous.updated_at }, { $set: update }, { returnDocument: "after" });
+      const result = await this.documents.findOneAndUpdate({ _id: new ObjectId(previous.id), submitted_at: { $exists: true }, created_by: new ObjectId(previous.created_by), deleted_at: { $exists: false }, status: previous.status, updated_at: previous.updated_at }, { $set: update, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { returnDocument: "after" });
       return result ? from(result) : null;
     } catch (error) { if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError("Mã tài liệu hoặc tệp đã tồn tại"); throw error; }
   }
   async findByCode(code: string) { const d = await this.documents.findOne({ document_code: code, deleted_at: { $exists: false } }); return d ? from(d) : null; }
   async create(record: Omit<DocumentRecord, "id">) { const d = { ...record, _active: true, _id: new ObjectId(), category_id: new ObjectId(record.category_id), department_id: new ObjectId(record.department_id), allowed_department_ids: record.allowed_department_ids.map((x) => new ObjectId(x)), allowed_user_ids: record.allowed_user_ids.map((x) => new ObjectId(x)), created_by: new ObjectId(record.created_by) } as unknown as Doc; try { await this.documents.insertOne(d); return from(d); } catch (e) { if (e instanceof MongoServerError && e.code === 11000) throw new ConflictError("Mã tài liệu hoặc mã băm đã tồn tại"); throw e; } }
-  async update(id: string, values: Partial<DocumentRecord>) { const _id = oid(id); if (!_id) return null; const update: Record<string, unknown> = { ...values }; delete update.id; for (const key of ["category_id", "department_id"]) if (typeof update[key] === "string") update[key] = new ObjectId(update[key] as string); if (Array.isArray(update.allowed_department_ids)) update.allowed_department_ids = update.allowed_department_ids.map((x) => new ObjectId(x as string)); if (Array.isArray(update.allowed_user_ids)) update.allowed_user_ids = update.allowed_user_ids.map((x) => new ObjectId(x as string)); const d = await this.documents.findOneAndUpdate({ _id, deleted_at: { $exists: false } }, { $set: update, $unset: values.processing_error === undefined ? { processing_error: "" } : {} }, { returnDocument: "after" }); return d ? from(d) : null; }
+  async update(id: string, values: Partial<DocumentRecord>) { const _id = oid(id); if (!_id) return null; const update: Record<string, unknown> = { ...values }; delete update.id; for (const key of ["category_id", "department_id"]) if (typeof update[key] === "string") update[key] = new ObjectId(update[key] as string); if (Array.isArray(update.allowed_department_ids)) update.allowed_department_ids = update.allowed_department_ids.map((x) => new ObjectId(x as string)); if (Array.isArray(update.allowed_user_ids)) update.allowed_user_ids = update.allowed_user_ids.map((x) => new ObjectId(x as string)); const d = await this.documents.findOneAndUpdate({ _id, deleted_at: { $exists: false } }, { $set: update, $unset: values.validity === undefined && values.processing_error === undefined ? { processing_error: "" } : {} }, { returnDocument: "after" }); return d ? from(d) : null; }
   async replaceFileVersion(previous: DocumentRecord, replacement: import("../../domain/documents/types").DocumentFileReplacement) {
     const { archive, values, unset } = fileVersionChanges(previous, replacement);
     try {

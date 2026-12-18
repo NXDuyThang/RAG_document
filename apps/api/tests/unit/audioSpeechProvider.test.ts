@@ -6,11 +6,16 @@ function provider(model: string): SpeechProvider {
 }
 
 describe("AudioSpeechProvider", () => {
+  it("closes a shared engine once even when several voices route to it", async () => {
+    const local = { ...provider("nano"), voices: [{ id: "a", name: "A" }, { id: "b", name: "B" }], close: jest.fn(async () => undefined) };
+    await new AudioSpeechProvider([{ id: "vieneu", name: "CPU", provider: local }]).close();
+    expect(local.close).toHaveBeenCalledTimes(1); expect(local.synthesize).not.toHaveBeenCalled();
+  });
   it("routes VieNeu explicitly and never falls back to ElevenLabs after CPU failure", async () => {
     const local = provider("nano"); const external = provider("eleven");
     const audio = new AudioSpeechProvider([{ id: "vieneu", name: "VieNeu CPU", provider: local }, { id: "elevenlabs", name: "ElevenLabs", provider: external }]);
     await audio.synthesize("Xin chào", "vieneu__same");
-    expect(local.synthesize).toHaveBeenCalledWith("Xin chào", "same");
+    expect(local.synthesize).toHaveBeenCalledWith("Xin chào", "same", undefined);
     (local.synthesize as jest.Mock).mockRejectedValue(new Error("CPU failed"));
     await expect(audio.synthesize("text", "vieneu__same")).rejects.toThrow("CPU failed");
     expect(external.synthesize).not.toHaveBeenCalled();
@@ -20,15 +25,15 @@ describe("AudioSpeechProvider", () => {
     const audio = new AudioSpeechProvider([{ id: "piper", name: "Piper", provider: local }, { id: "elevenlabs", name: "ElevenLabs", provider: external }]);
     expect(audio.voices.map((voice) => voice.id)).toEqual(["piper__same", "elevenlabs__same"]);
     await audio.synthesize("Xin chào", "elevenlabs__same");
-    expect(external.synthesize).toHaveBeenCalledWith("Xin chào", "same");
+    expect(external.synthesize).toHaveBeenCalledWith("Xin chào", "same", undefined);
     expect(local.synthesize).not.toHaveBeenCalled();
     await audio.synthesize("Mặc định");
-    expect(local.synthesize).toHaveBeenCalledWith("Mặc định", "same");
+    expect(local.synthesize).toHaveBeenCalledWith("Mặc định", "same", undefined);
   });
   it("supports ElevenLabs alone", async () => {
     const external = provider("eleven");
     await new AudioSpeechProvider([{ id: "elevenlabs", name: "ElevenLabs", provider: external }]).synthesize("Xin chào");
-    expect(external.synthesize).toHaveBeenCalledWith("Xin chào", "same");
+    expect(external.synthesize).toHaveBeenCalledWith("Xin chào", "same", undefined);
   });
   it("rejects unknown voices before calling either engine", () => {
     const local = provider("piper");

@@ -1,5 +1,15 @@
 # F03.2 — Chia sẻ tài liệu
 
+## Chính sách hiện hành — ADR-060, 2026-12-06
+
+**Thay các mô tả cho User tạo/quản lý/copy public URL ở phần lịch sử bên dưới.** USER chỉ link nội bộ cần đăng nhập/quyền; API public-share và document-shares chỉ ADMIN. Admin chọn Người có liên kết, xem cảnh báo tài liệu hạn chế/phòng ban và tick xác nhận công khai trước mỗi lần publish/update. POST strict approve_publication=true; không nhận publication stamp từ client.
+
+Stamp policy_version1 gắn approver ACTIVE/ADMIN/token_version và fingerprint nguồn ACL/versions/hash/updated_at/title. Các anonymous endpoints kiểm cả trước/sau I/O. Legacy thiếu stamp hoặc nguồn/người duyệt thay đổi bị410 SHARE_APPROVAL_REQUIRED; nguồn khôngREADY/xóa404, hết hạn/thu hồi410 như cũ. Không trả nguồn/chunks/images/audio/tệp khi chặn. Public relations chỉ expose target đã được duyệt hợp lệ, còn lại placeholder yêu cầu đăng nhập. Source original vẫn403 nếu share hợp lệ, không bật lại viewer.
+
+GET status trả document_updated_at/document_access_level của nguồn hiện hành. POST cần expected_updated_at khớp snapshot Admin đã xem; nguồn đổi409 thì UI tải lại trạng thái và bỏ tick xác nhận, không tự publish lại. Lỗi lưu cũng bỏ tick để Admin xác nhận lại có chủ đích.
+
+Admin status có approval_required và short_code=null khi cần duyệt lại. List tối đa200record mới nhất thêm APPROVAL_REQUIRED, không copyURL statekhácACTIVE; Admin có thể thu hồi link cần duyệt hoặc expired. Duyệt lại/expired/legacy CAS revoke cũ rồi tạo URL mới; không auto migrate/approve. Link hợp lệ cập nhật settings giữcode; query/body/params strict và grant tách biệt. User /shares chuyển hướng dẫn chia sẻ nội bộ, không gọi API public management; source dialog User tắt Người có liên kết.
+
 ### Tắt xem bản gốc — ADR-049, 2026-12-03
 
 Public viewer không có tab Bản gốc và không gọi original endpoint; nút Tải bản gốc hiển thị độc lập khi allow_download=true. allow_original_view trong request cũ bị bỏ qua, lưu và trả false. GET original trả 403 ORIGINAL_NOT_ALLOWED cho share hợp lệ kể cả grant cũ true; token sai/không tìm thấy/hết hạn/thu hồi giữ response hiện có. Không đọc tệp hoặc gọi converter. Không thay quyền text/summary/audio/relations.
@@ -55,3 +65,6 @@ Người dùng có thể sao chép URL nội bộ vẫn áp dụng JWT/ACL và p
 - Public viewer không dựng danh sách relation ở cuối nội dung; giữ inline preview, đặt danh sách ở tab Thông tin. Target private không lộ metadata; chỉ có thông báo chung và nút đăng nhập.
 - Public viewer không mở bản gốc khi allow_original_view=false, không tải khi allow_download=false; nút Âm thanh trong Nội dung chỉ có khi allow_audio=true và phiên bản Audio READY hiện tại. Kiểm tra đóng/mở/chuyển panel Âm thanh và Tóm tắt, rời tab dừng audio. Người quản lý tạo bản Audio trước khi cấp grant nghe/tải; public chỉ phát file đã lưu, không gọi engine TTS.
 - Theo xác nhận Audio Version (ADR-028), chỉ ADMIN được thay đổi allow_audio/allow_audio_download. USER quản lý share của mình có thể giữ nguyên grant Audio do Admin đã cấp khi sửa quyền bản gốc/expiry, nhưng không tự cấp hoặc thay đổi quyền Audio.
+## Kiểm chứng chia sẻ tài liệu cá nhân/phòng ban — 2026-12-06
+
+Đã xác nhận bằng integration matrix PUBLIC/DEPARTMENT/RESTRICTED: tài khoản ACTIVE có quyền đọc nguồn READY đều có thể tạo public link, không có điều kiện access_level=PUBLIC. Link công khai còn hiệu lực cho người không đăng nhập xem nội dung; download vẫn cần grant riêng. User không đọc được nguồn không tạo link được; thu hồi/hết hạn/nguồn khôngREADY áp dụng như cũ. Liên kết “chỉ người trong hệ thống” vẫn yêu cầu JWT/ACL. Đây là ghi nhận chính sách hiện hành theo yêu cầu kiểm tra, không thay chính sách hoặc tự thu hồi link thật.

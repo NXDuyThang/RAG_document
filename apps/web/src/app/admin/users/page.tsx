@@ -3,8 +3,11 @@
 
 import type { UserDto } from "@document-rag/contracts";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
 import AdminLayout from "../../../components/AdminLayout";
+import BulkUserCreate from "../../../components/BulkUserCreate";
+import { ControlIcon } from "../../../components/ControlIcon";
+import styles from "../directory.module.css";
 
 interface Department { id: string; name: string; code: string; status: "ACTIVE" | "INACTIVE" }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
@@ -39,30 +42,49 @@ export default function UsersPage() {
 
   function applySearch(event: FormEvent) { event.preventDefault(); setPage(1); setSubmittedQuery(query.trim()); }
 
-  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users">
-    <form className="user-list-toolbar" onSubmit={applySearch}>
-      <label className="user-search"><span className="sr-only">Tìm người dùng</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo tên, email hoặc username" maxLength={200} /><button type="submit">Tìm</button></label>
-      <Filter label="Lọc phòng ban" value={department} onChange={(value) => { setDepartment(value); setPage(1); }} options={departments.map((item) => ({ value: item.id, label: `${item.name}${item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}` }))} empty="Tất cả phòng ban" />
-      <Filter label="Lọc vai trò" value={role} onChange={(value) => { setRole(value); setPage(1); }} options={[{ value: "ADMIN", label: "Admin" }, { value: "USER", label: "User" }]} empty="Tất cả vai trò" />
-      <Filter label="Lọc trạng thái" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "ACTIVE", label: "Hoạt động" }, { value: "LOCKED", label: "Bị khóa" }]} empty="Tất cả trạng thái" />
-      <Filter label="Sắp xếp" value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={[{ value: "last_activity_at:desc", label: "Hoạt động gần nhất" }, { value: "display_name:asc", label: "Tên A–Z" }, { value: "display_name:desc", label: "Tên Z–A" }]} />
+  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users" pageActions={<BulkUserCreate apiBase={apiBase} departments={departments} onCreated={load} />}>
+    <form className={styles.filters} onSubmit={applySearch} aria-label="Tìm và lọc tài khoản">
+      <div className={styles.search}>
+        <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email hoặc tên đăng nhập" maxLength={200} /></label>
+        <button type="submit" className="primary-btn">Tìm</button>
+      </div>
+      <Filter label="Phòng ban" icon="building" value={department} onChange={(value) => { setDepartment(value); setPage(1); }} options={departments.map((item) => ({ value: item.id, label: `${item.name}${item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}` }))} empty="Tất cả" />
+      <Filter label="Vai trò" icon="shield" value={role} onChange={(value) => { setRole(value); setPage(1); }} options={[{ value: "ADMIN", label: "Admin" }, { value: "USER", label: "User" }]} empty="Tất cả" />
+      <Filter label="Trạng thái" icon="check" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "ACTIVE", label: "Hoạt động" }, { value: "LOCKED", label: "Bị khóa" }]} empty="Tất cả" />
+      <Filter label="Sắp xếp" icon="sort" value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={[{ value: "last_activity_at:desc", label: "Mới hoạt động" }, { value: "display_name:asc", label: "Tên A–Z" }, { value: "display_name:desc", label: "Tên Z–A" }]} />
     </form>
     {error && <p className="error" role="alert">{error}</p>}
-    <div className="table-view"><table className="data-table"><thead><tr><th>Người dùng</th><th>Phòng ban</th><th>Vai trò</th><th>Trạng thái</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
-      {!loading && users.map((user) => { const dept = departments.find((item) => item.id === user.department_id); return <tr key={user.id} className="user-row">
-        <td><Link href={`/admin/users/${user.id}`} className="user-cell"><Avatar user={user} /><span><strong>{user.display_name}</strong><small>{user.email || `@${user.username}`}</small></span></Link></td>
-        <td>{dept ? <>{dept.name}{dept.status === "INACTIVE" && <small className="inactive-department">Ngừng hoạt động</small>}</> : "Không có"}</td>
-        <td><span className={`badge ${user.role.toLowerCase()}`}>{user.role}</span></td>
-        <td><span className={`badge ${user.status.toLowerCase()}`}>{user.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"}</span></td>
+    <section className={styles.panel} aria-label="Danh sách tài khoản">
+      <div className={styles.scroll} role="region" aria-label="Bảng tài khoản" tabIndex={0}><table className={`${styles.table} ${styles.accounts}`} aria-busy={loading}><thead><tr><th>Người dùng</th><th>Phòng ban</th><th>Vai trò</th><th>Trạng thái</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
+      {!loading && users.map((user) => { const dept = departments.find((item) => item.id === user.department_id); return <tr key={user.id}>
+        <td><Link href={`/admin/users/${user.id}`} className={`${styles.identity} ${styles.accountLink}`}><Avatar user={user} /><span><strong>{user.display_name}</strong><small>{user.email || `@${user.username}`}</small></span><ControlIcon name="next" /></Link></td>
+        <td>{dept ? <>{dept.name}{dept.status === "INACTIVE" && <small className={styles.secondaryText}>Ngừng hoạt động</small>}</> : <span className={styles.muted}>Không có</span>}</td>
+        <td><span className={`${styles.role} ${user.role === "ADMIN" ? styles.admin : ""}`}><ControlIcon name={user.role === "ADMIN" ? "shield" : "users"} />{user.role === "ADMIN" ? "Admin" : "User"}</span></td>
+        <td><span className={`${styles.status} ${user.status === "ACTIVE" ? styles.active : styles.locked}`}>{user.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"}</span></td>
         <td>{formatDate(user.last_login_at, "Chưa có hoạt động")}</td>
       </tr>; })}
-      {loading && <tr><td colSpan={5} className="user-list-state">Đang tải danh sách...</td></tr>}
-      {!loading && users.length === 0 && <tr><td colSpan={5} className="user-list-state">Không có người dùng phù hợp với bộ lọc.</td></tr>}
-    </tbody></table></div>
-    <nav className="user-pagination" aria-label="Phân trang"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)} · {meta.total} người dùng</span><div><button disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>Trước</button><button disabled={page >= meta.total_pages || loading} onClick={() => setPage((value) => value + 1)}>Sau</button></div></nav>
+      {(loading || users.length === 0) && <tr><td colSpan={5} className={styles.empty}><div role="status"><ControlIcon name="users" />{loading ? "Đang tải danh sách…" : error ? "Không thể hiển thị danh sách tài khoản." : "Không có tài khoản phù hợp."}</div></td></tr>}
+      </tbody></table></div>
+      <nav className={styles.pagination} aria-label="Phân trang tài khoản">
+        <span>Trang {meta.page} / {Math.max(meta.total_pages, 1)}</span>
+        <div>
+          <button type="button" className={styles.iconButton} aria-label="Trang trước" title="Trang trước" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}><ControlIcon name="previous" /></button>
+          <button type="button" className={styles.iconButton} aria-label="Trang sau" title="Trang sau" disabled={page >= meta.total_pages || loading} onClick={() => setPage((value) => value + 1)}><ControlIcon name="next" /></button>
+        </div>
+      </nav>
+    </section>
   </AdminLayout>;
 }
 
-function Filter({ label, value, onChange, options, empty }: { label: string; value: string; onChange(value: string): void; options: { value: string; label: string }[]; empty?: string }) { return <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>; }
-function Avatar({ user }: { user: UserDto }) { return user.avatar_url ? <img src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="user-avatar-fallback" aria-hidden="true">{user.display_name.charAt(0).toLocaleUpperCase("vi") || "U"}</span>; }
+function Filter({ label, icon, value, onChange, options, empty }: { label: string; icon: "building" | "shield" | "check" | "sort"; value: string; onChange(value: string): void; options: { value: string; label: string }[]; empty?: string }) {
+  const id = useId();
+  return <div className={styles.filter}>
+    <label htmlFor={id}><ControlIcon name={icon} />{label}</label>
+    <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+      {empty !== undefined && <option value="">{empty}</option>}
+      {options.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+    </select>
+  </div>;
+}
+function Avatar({ user }: { user: UserDto }) { return user.avatar_url ? <img className={styles.avatar} src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className={`${styles.mark} ${styles.avatar}`} aria-hidden="true">{user.display_name.charAt(0).toLocaleUpperCase("vi") || "U"}</span>; }
 function formatDate(value: string | null, fallback: string) { return value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : fallback; }

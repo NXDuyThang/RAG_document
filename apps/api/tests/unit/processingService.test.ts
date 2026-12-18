@@ -3,7 +3,25 @@ import type { DocumentRecord } from "../../src/domain/documents/types";
 import { DocumentSummaryGenerator } from "../../src/domain/processing/DocumentSummaryGenerator";
 import { ProcessingService } from "../../src/domain/processing/ProcessingService";
 import { DefaultTextExtractor } from "../../src/domain/processing/TextExtractor";
+import { EmbeddingInputTooLongError } from "../../src/infrastructure/ollama/EmbeddingProvider";
 import type { ChunkRecord, ProcessingClaim, ProcessingRepository } from "../../src/domain/processing/types";
+
+test("TXT context overflow is rechunked with complete content, ordered indices and recoverable checkpoints", async () => {
+  const { service, repository, document } = fixture([[1, 2, 3]]);
+  const text = "漢字🙂".repeat(80), content = Buffer.from(text);
+  Object.assign(document, { file_type: "TXT", checksum_sha256: crypto.createHash("sha256").update(content).digest("hex") });
+  const internals = service as unknown as { storage: { read: () => Promise<Buffer> }; extractor: DefaultTextExtractor; embeddings: { embedBatch: (texts: readonly string[]) => Promise<number[][]> } };
+  internals.storage.read = async () => content; internals.extractor = new DefaultTextExtractor();
+  internals.embeddings.embedBatch = async texts => { if (texts.some(t => Array.from(t).length > 50)) throw new EmbeddingInputTooLongError(); return texts.map(() => [1, 2, 3]); };
+  repository.saveChunkBatch = jest.fn(async (_claim, chunks) => { repository.chunks.push(...chunks); });
+  repository.finishChunkBatches = jest.fn(async () => undefined);
+  await service.process(document.id);
+  expect(repository.error).toBeUndefined(); expect(repository.completed).toBe(true);
+  expect(repository.chunks.length).toBeGreaterThan(1);
+  expect(repository.chunks.map(c => c.content).join("")).toBe(text);
+  expect(repository.chunks.map(c => c.chunk_index)).toEqual(repository.chunks.map((_c, index) => index));
+  expect(repository.finishChunkBatches).toHaveBeenCalledWith(expect.anything(), repository.chunks.length);
+});
 
 test.each(["TXT", "MD"] as const)("processes %s with the real text extractor and indexes canonical content", async file_type => {
   const { service, repository, document } = fixture([[1, 2, 3]]);
@@ -186,4 +204,24 @@ test("a summary enqueue failure does not revert an indexed READY document", asyn
   expect(repository.completed).toBe(true);
   expect(repository.error).toBeUndefined();
   expect(log).toHaveBeenCalledWith({ event: "document_summary_enqueue_deferred", document_id: document.id });
+});
+
+
+test('reindexing preserves embedded Word media but excludes legacy image OCR from embeddings', async()=>{
+ const {service,repository,document}=fixture([[1,2,3]]);document.processing_source='CONTENT';document.file_type='DOCX';
+ const structured=await repository.getStructuredDocument(document.id);if(!structured)throw Error('missing fixture');
+ structured.pages[0]!.elements.push({id:'legacy-word-image',type:'image',order:2,text:'OCR text must not be searchable',media_ref:'docx-Zml4dHVyZQ',ocr_applied:true});
+ repository.getStructuredDocument=jest.fn(async()=>structured);
+ await service.process(document.id);
+ expect(repository.completed).toBe(true);expect(repository.error).toBeUndefined();
+ expect(repository.chunks.map(chunk=>chunk.content).join(' ')).not.toContain('OCR text');
+ expect(structured.pages[0]!.elements.some(e=>e.id==='legacy-word-image')).toBe(true);
+});
+
+test('an image-only Word document does not receive fabricated text chunks',async()=>{
+ const {service,repository,document}=fixture([[1,2,3]]);document.processing_source='CONTENT';document.file_type='DOCX';
+ const structured=await repository.getStructuredDocument(document.id);if(!structured)throw Error('missing fixture');
+ structured.pages[0]!.elements=[{id:'word-image',type:'image',order:1,text:'old OCR',media_ref:'docx-Zml4dHVyZQ',ocr_applied:true}];
+ repository.getStructuredDocument=jest.fn(async()=>structured);
+ await service.process(document.id);expect(repository.completed).not.toBe(true);expect(repository.error).toMatchObject({code:'NO_TEXT'});expect(repository.chunks).toEqual([]);
 });

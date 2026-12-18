@@ -1,7 +1,8 @@
 import JSZip from "jszip";
 import { decodeDocxMediaRef, encodeDocxMediaRef, extractDocxImages, readDocumentMedia, renderPdfPageData } from "../../src/domain/processing/DocumentMedia";
-import { DocxTextExtractor, inlineImagesFromHtml } from "../../src/domain/processing/TextExtractor";
-import { OllamaOcrProvider, OcrProviderError, normalizeOcrText } from "../../src/infrastructure/ollama/OcrProvider";
+import { DocxTextExtractor, DefaultTextExtractor, PdfTextExtractor, inlineImagesFromHtml } from "../../src/domain/processing/TextExtractor";
+import { OllamaOcrProvider, normalizeOcrText } from "../../src/infrastructure/ollama/OcrProvider";
+import { SemanticConverter } from "../../src/domain/processing/SemanticConverter";
 import type { DocumentRecord } from "../../src/domain/documents/types";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=", "base64");
@@ -85,43 +86,50 @@ describe("basic OCR and document media", () => {
     await expect(readDocumentMedia("DOCX", content, images[0]!.ref)).resolves.toMatchObject({ content: pixel, mimeType: "image/png" });
   });
 
-  it("retains an embedded DOCX image and indexes its OCR text", async () => {
-    const recognize = jest.fn().mockResolvedValue("Mã hồ sơ OCR-01");
-    const result = await new DocxTextExtractor({ recognize }).extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage());
-    expect(recognize).toHaveBeenCalledWith(expect.objectContaining({ content: pixel, mimeType: "image/png", source: "word/media/image1.png" }));
-    expect(result.structured_document.pages[0]?.elements).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image", text: "Mã hồ sơ OCR-01", media_type: "image/png", ocr_applied: true, media_ref: expect.stringMatching(/^docx-/u) })]));
-  });
-
-  it("keeps text, original image order and later OCR after one failed image in a 25-image DOCX", async () => {
-    const recognize = jest.fn().mockResolvedValueOnce("Ảnh đầu").mockRejectedValueOnce(new Error("provider body")).mockResolvedValue("Ảnh còn lại");
-    const progress = jest.fn(async () => undefined);
-    const result = await new DocxTextExtractor({ recognize }).extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage(25, true, true), progress);
-    expect(recognize).toHaveBeenCalledTimes(25);
-    expect(progress).toHaveBeenLastCalledWith(25, 25);
-    const [first, failed, later, ...rest] = result.structured_document.pages[0]!.elements.filter((element) => element.type === "image");
-    expect(first).toMatchObject({ text: "Ảnh đầu", ocr_applied: true });
-    expect(failed).toMatchObject({ text: "", ocr_applied: false, media_ref: encodeDocxMediaRef("word/media/image2.png") });
-    expect(later).toMatchObject({ text: "Ảnh còn lại", ocr_applied: true });
-    expect(rest.at(-1)).toMatchObject({ text: "Ảnh đầu", ocr_applied: true, media_ref: first?.media_ref });
+  it("retains an embedded DOCX image without OCR while preserving native text", async () => {
+    const recognize = jest.fn().mockResolvedValue("Không được lập chỉ mục từ ảnh");
+    const extractor = new DefaultTextExtractor(new PdfTextExtractor({ recognize }));
+    const result = await extractor.extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage());
+    expect(recognize).not.toHaveBeenCalled();
+    expect(result.structured_document.pages[0]?.elements).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image", text: "", media_type: "image/png", ocr_applied: false, media_ref: expect.stringMatching(/^docx-/u) })]));
     expect(result.raw_text).toContain("Ảnh minh họa");
-    expect(result.ocrIssues).toEqual({ failedImages: 1, skippedImages: 0, errorCodes: ["OCR_IMAGE_FAILED"] });
+    expect(result.raw_text).not.toContain("Không được lập chỉ mục");
+    expect(new SemanticConverter().convert(result.structured_document).every(chunk => chunk.content_type !== "image")).toBe(true);
   });
 
-  it("preserves image placements and stops making calls after Gemini has exhausted its quota", async () => {
-    const recognize = jest.fn().mockResolvedValueOnce("Đọc được").mockRejectedValue(new OcrProviderError("OCR_RATE_LIMITED", "quota", true));
-    const result = await new DocxTextExtractor({ recognize }).extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage(25));
-    expect(recognize).toHaveBeenCalledTimes(2);
-    const images = result.structured_document.pages[0]!.elements.filter((element) => element.type === "image");
-    expect(images).toHaveLength(25);
-    expect(images.filter((image) => image.ocr_applied)).toHaveLength(1);
-    expect(result.ocrIssues).toEqual({ failedImages: 1, skippedImages: 23, errorCodes: ["OCR_RATE_LIMITED"] });
+  it("keeps all 25 images and duplicate placements in source order without OCR calls", async () => {
+    const progress = jest.fn(async () => undefined);
+    const result = await new DocxTextExtractor().extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage(25, true, true), progress);
+    const images = result.structured_document.pages[0]!.elements.filter(element => element.type === "image");
+    expect(images).toHaveLength(26);
+    expect(images.map(image => image.media_ref)).toEqual([...Array.from({length:25},(_,index)=>encodeDocxMediaRef('word/media/image'+(index+1)+'.png')),encodeDocxMediaRef('word/media/image1.png')]);
+    expect(images.every(image => image.text === "" && !image.ocr_applied)).toBe(true);
+    expect(progress).toHaveBeenLastCalledWith(26, 26);
+    expect(result.ocrIssues).toBeUndefined();
   });
 
-  it("fails a DOCX with only images and no searchable text using a safe, retryable diagnostic", async () => {
-    const recognize = jest.fn().mockRejectedValue(new OcrProviderError("OCR_RATE_LIMITED", "provider details", true));
-    await expect(new DocxTextExtractor({ recognize }).extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage(2, false)))
-      .rejects.toMatchObject({ code: "OCR_RATE_LIMITED", message: "Dịch vụ OCR đã chạm giới hạn. Hãy thử xử lý lại sau." });
-    expect(recognize).toHaveBeenCalledTimes(1);
+  it("embedded images cannot fail processing because an external OCR provider is unavailable", async () => {
+    const network = jest.spyOn(global, "fetch").mockRejectedValue(new Error("OCR quota exhausted"));
+    const result = await new DocxTextExtractor().extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage(2));
+    expect(network).not.toHaveBeenCalled();
+    expect(result.blocks.length).toBeGreaterThan(0);
+    expect(result.ocrIssues).toBeUndefined();
+  });
+
+  it("extracts image-only DOCX placements without manufacturing searchable text", async () => {
+    const result = await new DocxTextExtractor().extract({ id: "doc", file_type: "DOCX" } as DocumentRecord, await docxWithImage(2, false));
+    expect(result.structured_document.pages[0]!.elements.filter(e => e.type === "image")).toHaveLength(2);
+    expect(result.raw_text.trim()).toBe("");
+    expect(result.blocks).toEqual([]);
+  });
+
+  it("reindexing ignores legacy OCR on DOCX media but retains PDF scan page text", () => {
+    const result = new SemanticConverter().convert({documentId:"doc",type:"structured_document",parserVersion:"fixture",pages:[{pageNumber:1,width:800,height:1000,elements:[
+      {id:"word-image",type:"image",order:1,text:"Legacy OCR must not enter RAG",media_ref:encodeDocxMediaRef("word/media/image1.png"),ocr_applied:true},
+      {id:"native",type:"paragraph",order:2,text:"Văn bản gốc trong tài liệu"},
+      {id:"pdf-image",type:"image",order:3,text:"Nội dung PDF scan được OCR",media_ref:"pdf-page-1",ocr_applied:true},
+    ]}]});
+    expect(result.map(chunk=>chunk.text)).toEqual(["Văn bản gốc trong tài liệu","Nội dung PDF scan được OCR"]);
   });
 
   it("parses only valid inline image data and renders a PDF page for OCR", async () => {

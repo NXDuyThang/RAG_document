@@ -158,14 +158,21 @@ const environmentSchema = {
   SEARCH_RRF_K: positiveInteger(),
   RAG_TOP_K: positiveInteger(),
   RAG_MAX_CONTEXT_TOKENS: positiveInteger(),
+  RAG_ATTACHMENT_MAX_FILES: positiveInteger({ default: 3 }),
+  RAG_ATTACHMENT_MAX_BYTES: positiveInteger({ default: 5242880 }),
+  RAG_ATTACHMENT_MAX_PDF_PAGES: positiveInteger({ default: 40 }),
   RAG_MIN_VECTOR_SCORE: score(),
   RAG_LLM_PROVIDER: str({ choices: ["ollama", "openai"], default: "ollama" }),
   RAG_LLM_TIMEOUT_MS: positiveInteger({ default: 60000 }),
+  DOCUMENT_QUESTIONS_CACHE_TTL_MS: positiveInteger({ default: 3600000 }),
+  DOCUMENT_QUESTIONS_CACHE_MAX_ENTRIES: positiveInteger({ default: 100 }),
+  DOCUMENT_QUESTIONS_MAX_CONCURRENT: positiveInteger({ default: 1 }),
   RAG_MAX_OUTPUT_TOKENS: positiveInteger({ default: 768 }),
   RAG_PLANNER_MAX_OUTPUT_TOKENS: positiveInteger({ default: 384 }),
   RAG_MAX_CONCURRENT_REQUESTS: positiveInteger({ default: 4 }),
   RAG_MAX_ANSWER_CHARS: positiveInteger({ default: 4000 }),
-  RAG_HISTORY_MAX_TURNS: positiveInteger({ default: 6 }),
+  RAG_HISTORY_MAX_TURNS: positiveInteger({ default: 5 }),
+  RAG_PLANNER_INCLUDE_HISTORY_ANSWERS: booleanFlag({ default: true }),
   RAG_HISTORY_MAX_CHARS: positiveInteger({ default: 6000 }),
   RAG_SEMANTIC_PLANNER_ENABLED: booleanFlag({ default: true }),
   RAG_PLANNER_PROVIDER: str({ choices: ["ollama", "openai", "auto"], default: "ollama" }),
@@ -197,13 +204,22 @@ const environmentSchema = {
   VIENEU_VOICE_ID: str({ default: "" }),
   VIENEU_VOICE_NAME: str({ default: "" }),
   VIENEU_PRESET: str({ default: "" }),
+  VIENEU_GPU_PYTHON: str({ default: "" }),
+  VIENEU_GPU_MODEL_DIR: str({ default: "" }),
+  VIENEU_GPU_MODEL_ID: str({ default: "" }),
   VIENEU_THREADS: positiveInteger({ default: 4 }),
   VIENEU_STEPS: positiveInteger({ default: 8 }),
-  VIENEU_TIMEOUT_MS: positiveInteger({ default: 120000 }),
-  DOCUMENT_AUDIO_MAX_INPUT_CHARS: positiveInteger({ default: 1800 }),
-  DOCUMENT_AUDIO_MAX_SECTIONS: positiveInteger({ default: 500 }),
+  VIENEU_TIMEOUT_MS: positiveInteger({ default: 300000 }),
+  VIENEU_SEED: nonNegativeInteger({ default: 42 }),
+  VIENEU_MAX_ATTEMPTS: positiveInteger({ default: 2 }),
+  VIENEU_MAX_QUEUE: positiveInteger({ default: 4 }),
+  VIENEU_QUEUE_TIMEOUT_MS: positiveInteger({ default: 900000 }),
+  VIENEU_MAX_OUTPUT_BYTES: positiveInteger({ default: 16777216 }),
+  VIENEU_KEEP_ALIVE_MS: nonNegativeInteger({ default: 30000 }),
+  DOCUMENT_AUDIO_MAX_INPUT_CHARS: positiveInteger({ default: 900 }),
+  DOCUMENT_AUDIO_MAX_SECTIONS: positiveInteger({ default: 1000 }),
   DOCUMENT_AUDIO_MAX_VERSIONS: positiveInteger({ default: 10 }),
-  DOCUMENT_AUDIO_MAX_BYTES: positiveInteger({ default: 104857600 }),
+  DOCUMENT_AUDIO_MAX_BYTES: positiveInteger({ default: 536870912 }),
   DOCUMENT_AUDIO_LEASE_MS: positiveInteger({ default: 600000 }),
   TTS_RATE_LIMIT_PER_MINUTE: positiveInteger({ default: 10 }),
 
@@ -228,6 +244,11 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
       }
     },
   });
+
+  if (validated.DOCUMENT_QUESTIONS_CACHE_TTL_MS > 86400000 || validated.DOCUMENT_QUESTIONS_CACHE_MAX_ENTRIES > 1000 || validated.DOCUMENT_QUESTIONS_MAX_CONCURRENT > 8) throw new Error("Invalid environment variables: DOCUMENT_QUESTIONS limits");
+  if (validated.RAG_ATTACHMENT_MAX_FILES > 5 || validated.RAG_ATTACHMENT_MAX_BYTES > 10485760 || validated.RAG_ATTACHMENT_MAX_PDF_PAGES > 100) {
+    throw new Error("Invalid environment variables: RAG_ATTACHMENT limits");
+  }
 
   if (validated.BCRYPT_ROUNDS < 4 || validated.BCRYPT_ROUNDS > 31) {
     throw new Error("Invalid environment variables: BCRYPT_ROUNDS");
@@ -296,8 +317,12 @@ export function validateEnv(source: NodeJS.ProcessEnv) {
     if (validated.TESSERACT_THREADS > 8) throw new Error("Invalid environment variables: TESSERACT_THREADS");
   }
   if (validated.VIENEU_TTS_ENABLED) {
+    const gpuSettings = [validated.VIENEU_GPU_PYTHON, validated.VIENEU_GPU_MODEL_DIR, validated.VIENEU_GPU_MODEL_ID];
+    if (gpuSettings.some(value => value.trim()) && !gpuSettings.every(value => value.trim())) throw new Error("Invalid environment variables: VIENEU_GPU_PYTHON, VIENEU_GPU_MODEL_DIR, VIENEU_GPU_MODEL_ID must be set together");
     if (![validated.VIENEU_PYTHON, validated.VIENEU_SCRIPT, validated.VIENEU_MODEL_DIR, validated.VIENEU_MODEL_ID, validated.VIENEU_VOICE_NAME, validated.VIENEU_PRESET].every((value) => value.trim()) || !/^[A-Za-z0-9_-]{1,120}$/u.test(validated.VIENEU_VOICE_ID)) throw new Error("Invalid environment variables: VIENEU configuration");
     if (validated.VIENEU_THREADS > 12 || validated.VIENEU_STEPS > 32) throw new Error("Invalid environment variables: VIENEU_THREADS, VIENEU_STEPS");
+    if (validated.VIENEU_MAX_ATTEMPTS > 3 || validated.VIENEU_MAX_QUEUE > 16 || validated.VIENEU_SEED > 2147483647) throw new Error("Invalid environment variables: VIENEU_MAX_ATTEMPTS, VIENEU_MAX_QUEUE, VIENEU_SEED");
+    if (validated.VIENEU_KEEP_ALIVE_MS > 300000) throw new Error("Invalid environment variables: VIENEU_KEEP_ALIVE_MS");
     if (validated.DOCUMENT_AUDIO_LEASE_MS <= validated.VIENEU_TIMEOUT_MS) throw new Error("Invalid environment variables: DOCUMENT_AUDIO_LEASE_MS must exceed VIENEU_TIMEOUT_MS");
   }
 

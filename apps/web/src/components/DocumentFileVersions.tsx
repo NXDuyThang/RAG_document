@@ -1,4 +1,7 @@
 "use client";
+import { VersionComparison } from "./DocumentWorkflows";
+import { ControlIcon } from "./ControlIcon";
+import AnimatedIcon from "./AnimatedIcon";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { DocumentFileVersionDto } from "@document-rag/contracts";
@@ -65,13 +68,13 @@ export default function DocumentFileVersions({ document: current, apiBase, token
   }
 
   return <>
-    <button ref={opener} type="button" className="btn-secondary" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setError(""); setExpectedUpdatedAt(current.updated_at); setOpen(true); }}>Phiên bản tài liệu</button>
+    <button ref={opener} type="button" className="doc-secondary" title="Phiên bản tài liệu" aria-label="Phiên bản tài liệu" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setError(""); setExpectedUpdatedAt(current.updated_at); setOpen(true); }}><ControlIcon name="versions"/>Phiên bản</button>
     {open && <dialog ref={dialog} className="document-version-dialog" aria-labelledby={titleId} aria-describedby={hintId} onCancel={(event) => { event.preventDefault(); close(); }}>
-      <div className="document-version-heading"><h2 id={titleId}>Phiên bản tài liệu</h2><button type="button" className="btn-secondary" disabled={progress !== null || downloading !== null} onClick={close} aria-label="Đóng lịch sử phiên bản">Đóng</button></div>
+      <div className="document-version-heading"><h2 id={titleId}>Phiên bản tài liệu</h2><button type="button" className="btn-secondary" disabled={progress !== null || downloading !== null} onClick={close} aria-label="Đóng lịch sử phiên bản" title="Đóng"><AnimatedIcon name="close" size={19}/></button></div>
       <p id={hintId}>Tải tệp mới cho cùng tài liệu. Mã, quyền truy cập và liên kết được giữ nguyên; bản cũ vẫn có thể tải lại tại đây.</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <section aria-label="Tải phiên bản mới">
-        <h3>Tải phiên bản mới</h3>
+      <details className="doc-upload" open={versions.length === 1 || progress !== null || Boolean(error)}>
+        <summary><AnimatedIcon name="upload" size={18}/>Tải phiên bản mới</summary>
         {!canUpload && <p role="status">Tài liệu đang được xử lý. Bạn có thể tải phiên bản mới sau khi xử lý kết thúc.</p>}
         <form onSubmit={(event) => void upload(event)} aria-busy={progress !== null}>
           <fieldset disabled={!canUpload || progress !== null || downloading !== null}>
@@ -82,11 +85,12 @@ export default function DocumentFileVersions({ document: current, apiBase, token
           </fieldset>
           {progress !== null && <div role="status"><p>{progress < 100 ? `Đang tải tệp: ${progress}%` : "Đã gửi tệp, đang lưu phiên bản…"}</p><progress max={100} value={progress} aria-label="Tiến độ tải phiên bản mới" /></div>}
         </form>
-      </section>
+      </details>
+      {!loading && versions.length >= 2 && <VersionComparison key={current.id + versions.length} id={current.id} versions={versions} />}
       <section aria-label="Lịch sử phiên bản"><h3>Lịch sử phiên bản</h3>
         {loading ? <p role="status">Đang tải lịch sử…</p> : <ol className="document-version-list">{versions.map((version) => <li key={version.revision}>
           <div><strong>{version.version || "Bản đầu tiên"}{version.is_current ? " · Hiện tại" : ""}</strong><span>{version.original_file_name}</span><small>{new Date(version.uploaded_at).toLocaleString("vi-VN")} · {(version.file_size / 1024).toFixed(1)} KB</small></div>
-          <button type="button" className="btn-secondary" disabled={progress !== null || downloading !== null} onClick={() => void download(version)} aria-label={`Tải phiên bản ${version.version || "đầu tiên"}`}>{downloading === version.revision ? "Đang tải…" : "Tải tệp"}</button>
+          <button type="button" className="btn-secondary" title="Tải tệp phiên bản" disabled={progress !== null || downloading !== null} onClick={() => void download(version)} aria-label={`Tải phiên bản ${version.version || "đầu tiên"}`}>{downloading === version.revision ? "Đang tải…" : <AnimatedIcon name="download" size={19}/>}</button>
         </li>)}</ol>}
       </section>
     </dialog>}

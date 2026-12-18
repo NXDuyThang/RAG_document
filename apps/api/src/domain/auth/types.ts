@@ -99,6 +99,15 @@ export interface AuditEntry {
 
 export interface AuditRepository {
   write(entry: AuditEntry): Promise<void>;
+  list?(filter: AuditListFilter): Promise<{ entries: (AuditEntry & { id: string; actor_name?: string | null; actor_username?: string | null; resource_name?: string | null; resource_code?: string | null })[]; total: number }>;
+  ensureIndexes?(): Promise<void>;
+}
+
+export interface AuditListFilter {
+  page: number; limit: number; action?: string; outcome?: "SUCCESS" | "FAILURE";
+  actor_user_id?: string; resource_type?: string; resource_id?: string;
+  actor_query?: string; resource_query?: string;
+  from?: string; to?: string;
 }
 
 export function toUserDto(user: UserRecord): UserDto {

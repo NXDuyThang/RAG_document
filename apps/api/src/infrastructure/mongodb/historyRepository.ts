@@ -8,6 +8,8 @@ interface FeedbackDb {
   rating: "HELPFUL" | "NOT_HELPFUL";
   reason?: "WRONG_SOURCE" | "MISSING_INFORMATION" | "IRRELEVANT" | "OTHER";
   comment?: string;
+  reviewed_at?: Date;
+  reviewed_by?: ObjectId;
   created_at: Date;
   updated_at: Date;
   expires_at: Date;
@@ -33,7 +35,7 @@ export class MongoFeedbackRepository implements FeedbackRepository {
     const update: UpdateFilter<FeedbackDb> = {
       $set: { rating: input.rating, updated_at: now, expires_at: expiresAt, ...(input.reason ? { reason: input.reason } : {}), ...(input.comment ? { comment: input.comment } : {}) },
       $setOnInsert: { created_at: now },
-      $unset: unset,
+      $unset: { ...unset, reviewed_at: "", reviewed_by: "" },
     };
     let record: FeedbackDb | null;
     try { record = await this.feedback.findOneAndUpdate(filter, update, { upsert: true, returnDocument: "after" }); }

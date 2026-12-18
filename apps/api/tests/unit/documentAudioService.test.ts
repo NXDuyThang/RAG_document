@@ -2,7 +2,7 @@ import { DocumentAudioService } from "../../src/domain/documentAudio/DocumentAud
 import { InMemoryDocumentAudio } from "../helpers/inMemoryDocumentAudio";
 import type { DocumentService } from "../../src/domain/documents/DocumentService";
 import type { ProcessingRepository, StructuredDocument } from "../../src/domain/processing/types";
-import type { UserRecord } from "../../src/domain/auth/types";
+import type { UserRecord, UserRepository } from "../../src/domain/auth/types";
 import { NotFoundError } from "../../src/common/errors/AppError";
 import { splitTtsEntries } from "../../src/domain/documents/TtsNormalizer";
 import { ElevenLabsSpeechError } from "../../src/infrastructure/elevenlabs/ElevenLabsSpeechProvider";
@@ -24,6 +24,72 @@ export function audioFixture() {
 }
 
 describe("stored document audio", () => {
+  it("shutdown releases an idle model after draining generation", async () => {
+    const f = audioFixture(), close = jest.fn(async () => undefined); Object.assign(f.provider, { close });
+    await f.service.generate(f.document.id, admin, {}); await f.service.drain(); await f.service.shutdown();
+    expect(close).toHaveBeenCalledTimes(1); expect((await f.repo.find(f.document.id))!.status).toBe("READY");
+  });
+  it("keeps a long-running section alive while another generation remains fenced", async () => {
+    jest.useFakeTimers();
+    const f = audioFixture(); let release!: () => void, entered!: () => void;
+    const enteredPromise = new Promise<void>(resolve => { entered = resolve; }), wait = new Promise<void>(resolve => { release = resolve; });
+    const original = f.provider.synthesize.getMockImplementation()!;
+    f.provider.synthesize.mockImplementationOnce(async (...args) => { entered(); await wait; return original(...args); });
+    const service = new DocumentAudioService(f.repo, f.documents, f.processing, f.storage, f.provider, { maxInputChars: 100, maxSections: 50, maxAudioBytes: 100, leaseMs: 90 });
+    try {
+      await service.generate(f.document.id, admin, {}); await enteredPromise;
+      await jest.advanceTimersByTimeAsync(360);
+      expect((await f.repo.find(f.document.id))!.lease_expires_at.getTime()).toBeGreaterThan(Date.now());
+      await expect(service.generate(f.document.id, admin, {})).rejects.toMatchObject({ statusCode: 409 });
+      release(); await service.drain(); expect((await f.repo.find(f.document.id))!.status).toBe("READY");
+      expect(jest.getTimerCount()).toBe(0);
+    } finally { release(); await service.drain(); jest.useRealTimers(); }
+  });
+  it("aborts synthesis after lease ownership changes and never overwrites the replacement", async () => {
+    jest.useFakeTimers(); const f = audioFixture(); let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; }); let aborted = false, inSynthesis = false;
+    Object.assign(f.provider, { synthesize: jest.fn((_text: string, _voice?: string, signal?: AbortSignal) => new Promise((_resolve, reject) => { inSynthesis = true; signal!.addEventListener("abort", () => { aborted = true; reject(new Error("aborted")); }, { once: true }); entered(); })) });
+    f.repo.renewLease = async () => { if (!inSynthesis) return true; f.repo.records.get(f.document.id)!.id = "replacement"; return false; };
+    const service = new DocumentAudioService(f.repo, f.documents, f.processing, f.storage, f.provider, { maxInputChars: 100, maxSections: 50, maxAudioBytes: 100, leaseMs: 90 });
+    try {
+      await service.generate(f.document.id, admin, {}); await started; await jest.advanceTimersByTimeAsync(30); await service.drain();
+      expect(aborted).toBe(true); expect((await f.repo.find(f.document.id))!.id).toBe("replacement"); expect(f.files.size).toBe(0);
+    } finally { await service.shutdown(); jest.useRealTimers(); }
+  });
+  it("revoked manager rights cancel a running section without publishing a new version", async () => {
+    jest.useFakeTimers(); const f = audioFixture(), current = { ...admin, status: "ACTIVE", token_version: 0 } as UserRecord;
+    const users = { findById: async () => current } as unknown as UserRepository;
+    let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; }); let aborted = false;
+    Object.assign(f.provider, { synthesize: jest.fn((_text: string, _voice?: string, signal?: AbortSignal) => new Promise((_resolve, reject) => { signal!.addEventListener("abort", () => { aborted = true; reject(new Error("aborted")); }, { once: true }); entered(); })) });
+    const service = new DocumentAudioService(f.repo, f.documents, f.processing, f.storage, f.provider, { maxInputChars: 100, maxSections: 50, maxAudioBytes: 100, leaseMs: 90 }, users);
+    try {
+      await service.generate(f.document.id, current, {}); await started; current.role = "USER"; await jest.advanceTimersByTimeAsync(30); await service.drain();
+      expect(aborted).toBe(true); expect((await f.repo.find(f.document.id))!.status).toBe("FAILED"); expect(f.files.size).toBe(0);
+    } finally { await service.shutdown(); jest.useRealTimers(); }
+  });
+  it("shutdown aborts local speech and drains the task without leaving a running lease", async () => {
+    const f = audioFixture(); let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
+    Object.assign(f.provider, { synthesize: jest.fn((_text: string, _voice?: string, signal?: AbortSignal) => new Promise((_resolve, reject) => { signal!.addEventListener("abort", () => reject(new Error("aborted")), { once: true }); entered(); })) });
+    await f.service.generate(f.document.id, admin, {}); await started; await f.service.shutdown();
+    expect((await f.repo.find(f.document.id))!.status).toBe("FAILED"); expect(f.files.size).toBe(0);
+  });
+  it("creates over 500 parts without omitting the end of a long document", async () => {
+    const f = audioFixture();
+    f.structured.pages[0]!.elements = Array.from({ length: 550 }, (_v, order) => ({ id: `part-${order}`, type: "paragraph", order, text: `Phần nội dung số ${order}.` }));
+    const service = new DocumentAudioService(f.repo, f.documents, f.processing, f.storage, f.provider, { maxInputChars: 900, maxSections: 1000, maxAudioBytes: 10000, leaseMs: 10000 });
+    await service.generate(f.document.id, admin, {}); await service.drain();
+    const record = (await f.repo.find(f.document.id))!;
+    expect(record.status).toBe("READY"); expect(record.is_partial).not.toBe(true); expect(record.sections).toHaveLength(551);
+    expect(record.sections.at(-1)?.text).toBe("Phần nội dung số 549.");
+    expect(record.duration_seconds).toBe(1102);
+  });
+  it("rejects oversized version metadata before synthesis and preserves the existing playlist", async () => {
+    const f = audioFixture(); await f.service.generate(f.document.id, admin, {}); await f.service.drain();
+    const record = f.repo.records.get(f.document.id)!; record.sections[0]!.text = "x".repeat(15 * 1024 * 1024);
+    const calls = f.provider.synthesize.mock.calls.length;
+    await expect(f.service.generate(f.document.id, admin, { regenerate: true })).rejects.toMatchObject({ statusCode: 409 });
+    expect(f.provider.synthesize).toHaveBeenCalledTimes(calls); expect(f.repo.records.get(f.document.id)!.id).toBe(record.id); expect(f.files.size).toBe(2);
+  });
   it("keeps saved audio playable after its generation engine has been removed", async () => {
     const f = audioFixture();
     const created = await f.service.generate(f.document.id, admin, {}); await f.service.drain();
@@ -180,7 +246,7 @@ describe("stored document audio", () => {
     const previous = (await f.repo.find(f.document.id))!;
     const regenerated = await f.service.generate(f.document.id, admin, { voice_id: "male", regenerate: true }); await f.service.drain();
     expect(regenerated.id).not.toBe(previous.id);
-    expect(f.provider.synthesize).toHaveBeenLastCalledWith("Nội dung hiện tại.", "male");
+    expect(f.provider.synthesize).toHaveBeenLastCalledWith("Nội dung hiện tại.", "male", expect.any(AbortSignal));
     expect(f.files.size).toBe(4);
     await expect(f.service.section(f.document.id, previous.id, 0, user)).resolves.toMatchObject({ contentType: "audio/mpeg" });
     await f.service.remove(f.document.id, admin); await f.service.remove(f.document.id, admin);
@@ -226,6 +292,12 @@ describe("stored document audio", () => {
     const parts = splitTtsEntries([{ element_id: "e1", text: "Một đoạn rất dài chứa tiếng Việt 😀 và số 123." }], 12);
     expect(parts.every((part) => part.text.length <= 12 && part.element_id === "e1")).toBe(true);
     expect(parts.map((part) => part.text).join(" ")).toBe("Một đoạn rất dài chứa tiếng Việt 😀 và số 123.");
+  });
+  it("prefers sentence boundaries without dropping text or splitting decimal numbers", () => {
+    const text = "Một câu ngắn. Đây là câu tiếp theo, có giá trị 3.14 và nội dung kết thúc.";
+    const parts = splitTtsEntries([{ element_id: "e1", text }], 25);
+    expect(parts[0]?.text).toBe("Một câu ngắn."); expect(parts.map(p => p.text).join(" ")).toBe(text);
+    expect(parts.every(p => p.text.length <= 25 && p.element_id === "e1")).toBe(true);
   });
   it("holds the parent deletion lock until finalization even when no Audio exists", async () => {
     const f = audioFixture();

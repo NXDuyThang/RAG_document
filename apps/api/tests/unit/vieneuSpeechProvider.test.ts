@@ -16,7 +16,7 @@ function wav() {
 describe("on-demand VieNeu CPU provider", () => {
   let directory: string; let output: string; let child: EventEmitter; let stdin: jest.Mock; let kill: jest.Mock;
   const mockedSpawn = spawn as jest.Mock;
-  const provider = (overrides = {}) => new VieNeuSpeechProvider({ python: path.join(directory, "python.exe"), script: path.join(directory, "runner.py"), modelDir: directory, modelId: "nano-pinned", voiceId: "vi", voiceName: "Tiếng Việt", preset: "Minh Quân", threads: 4, steps: 8, timeoutMs: 20, maxInputChars: 1800, maxOutputBytes: 100000, ...overrides });
+  const provider = (overrides = {}) => new VieNeuSpeechProvider({ python: path.join(directory, "python.exe"), script: path.join(directory, "runner.py"), modelDir: directory, modelId: "nano-pinned", voiceId: "vi", voiceName: "Tiếng Việt", preset: "Minh Quân", threads: 4, steps: 8, timeoutMs: 100, maxInputChars: 1800, maxOutputBytes: 100000, maxAttempts: 1, queueTimeoutMs: 1000, ...overrides });
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "vieneu-test-")); output = "";
     for (const name of ["python.exe", "runner.py", "config.json"]) fs.writeFileSync(path.join(directory, name), "fixture");
@@ -54,14 +54,16 @@ describe("on-demand VieNeu CPU provider", () => {
     await expect(provider().synthesize("text")).rejects.toThrow("Không thể tạo âm thanh");
     expect(mockedSpawn).not.toHaveBeenCalled();
   });
-  it("holds the CPU slot across provider instances until timeout termination closes the child", async () => {
+  it("queues across provider instances and holds the slot until timeout termination closes the child", async () => {
     mockedSpawn.mockImplementation((_exe, args) => {
       output = args[args.indexOf("--output") + 1]; child = new EventEmitter();
       return Object.assign(child, { stdin: { on: jest.fn(), end: jest.fn() }, kill });
     });
-    const pending = provider().synthesize("text");
-    await expect(provider().synthesize("other")).rejects.toThrow("đang xử lý");
-    await expect(pending).rejects.toThrow("Không thể tạo âm thanh");
+    const pending = provider({ timeoutMs: 20 }).synthesize("text");
+    const other = provider({ timeoutMs: 20 }).synthesize("other");
+    const results = await Promise.allSettled([pending, other]);
+    expect(results.every(result => result.status === "rejected")).toBe(true);
+    expect(mockedSpawn).toHaveBeenCalledTimes(2);
     expect(kill).toHaveBeenCalledWith("SIGKILL");
     expect(fs.existsSync(path.dirname(output))).toBe(false);
   });
@@ -79,5 +81,68 @@ describe("on-demand VieNeu CPU provider", () => {
     mockedSpawn.mockImplementationOnce(() => { const failed = new EventEmitter(); queueMicrotask(() => failed.emit("error", new Error("secret runtime path"))); return Object.assign(failed, { stdin: { on: jest.fn(), end: jest.fn() }, kill }); });
     await expect(provider().synthesize("private")).rejects.toThrow("Không thể tạo âm thanh");
     await expect(provider().synthesize("retry")).resolves.toMatchObject({ durationSeconds: 1 });
+  });
+  it("retries a failed process once with the same seed and cleans each attempt", async () => {
+    let failedOutput = "";
+    mockedSpawn.mockImplementationOnce((_exe, args) => {
+      failedOutput = args[args.indexOf("--output") + 1];
+      const failed = new EventEmitter();
+      return Object.assign(failed, { stdin: { on: jest.fn(), end: () => queueMicrotask(() => failed.emit("close", 1)) }, kill: jest.fn() });
+    });
+    await expect(provider({ maxAttempts: 2, seed: 73 }).synthesize("Nội dung thử")).resolves.toMatchObject({ durationSeconds: 1 });
+    expect(mockedSpawn).toHaveBeenCalledTimes(2);
+    for (const call of mockedSpawn.mock.calls) expect(call[1].slice(call[1].indexOf("--seed"), call[1].indexOf("--seed") + 2)).toEqual(["--seed", "73"]);
+    expect(fs.existsSync(path.dirname(failedOutput))).toBe(false);
+    expect(fs.existsSync(path.dirname(output))).toBe(false);
+  });
+  it("cancelled waiting requests do not free the CPU ahead of the active process", async () => {
+    let release!: () => void, enter!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const texts: string[] = [];
+    mockedSpawn.mockImplementation((_exe, args) => {
+      const destination = args[args.indexOf("--output") + 1], instance = new EventEmitter();
+      return Object.assign(instance, { stdin: { on: jest.fn(), end: (payload: string) => {
+        const text = JSON.parse(payload).text; texts.push(text);
+        const done = () => { fs.writeFileSync(destination, wav()); queueMicrotask(() => instance.emit("close", 0)); };
+        if (text === "first") { release = done; enter(); } else done();
+      } }, kill: jest.fn() });
+    });
+    const first = provider({ timeoutMs: 2000 }).synthesize("first"); await entered;
+    const controller = new AbortController();
+    const cancelled = provider().synthesize("cancelled", "vi", controller.signal).catch(error => error);
+    const third = provider({ timeoutMs: 2000 }).synthesize("third");
+    controller.abort(); expect((await cancelled).reason).toBe("CANCELLED");
+    expect(mockedSpawn).toHaveBeenCalledTimes(1);
+    release(); await Promise.all([first, third]);
+    expect(texts).toEqual(["first", "third"]);
+  });
+  it("aborts an active process, waits for exit and does not retry cancelled speech", async () => {
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    mockedSpawn.mockImplementation((_exe, args) => {
+      output = args[args.indexOf("--output") + 1]; child = new EventEmitter();
+      return Object.assign(child, { stdin: { on: jest.fn(), end: entered }, kill });
+    });
+    const controller = new AbortController(), pending = provider({ maxAttempts: 3, timeoutMs: 2000 }).synthesize("private", "vi", controller.signal);
+    const outcome = pending.catch(error => error); await started; controller.abort();
+    expect((await outcome).reason).toBe("CANCELLED");
+    expect(kill).toHaveBeenCalledTimes(1); expect(mockedSpawn).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(path.dirname(output))).toBe(false);
+  });
+  it("bounds waiting work and times out the queue without starting another child", async () => {
+    const original = mockedSpawn.getMockImplementation()!;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    mockedSpawn.mockImplementation((_exe, args) => {
+      const destination = args[args.indexOf("--output") + 1], instance = new EventEmitter();
+      return Object.assign(instance, { stdin: { on: jest.fn(), end: () => { release = () => { fs.writeFileSync(destination, wav()); instance.emit("close", 0); }; entered(); } }, kill: jest.fn() });
+    });
+    const first = provider({ timeoutMs: 2000 }).synthesize("first"); await started;
+    const waiting = provider({ maxQueue: 1, queueTimeoutMs: 10 }).synthesize("waiting").catch(error => error);
+    await expect(provider({ maxQueue: 1 }).synthesize("overflow")).rejects.toHaveProperty("reason", "QUEUE_FULL");
+    expect((await waiting).reason).toBe("QUEUE_TIMEOUT"); expect(mockedSpawn).toHaveBeenCalledTimes(1);
+    release(); await first;
+    mockedSpawn.mockImplementation(original);
+    await expect(provider().synthesize("later")).resolves.toMatchObject({ durationSeconds: 1 });
   });
 });

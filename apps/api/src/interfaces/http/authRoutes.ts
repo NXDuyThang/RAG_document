@@ -45,6 +45,10 @@ export function createAuthRouter(service: AuthService, loginLimit: number): Rout
   router.post("/users", ...admin, validate("body", schemas.createUser), async (req, res, next) => {
     try { const user = await service.createUser(req.validated as CreateUserInput, req.currentUser!, getRequestId(req)); res.status(201).json({ data: toUserDto(user) }); } catch (error) { next(error); }
   });
+  const bulkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.currentUser!.id, handler: (_req, _res, next) => next(new TooManyRequestsError("Quá nhiều yêu cầu tạo tài khoản hàng loạt")) });
+  router.post("/users/bulk", ...admin, bulkLimiter, validate("query", schemas.emptyQuery), validate("body", schemas.bulkCreateUsers), async (req, res, next) => {
+    try { const { users } = req.validated as { users: CreateUserInput[] }; res.setHeader("Cache-Control", "private, no-store").json({ data: await service.createUsersBulk(users, req.currentUser!, getRequestId(req)) }); } catch (error) { next(error); }
+  });
   router.get("/users/:userId", ...admin, validate("params", schemas.userId), async (req, res, next) => {
     try { const { userId } = req.validated as { userId: string }; const user = await service.findUser(userId); if (!user) throw new NotFoundError("Không tìm thấy người dùng"); res.json({ data: toUserDto(user) }); } catch (error) { next(error); }
   });

@@ -53,7 +53,13 @@ test.each([["ollama", "key", "ollama"], ["auto", "", "ollama"], ["auto", "key", 
   const ollama = { complete: jest.fn() };
   const selected = createPlannerProvider({ RAG_PLANNER_PROVIDER: mode, OPENAI_API_KEY: key, OPENAI_PLANNER_MODEL: "model", OPENAI_PLANNER_TIMEOUT_MS: 8000, OPENAI_PLANNER_MAX_OUTPUT_TOKENS: 1024, OLLAMA_CHAT_MODEL: "local", RAG_PLANNER_TIMEOUT_MS: 30000, RAG_PLANNER_MAX_OUTPUT_TOKENS: 384 } as Environment, ollama);
   expect(selected.provider).toBe(expected);
-  expect(selected.includeHistoryAnswers).toBe(expected === "ollama");
+  expect(selected.includeHistoryAnswers).toBe(true);
   if (expected === "ollama") expect(selected.llm).toBe(ollama);
   else expect(selected.llm).not.toBe(ollama);
+});
+
+
+test.each(['ollama','openai'] as const)('can opt out of prior answers for %s interpretation',provider=>{
+ const selected=createPlannerProvider({RAG_PLANNER_PROVIDER:provider,OPENAI_API_KEY:'key',RAG_PLANNER_INCLUDE_HISTORY_ANSWERS:false} as Environment,{complete:jest.fn()});
+ expect(selected.includeHistoryAnswers).toBe(false);
 });

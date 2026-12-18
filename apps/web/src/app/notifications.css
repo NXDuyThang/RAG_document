@@ -1,0 +1,23 @@
+.workspace .notification-trigger { position: relative; display: grid; place-items: center; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-surface); color: var(--ws-text); }
+.workspace .notification-count { position: absolute; top: -7px; right: -7px; min-width: 22px; padding: 1px 4px; border-radius: 20px; background: var(--ws-action); color: white; font-size: 12px; font-weight: 700; }
+.workspace .notification-dialog { position: fixed; inset: 80px 24px auto auto; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 104px); margin: 0; padding: 0; border: 1px solid var(--ws-line); border-radius: var(--ws-radius); background: var(--ws-surface); color: var(--ws-text); box-shadow: 0 24px 72px #0006; overflow: auto; }
+.workspace .notification-dialog::backdrop { background: #0005; }
+.workspace .notification-dialog header, .workspace .notification-dialog footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; }
+.workspace .notification-dialog h2 { margin: 0; font-size: 20px; }
+.workspace .notification-dialog header p { margin: 2px 0 0; color: var(--ws-muted); }
+.workspace .notification-dialog button { min-height: 44px; padding: 8px 12px; margin: 0; border: 1px solid var(--ws-line); border-radius: 8px; background: var(--ws-raised); color: var(--ws-text); font: inherit; cursor: pointer; }
+.workspace .notification-dialog button:hover:not(:disabled) { border-color: var(--ws-accent); }
+.workspace .notification-toolbar { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 16px 16px; }
+.workspace .notification-items article { border-top: 1px solid var(--ws-line); }
+.workspace .notification-items a { display: grid; gap: 6px; padding: 16px; color: var(--ws-text); text-decoration: none; overflow-wrap: anywhere; }
+.workspace .notification-items a:hover { background: var(--ws-raised); }
+.workspace .notification-items strong { font-size: 15px; }
+.workspace .notification-items .is-read strong { font-weight: 500; }
+.workspace .notification-items time { font-size: 12px; color: var(--ws-muted); }
+.workspace .notification-items p { margin: 0; }
+.workspace .notification-unread-dot { display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--ws-accent); }
+.workspace .notification-empty, .workspace .notification-error { margin: 0; padding: 20px 16px; }
+.workspace .notification-error { color: var(--ws-text); border-left: 3px solid var(--ws-accent); background: var(--ws-raised); }
+.workspace .notification-dialog footer { border-top: 1px solid var(--ws-line); }
+.workspace .notification-dialog footer > div { display: flex; gap: 8px; }
+@media (max-width: 480px) { .workspace .notification-dialog { inset: 76px 16px auto; max-height: calc(100dvh - 92px); } }

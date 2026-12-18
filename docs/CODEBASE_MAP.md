@@ -1,5 +1,137 @@
 # Codebase Map
 
+- `.github/workflows/ci.yml` kiểm tra mã trên GitHub Actions và gọi triển khai production sau khi CI đạt. `deploy/linode/deploy-release.sh` nhận mã nguồn của commit qua SSH, build release và đổi phiên bản đang chạy. `deploy/linode/` chứa cấu hình systemd, Nginx và quyền sudo cho tài khoản triển khai.
+
+- `apps/api/src/domain/rag/AttachmentQuestionService.ts` đọc văn bản/ảnh tạm cho trang hỏi đáp chung, chọn ngữ cảnh có giới hạn và đối chiếu tên nguồn. Điểm vào là `POST /rag/attachments/query` trong `ragRoutes.ts`, giao diện nằm trong `QuestionAnswerView.tsx`.
+
+## Điều hướng vào kho tài liệu và Hỏi đáp
+
+- `apps/web/src/components/authNavigation.ts` chọn đích theo vai trò cho hai đường dẫn mặc định `/documents` và `/ask`. Hai trang dùng `WorkspaceEntry.tsx` để chọn đích từ phiên hiện tại trước khi tải dữ liệu trang. Luồng login dùng cùng quy tắc với vai trò từ phản hồi API.
+
+## Giao diện hỏi đáp, chia sẻ và nhật ký
+
+- `apps/web/src/app/feature-pages.css` định nghĩa kiểu chữ, bố cục và trạng thái cho Hỏi đáp, Quản lý chia sẻ, Chia sẻ nội bộ, Nhật ký hoạt động và tài liệu công khai. Root layout nạp CSS sau các lớp giao diện chung. Các trang dùng chung token sáng/tối và bộ icon hiện có.
+
+## Giao diện danh sách quản trị (2026-12-15)
+
+- `apps/web/src/app/admin/directory.module.css` định nghĩa kiểu chữ, bảng, bộ lọc và trạng thái dùng chung cho danh sách phòng ban và tài khoản.
+- `apps/web/src/app/admin/master-data-page.tsx` hiển thị tổng theo trạng thái và thao tác tạo, khóa hoặc mở khóa phòng ban. `apps/web/src/app/admin/users/page.tsx` hiển thị tìm kiếm, bộ lọc, danh sách và phân trang tài khoản.
+
+## Danh sách câu hỏi có sẵn — 2026-12-14
+
+`apps/web/src/components/QuestionPrompts.tsx` và `QuestionPrompts.module.css` hiển thị các dòng câu hỏi không viền. `QuestionAnswerView.tsx` dùng danh sách mẫu để gửi ngay, còn `DocumentQuestionSuggestions.tsx` điền gợi ý vào ô soạn thảo. Bố cục khi chưa có tin nhắn nằm trong `apps/web/src/app/document-actions.css`.
+
+## Thanh thao tác và chế độ xem tài liệu — 2026-12-14
+
+- `apps/web/src/components/DocumentControls.tsx` dùng chung thanh hành động và dãy tab cho Admin và User. `ControlIcon.tsx` bổ sung SVG cho thao tác theo dõi, sửa, phiên bản, liên kết và khôi phục. `apps/web/src/app/document-controls.css` điều chỉnh thanh công cụ, tab, tìm kiếm theo chiều rộng vùng đọc và hộp phiên bản.
+- `DocumentWorkflows.tsx` và CSS module cùng tên quản lý vị trí nút thùng rác, bộ lọc phản hồi và điều khiển so sánh. `DocumentValidity.tsx` đặt nút sửa bên cạnh khoảng ngày.
+
+## Các thao tác tài liệu và phản hồi — 2026-12-14
+
+- API trong `apps/api/src/interfaces/http/documentWorkflowRoutes.ts`, lưu trữ trong `infrastructure/mongodb/documentWorkflows.ts`, nối vào app.ts và server.ts. notificationRepository.ts ghép thông báo UPDATED, historyRepository.ts đặt lại dấu xem. documentRoutes.ts và DocumentService.ts dùng `domain/documents/versionComparison.ts` để đối chiếu văn bản.
+- Web dùng `apps/web/src/components/DocumentWorkflows.tsx` và CSS module cùng tên trong danh sách Admin, hai trang chi tiết, DocumentFileVersions và Dashboard. Kiểm thử mới tại `apps/api/tests/{unit,integration}/documentWorkflows.test.ts`.
+
+## F03 — Hiệu lực tài liệu (2026-12-14)
+
+`packages/contracts/src/index.ts` định nghĩa DocumentValidity và validityStatus. API dùng `interfaces/http/validation.ts`, `documentRoutes.ts` và `domain/documents/DocumentService.ts` để ghi thời hạn qua upload và PATCH. `apps/web/src/components/DocumentValidity.tsx` và CSS module cùng tên cung cấp ô nhập, nhãn và trình sửa cho trang danh sách và chi tiết. Kiểm thử ở `documentValidity.test.ts` và `documentManagement.test.ts`.
+
+## F09 — CLI kiểm tra bộ dữ liệu (2026-12-14)
+
+- `apps/api/src/scripts/demo/validateDemo.ts` nhận `--validate`, kiểm tra tham chiếu, quyền khai báo, quan hệ và câu hỏi trong bốn CSV. `manifest.ts` đọc UTF-8 và CSV. `evidence.ts` kiểm tra provenance, SHA-256 và dấu hiệu định dạng tệp.
+- `apps/api/tsconfig.demo.json` biên dịch riêng CLI cho `npm run seed:demo -- --validate`. Kiểm thử trong `apps/api/tests/unit/demoValidation.test.ts` dùng thư mục tạm.
+
+## Đọc tài liệu có deadline — 2026-12-14
+
+apps/web/src/components/documentResource.ts: readDocumentResource/DocumentResponseError bọc fetch+body, no-store, timeout và abort; dùng tại kho/chi tiết User, SourceDocumentReader và AuthenticatedDocumentImage. Tests: apps/api/tests/unit/documentResource.test.ts. pdfPageNavigation.ts xác định trang PDF khi scroll chạm đáy hoặc toàn bộ trang vừa khung, kiểm thử tại unit/pdfPageNavigation.test.ts. documentPresentation.documentImageText tách nội dung ảnh Word legacy với OCR PDF; tests trong documentPresentation.test.ts. Không entry point/backend module mới.
+
+## Đóng gói lịch sử hội thoại — 2026-12-14
+
+apps/api/src/domain/rag/conversationHistory.ts đóng gói một turn đã kiểm quyền vào JSON budget, chia giới hạn answer, giữ câu hỏi, đánh dấu answer_truncated và cắt an toànUnicode; dùng trong SemanticConversationPlanner và conversationContext. Kiểm thử tại unit/conversationHistory, semanticConversationPlanner, conversationContext, openAiPlannerProvider/env và integration/openAiPlannerRouting. Không persistence hoặc model call riêng.
+
+## Giải thích thêm theo hội thoại — 2026-12-06
+
+apps/api/src/domain/rag/elaborationFollowup.ts: grammar hẹp cho yêu cầu mở rộng câu trả lời và tạo truy vấn độc lập không lồng; dùng trong SemanticConversationPlanner/conversationContext sau kiểm provenance/ACL/phiên bản. Kiểm thử tại unit/elaborationFollowup, semanticConversationPlanner, conversationContext và integration/semanticConversation.
+
+## Siết chia sẻ công khai — ADR-060, 2026-12-06
+
+- `domain/publicShares/publicationPolicy.ts`: fingerprint source/ACL/versions và grant snapshot key. types.ts thêm PublicShareApproval; MongoPublicDocumentShareRepository persist stamp + expectedShareId CAS update/revoke.
+- PublicDocumentShareService: authoritative Admin checks, explicit consent, rotate legacy/expired/unapproved, publication validity mọi anonymous route/recheck sau I/O, relation target redaction, approved-share reader cho RAG. publicDocumentRoutes role middleware/strict query/private cache; validation.publicShareOptions yêu cầu literal true.
+- DocumentAccessService.canShareDocument chỉ Admin READY; createApp nối approved reader cho shared stats. Không đổi internal read ACL.
+- DocumentShareDialog: consent/cảnh báo restricted/approval_required; User details canCreatePublic=false, /shares hướng dẫn nội bộ; WorkspaceLayout đổi nhãn. shareManagement thêm approval state/retire expired; PublicDocumentView thông báo policyblocked.
+- Public share integration đổi assertion User publish cũ thành Admin explicit/USER403, thêm legacy allroutes/source-version/approver revocation/post-I/O cases. publicSharePublication unit kiểm hash/canonical ACL và Mongo CAS; fix type annotation helper live cũ để typecheck toàn repo đạt.
+
+## Đánh giá trong câu trả lời — 2026-12-06
+
+- `apps/web/src/components/AnswerFeedback.tsx`: toolbar thích/không thích và form reason/comment độc lập từng chat_id, request lock/abort, local saved/error status, POST /feedback hiện có.
+- QuestionAnswerView: HistoricalAnswer/LiveTurn gắn component trong assistant bubble, bỏ panel/state feedback toàn hội thoại; rating không đổi selected/context/session. AnimatedIcon thêm SVG like/dislike; document-actions.css style scoped/theme/focus/touch targets.
+- Không thêm route/schema/dependency; dùng lại integration historyFeedback cho quyền/validation/upsert, kiểm chứng tương tác UI bằng browser trên production snapshot.
+
+## Gợi ý câu hỏi và kiểm tra chia sẻ — 2026-12-06
+
+- `domain/rag/DocumentQuestionSuggestions.ts`: sampling/grounded-output validation, source/version ACL fencing, TTL/LRU/single-flight, timeout/concurrency, close/drain.
+- `interfaces/http/documentQuestionRoutes.ts`: POST /documents/:id/question-suggestions, auth/validation/rate/private-no-store. createApp nối generation config hiện hành; server shutdown abort/drain gợi ý trước close DB.
+- `components/DocumentQuestionSuggestions.tsx`: tải câu hỏi scoped, stale/abort guards, loading/error/retry, điền composer; QuestionAnswerView thay mẫu cứng riêng tài liệu. SourceDocumentReader bỏ manual extracted toggle.
+- Config3key DOCUMENT_QUESTIONS_*, .env.example, DTO DocumentQuestionSuggestionsResponse; không schema DB mới. Unit documentQuestionSuggestions/env; integration documentQuestionSuggestions và3ca public share matrix; live documentQuestionModel opt-in riêng.
+
+## Nghiệm thu và quản trị — 2026-12-06
+
+- `apps/api/tests/datasets/rag-live.v1.ts`, `tests/live/ragRealModel.test.ts`, `jest.live.config.cjs`:60ca model thật trên fixture, chạy opt-in npm run test:rag-live; base Jest loại live khỏi suite mặc định. Report tmp/rag-evaluation/real-model-60.json.
+- `domain/rag/{documentSummaryScope,metadataQuestions,SemanticConversationPlanner}.ts`: phân biệt chỉ dẫn đoạn văn/nguồn khác và bên tiếp nhận hồ sơ/danh bạ hoặc metadata phòng ban.
+- DocumentService.resubmit, documentRoutes POST resubmit, DocumentRepository.updateSubmission CAS REJECTED/PENDING_REVIEW; submission_history DTO/contracts; DocumentSubmissions form gửi lại và history.
+- `interfaces/http/auditRoutes.ts`: schema query và route Admin read/recheck. MongoAuditRepository trong authRepositories.ts có list projection/index; server startup gọi indexes. AuditLogDto/ListResponse ở contracts.
+- `apps/web/src/app/admin/audit-logs/page.tsx`, `components/AuditLogList.tsx`, `app/audit-logs.css`: trang nhật ký, bộ lọc/phân trang/theme/mobile; entry navigation WorkspaceLayout.
+- `tests/integration/auditLogs.test.ts`, `tests/unit/auditRepository.test.ts`: quyền, projection, filter, recheck và thứ tự; mở rộng documentSubmissions/documentSubmissionRepository cùng classifier regressions.
+
+## Nút tài liệu và âm thanh — 2026-12-05
+
+- `apps/web/src/components/DocumentReloadButton.tsx`: nút tải/xử lý lại dùng chung, icon, nhãn, trạng thái chờ và chặn nhấn lặp khi request chưa xong.
+- `apps/web/src/app/document-actions.css`: giao diện scoped cho nút reload, nhóm điều khiển phát/tùy chọn nghe và nút quản lý âm thanh; dùng theme tokens, responsive và reduced motion. Import sau các stylesheet theme tại root layout.
+- Admin documents, DocumentSubmissions và DocumentAudioPlayer dùng chung nút reload. StoredDocumentAudioPlayer nhóm các nút phát/tua, tùy chọn và âm lượng; dùng cả trang nội bộ và chia sẻ.
+
+## Tăng tốc VieNeu — 2026-12-05
+
+- infrastructure/vieneu/VieNeuWorker.ts: worker JSONL private, tham số khởi động Nano CPU/Turbo CUDA dùng chung với one-shot, acknowledge/timeout, kiểm tra/xóa WAV, idle và cleanup.
+- infrastructure/speech/createDocumentAudioProvider.ts: danh mục preset Nano và Turbo GPU tùy cấu hình, dùng chung routing và FIFO. scripts/vieneu/runner.py tải model cục bộ tương ứng khi có tác vụ.
+- VieNeuSpeechProvider.ts: chọn warm/one-shot, key theo runtime config, FIFO/retry cũ và close khi shutdown. VieNeuSpeechError.ts tách mã lỗi an toàn, vẫn re-export từ provider để tương thích.
+- scripts/vieneu/runner.py --session: một engine, nhận text từng dòng, stdout chỉ ready/done, SDK diagnostics không vào protocol.
+- SpeechProvider.close?/AudioSpeechProvider.close/DocumentAudioService.shutdown: drain và đóng các engine duy nhất, tránh model còn nằm sau shutdown.
+- env/createDocumentAudioProvider/.env.example: VIENEU_KEEP_ALIVE_MS (0–300000, default30000).
+- Unit vieneuWarmWorker.test.ts: reuse, queue, idle restart, idle-closing race, config switch, crash/retry, malformed protocol, audio invalid, inference/startup timeout và cancel. Bổ sung env/close tests.
+
+## VieNeu dài/ổn định — 2026-12-05
+
+- VieNeuSpeechProvider: FIFO có timeout/giới hạn, retry local có giới hạn, typed safe errors, seed model identity, AbortSignal kill/cleanup.
+- scripts/vieneu/runner.py: nhận seed đã validate và truyền infer; requirements/model không đổi.
+- DocumentAudioService: preflight BSON size, kiểm tra current manager/source, heartbeat/abort/drain; SpeechProvider và AudioSpeechProvider chuyển signal nội bộ.
+- MongoDocumentAudioRepository.renewLease + inMemoryDocumentAudio: gia hạn lease độc lập không ghi đè checkpoint.
+- app.ts/server.ts: inject users để kiểm tra quyền hiện hành và stopDocumentAudio khi shutdown.
+- TtsNormalizer: ưu tiên câu ở nửa sau mỗi phần, giữ Unicode/source; env/.env.example đổi giới hạn có cấu hình; DocumentAudioPlayer diễn giải tiến độ/hàng chờ.
+- Unit vieneuSpeechProvider/documentAudioService/documentAudioRepository/env/createDocumentAudioProvider: FIFO/retry/abort/seed/heartbeat/quyền/metadata/playlist hơn500phần; integration Audio hiện có giữ auth/ACL/invalid/missing/duplicate/playback.
+
+## Hoàn thiện giao diện hồ sơ/bản gửi/tài khoản — 2026-12-05
+
+- profile/page.tsx: bỏ thẻ CCCD, IdentityImage và copy các trường CCCD vào state; giữ thông tin cá nhân/avatar/password.
+- DocumentSubmissions.tsx: /auth/me lấy phòng ban USER hiện hành; select controlled ưu tiên chỉnh sửa/lựa chọn chủ động, chỉ dùng mặc định khi tạo mới và phòng ban ACTIVE.
+- WorkspaceLayoutProps.pageActions: đặt thao tác cấp trang cạnh tiêu đề; admin/users dùng để đặt BulkUserCreate, styles.css hỗ trợ responsive và giữ dialog trong main.
+
+## Thông báo và TXT context — 2026-12-05
+
+- domain/notifications/types.ts + infrastructure/mongodb/notificationRepository.ts: projection trạng thái documents đã lọc owner/ACL, phân trang/count/unread và receipt notification_reads.
+- interfaces/http/notificationRoutes.ts: GET /notifications, POST /notifications/read; app/server wiring và index khởi động.
+- web/components/NotificationCenter.tsx + app/notifications.css: chuông, dialog native, read state, polling, light/dark/responsive; WorkspaceLayout gắn chung hai vai trò.
+- DocumentSubmissions/DocumentService: mục riêng, mở form upload, refresh trạng thái; tracking metadata bản đã duyệt không đòi READY nhưng giữ ACL.
+- domain/processing/EmbeddingChunker.ts: isolate/split context-overflow TXT/MD, giữ vector/hash/source; ProcessingService lưu checkpoint/chunk_index sau refinement.
+- OllamaEmbeddingProvider: phân loại context error typed và không log phản hồi gốc.
+- integration/notifications, unit/notificationRepository/embeddingChunker; bổ sung documentSubmissions/processingService/ollamaEmbeddingProvider.
+
+## Bulk users — 2026-12-04
+
+- AuthService.createUsersBulk + POST /users/bulk trong authRoutes: băm/lưu tuần tự qua UserRepository, quyền hiện hành, kết quả từng dòng. MongoUserRepository/index users không đổi.
+- components/BulkUserCreate.tsx: form native modal từ trang Admin Tài khoản, role/phòng ban chung, preview/kết quả và giữ dòng lỗi. Đặt trong main để modal không bị ẩn theo menu mobile.
+- components/bulkUserInput.ts: đọc/ghiTSV, giữ password nguyên vẹn và validate giới hạn/cột.
+- integration/bulkUsers.test.ts + unit/bulkUserInput.test.ts: persistence/login/hash, schema/role/replay/concurrency/revocation/audit/DB/rate và parser.
+- profile/page.tsx: bỏ nút, dialog, state/handler upload CCCD; giữ card căn cước chỉ đọc.
+
 ## VieNeu-only — 2026-12-04
 
 - apps/api/src/infrastructure/speech/createDocumentAudioProvider.ts: factory generation chỉ VieNeu, giữ namespace vieneu__ để tương thích các bản đã lưu. app.ts không đăng ký engine/standalone speech legacy.

@@ -1,5 +1,33 @@
 # F03 — Quản lý vòng đời tài liệu
 
+## Phông chữ trong tab Nội dung — 2026-12-14
+
+Admin và User mở PDF, DOC hoặc DOCX vẫn thấy trang gốc trước. Khi có văn bản đã trích xuất và bản trình bày khả dụng, hai nút Bản gốc và Bản đọc chuyển qua lại giữa hai cách xem. Bản đọc sử dụng phông không chân ưu tiên Segoe UI, cỡ chữ thân bài 16–18 px theo màn hình với thiết lập trình duyệt mặc định, giãn dòng 1,75 và tối đa 72ch. Tệp văn bản và nội dung dự phòng dùng cùng kiểu chữ. Không sửa tệp gốc, trình soạn thảo, bảng tính hay dữ liệu tìm kiếm.
+
+## Thùng rác, theo dõi và đối chiếu phiên bản — 2026-12-14
+
+- Nút xóa trong danh sách Admin dùng POST /documents/{documentId}/trash cho READY hoặc FAILED. Loại khỏi luồng đọc bằng deleted_at, giữ tệp, phiên bản, chunk, âm thanh và quan hệ. Không tự dọn theo thời gian. Admin xem danh sách phân trang tại GET /admin/trash và dùng POST /documents/{documentId}/restore. Giữ quyền nội bộ cũ. Thu hồi chia sẻ công khai khi chuyển vào thùng rác và kiểm tra thu hồi lần nữa trước khi khôi phục. Khi trùng mã hoặc checksum trả 409, tài liệu vẫn nằm trong thùng rác. DELETE cũ vẫn chạy cleanup, không dùng endpoint đó cho thao tác có thể hoàn tác.
+- Ở chi tiết READY của cả hai vai trò, GET/PUT /documents/{documentId}/follow đọc và đặt trạng thái theo từng tài khoản. Chuông hiện bản cập nhật gần nhất có updated_at sau mốc theo dõi, giữ cách polling và đánh dấu đã đọc hiện có. Không gửi email hay push. Khi bỏ theo dõi hoặc mất quyền, thông báo cập nhật không còn hiển thị.
+- Admin chọn hai revision khác nhau ở Phiên bản tài liệu. GET /documents/{documentId}/versions/compare kiểm tra quyền và checksum qua luồng tải phiên bản. So sánh văn bản gốc theo dòng đã chuẩn hóa NFC, bỏ khoảng trắng đầu cuối và dòng trống. Dòng chuyển vị trí có thể tính là thêm và bỏ. Hiển thị tới 100 dòng mỗi bên, tối đa 1.000 ký tự mỗi dòng. Không so sánh bố cục, ảnh, OCR hay bản chỉnh sửa trên web. Nếu không lấy được văn bản của một bên, chỉ báo kết quả so sánh checksum.
+
+## Hiệu lực tài liệu — 2026-12-14
+
+Admin có thể nhập ngày khi tải tài liệu trực tiếp hoặc sửa trong trang chi tiết. POST multipart nhận valid_from và valid_until tùy chọn. PATCH nhận validity gồm cả from và until, một trường có thể null. Gửi validity bằng null để xóa. Bỏ qua trường này khi sửa metadata khác để giữ nguyên thời hạn. Hai mốc có thể bằng nhau. Từ chối ngày không tồn tại và ngày kết thúc trước ngày bắt đầu.
+
+Danh sách và chi tiết nội bộ hiển thị hiệu lực theo ngày Việt Nam, tính cả ngày hết hạn. Không có mốc nào thì chi tiết ghi “Chưa đặt thời hạn”. Trước ngày bắt đầu là “Chưa có hiệu lực”, sau ngày kết thúc là “Đã hết hiệu lực”, trong khoảng là “Đang có hiệu lực”. Thời hạn áp dụng cho toàn tài liệu và giữ nguyên khi đổi phiên bản. Không thay đổi ACL, READY, tìm kiếm, RAG, liên kết thay thế hoặc thời hạn chia sẻ. Không cần migration.
+
+## Ổn định phần đọc tài liệu của User — 2026-12-14
+
+Trang User phân biệt lỗi tải nội dung với tài liệu rỗng, có nút thử lại. Tài liệu chuyển READY khi đang chờ xử lý/tóm tắt tự tải text/structured; dữ liệu được gắn với nguồn hiện tại, hủy request/poll/download khi đổi tài liệu hoặc rời trang. Metadata/text trả401/403 và metadata404 không giữ nội dung cũ; không polling vô hạn sau lỗi quyền. Kho tài liệu bỏ kết quả cũ khi lọc/tìm/tải trang mới, có loading/error/retry và bỏ phản hồi đến muộn. Tải bản gốc luôn nhả trạng thái busy khi mạng lỗi, hủy khi rời trang. Shared reader/ảnh giới hạn chờ toàn fetch+body30giây (preview90giây để chứa timeout chuyển đổi60giây); có fallback/thử lại, lỗi worker/trang PDF cũng về nội dung đã lưu. Preview401/403 không trả fallback cached. Ảnh hỏng MIME/giải mã báo lỗi thay vì giữ ảnh cũ; ảnh Word không in OCR text legacy bên dưới, PDF scan vẫn có text. XLS/XLSX giữ sheet/table layout, không thay kiểu bản gốc hoặc tạo tab mới. PDF nhiều trang ở mobile/zoom nhỏ: đáy vùng cuộn nhận đúng trang cuối, không nhảy về trang1 khi không đủ khoảng để căn trang cuối lên đầu; khi các trang vừa khung, giữ trang được chọn. Tab nội dung/khung quan hệ dùng theme tokens, mobile ưu tiên nội dung trước khung liên quan. Không API/schema/quyền hoặc dữ liệu gốc mới.
+
+### Phòng ban mặc định của bản gửi — 2026-12-05
+
+Form gửi mới tự chọn phòng ban ACTIVE của USER từ GET /auth/me; không dùng cache role/phòng ban trên browser làm nguồn mặc định. Nếu request trả chậm, tự điền khi dữ liệu đến nhưng không ghi đè lựa chọn user đã thay. Mở lại form gửi mới lấy mặc định hiện tại; sửa bản gửi giữ phòng ban đã lưu. Thiếu/phòng ban ngừng hoạt động thì yêu cầu chọn thủ công, không chọn ngẫu nhiên phòng ban đầu tiên. Đây là mặc định UI, không phải giới hạn quyền chọn phòng ban; validation/master-data và duyệt Admin vẫn backend hiện có.
+
+### Thông báo và mục bản gửi — ADR-052, 2026-12-05
+
+Chuông trong WorkspaceLayout cho USER/ADMIN, số chưa đọc, danh sách trạng thái mới nhất, link đến bản gửi/tài liệu, đọc từng mục hoặc cả trang. Receipt lưu MongoDB; refresh khi mở, thao tác và mỗi30giây khi tab hiển thị. Mục sidebar Tài liệu đã gửi / Duyệt tài liệu riêng, nút Gửi tài liệu mở đúng form. Bản gửi đã duyệt được theo dõi trạng thái xử lý nếu owner còn trong ACL cuối; download/content vẫn chỉ khi READY. GET /notifications và POST /notifications/read theo hợp đồng OpenAPI, không có chọn owner ngoài JWT, không gửi email/web push.
+
 ### Cập nhật ADR-049 — 2026-12-03
 
 Định dạng hỗ trợ: PDF/DOC/DOCX/XLS/XLSX/TXT/MD. TXT/MD bắt buộc UTF-8 hợp lệ, có nội dung, không có control binary hoặc header PDF giả đuôi; hỗ trợ upload đầu và thay phiên bản, giữ size limit/ACL/checksum/CAS/hàng đợi duyệt hiện có. PlainTextExtractor tạo canonical và chunk/embedding, giữ newline trong đoạn; Markdown không chạy HTML/URL. Nội dung PDF/Word đọc phân trang từ nguồn/rendition, quan hệ đã cấp quyền xuất hiện trong tab và trên chữ khớp; bản sửa tay/lỗi rendition giữ bản canonical. Bỏ tab Bản gốc, giữ download. XLS/XLSX không đổi renderer.
@@ -170,3 +198,9 @@ Mọi trạng thái chưa xóa -> đặt deleted_at (soft delete)
 - User/Admin dùng chung bản HTML liên tục trong tab Nội dung cho PDF/DOC/DOCX; bỏ auto-request /preview?purpose=reading trong tab này và không có chuyển qua lại giữa source PDF với extracted khi tìm kiếm. Mọi trang nguồn render sẵn theo thứ tự, không page cards/A4/footer/nút Xem tiếp, không giới hạn8trang. Chữ/bảng/ảnh và thứ tự canonical giữ nguyên; nguồn trang và aliases vẫn có trong DOM.
 - Tìm trong tài liệu hỗ trợ match tương đối/tuyệt đối, tô vàng từ/cụm và Trước/Sau kết quả ngay trong bản đọc. Kết quả ở trang cuối/bảng được tìm và cuộn tới; xóa tìm kiếm bỏ highlight nhưng không đổi kiểu xem. Link do Admin tạo/xác nhận vẫn được decorate. HTML từ nguồn vẫn escape trước render, không thực thi markup nguồn.
 - Tab Bản gốc vẫn dùng OriginalDocumentViewer + /preview; không bỏ khả năng xem bản gốc. Sheet XLS/XLSX và public reader không đổi. Backend/JWT/ACL/READY/phiên bản và API contract giữ nguyên; chỉ sử dụng dữ liệu đã được API cho phép đọc.
+## Sửa và gửi lại sau từ chối — ADR-057, 2026-12-06
+
+Owner ACTIVE thấy nút Sửa và gửi lại ở bản REJECTED; form hiện lý do, sửa metadata và tùy chọn thay tệp (không chọn giữ tệp cũ). POST multipart resubmit dùng snapshot expected_updated_at và cùng upload limits. Backend CAS REJECTED→PENDING_REVIEW trên cùng ID/version, giữ lịch sử phản hồi và tệp cũ, không OCR/AI/queue trước duyệt. Bản PENDING_REVIEW dùng luồng duyệt hiện có; bản APPROVED/WITHDRAWN không gửi lại. Admin xem history, không gửi thay owner. Conflict yêu cầu tải lại; không auto retry. History hiển thị thời gian/quyết định/lý do cho owner/Admin, không lộ qua tài liệu thường/public.
+## Ẩn chuyển sang nội dung trích xuất — 2026-12-06
+
+SourceDocumentReader dùng chung Admin/User bỏ nút Xem nội dung trích xuất và nút Xem nội dung đã lưu khi đang tải, bỏ state chuyển thủ công. Nội dung ưu tiên bản phân trang; preview lỗi vẫn tự hiển thị fallback đã lưu cùng thông báo, revision đã chỉnh vẫn theo hành vi cũ. Không xóa text/chunk hoặc thay RAG, XLS/XLSX/links/highlight/download.

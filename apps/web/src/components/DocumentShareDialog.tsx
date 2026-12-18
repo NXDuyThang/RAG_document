@@ -9,6 +9,9 @@ import type { DocumentAudioResponse } from "@document-rag/contracts";
 import { resolveShareExpiry, shareExpiryDate, type ShareExpiryOption } from "./shareExpiry";
 
 interface ShareStatus {
+  approval_required?: boolean;
+  document_updated_at?: string;
+  document_access_level?: string;
   active: boolean;
   can_manage: boolean;
   short_code: string | null;
@@ -20,7 +23,7 @@ interface ShareStatus {
   created_at: string | null;
 }
 
-export default function DocumentShareDialog({ apiBase, documentId, token, canCreatePublic }: { apiBase: string; documentId: string; token: string; canCreatePublic: boolean }) {
+export default function DocumentShareDialog({ apiBase, documentId, token, canCreatePublic, accessLevel }: { apiBase: string; documentId: string; token: string; canCreatePublic: boolean; accessLevel?: string }) {
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState<"INTERNAL" | "PUBLIC">("INTERNAL");
   const [status, setStatus] = useState<ShareStatus>({ active: false, can_manage: true, short_code: null, allow_download: false, expires_at: null, created_at: null });
@@ -36,12 +39,15 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [approved, setApproved] = useState(false);
+  const [refresh, setRefresh] = useState(0);
 
   const internalUrl = typeof window === "undefined" ? `/documents/${documentId}` : `${window.location.origin}/documents/${documentId}`;
-  const publicUrl = status.short_code && typeof window !== "undefined" ? `${window.location.origin}/s/${status.short_code}` : "";
+  const publicUrl = canCreatePublic && !status.approval_required && status.short_code && typeof window !== "undefined" ? `${window.location.origin}/s/${status.short_code}` : "";
   const shareUrl = audience === "PUBLIC" ? publicUrl : internalUrl;
 
   useEffect(() => {
+    setApproved(false);
     if (!open || !canCreatePublic) return;
     const controller = new AbortController();
     setStatusReady(false);
@@ -66,7 +72,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
       setAudioReady(body.data.audio?.status === "READY" && !body.data.audio.is_stale); setCanGenerateAudio(body.data.can_generate); setCanManageAudio(body.data.can_manage);
     }).catch(() => undefined);
     return () => controller.abort();
-  }, [apiBase, canCreatePublic, documentId, open, token]);
+  }, [apiBase, canCreatePublic, documentId, open, refresh, token]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,17 +95,17 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
   }
 
   async function savePublicShare() {
-    if (busy || !statusReady) return;
+    if (busy || !statusReady || !canCreatePublic || !approved || !status.document_updated_at) return;
     if (expiry === "CUSTOM" && !customExpiry) { setError("Hãy chọn ngày hết hạn."); return; }
     setBusy(true); setError(""); setMessage("");
     try {
       const expiresAt = resolveShareExpiry(expiry, customExpiry);
-      const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ allow_download: allowDownload, allow_original_view: false, allow_audio: canManageAudio ? allowAudio && audioReady : status.allow_audio ?? false, allow_audio_download: canManageAudio ? allowAudio && audioReady && allowAudioDownload : status.allow_audio_download ?? false, ...(expiresAt ? { expires_at: expiresAt } : {}) }) });
+      const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ approve_publication: true, expected_updated_at: status.document_updated_at, allow_download: allowDownload, allow_original_view: false, allow_audio: canManageAudio ? allowAudio && audioReady : status.allow_audio ?? false, allow_audio_download: canManageAudio ? allowAudio && audioReady && allowAudioDownload : status.allow_audio_download ?? false, ...(expiresAt ? { expires_at: expiresAt } : {}) }) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error?.message ?? "Không thể tạo liên kết.");
-      setStatus({ active: true, can_manage: true, ...body.data });
+      if (!response.ok) { if (response.status === 409) setRefresh(value => value + 1); throw new Error(body.error?.message ?? "Không thể tạo liên kết."); }
+      setStatus(current => ({ ...current, active: true, can_manage: true, approval_required: false, ...body.data })); setApproved(false);
       setMessage(status.active ? "Đã cập nhật cài đặt chia sẻ." : "Đã tạo liên kết chia sẻ.");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể tạo liên kết."); }
+    } catch (reason) { setApproved(false); setError(reason instanceof Error ? reason.message : "Không thể tạo liên kết."); }
     finally { setBusy(false); }
   }
 
@@ -122,7 +128,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
   }
 
   return <>
-    <button type="button" className="btn-secondary" onClick={() => { setOpen(true); setStatusReady(false); setMessage(""); setError(""); }}>Chia sẻ</button>
+    <button type="button" className="doc-share" title="Chia sẻ tài liệu" aria-label="Chia sẻ tài liệu" onClick={() => { setOpen(true); setStatusReady(false); setMessage(""); setError(""); }}><AnimatedIcon name="share" size={19} /></button>
     {open && createPortal(<div className="share-dialog-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
       <section className="share-dialog-modal share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
         <div className="share-dialog-heading"><h3 id="share-dialog-title">Chia sẻ tài liệu</h3><button type="button" className="share-dialog-close" onClick={() => setOpen(false)} disabled={busy} aria-label="Đóng cửa sổ chia sẻ"><AnimatedIcon name="close" size={20} /></button></div>
@@ -130,7 +136,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         <fieldset className="share-audience"><legend>Ai có thể xem?</legend>
           <label className={audience === "INTERNAL" ? "is-selected" : ""}><input type="radio" name="share-audience" checked={audience === "INTERNAL"} onChange={() => setAudience("INTERNAL")} /><span><strong>Chỉ người trong hệ thống</strong><small>Đăng nhập và có quyền xem tài liệu</small></span></label>
           <label className={audience === "PUBLIC" ? "is-selected" : ""}><input type="radio" name="share-audience" checked={audience === "PUBLIC"} disabled={!canCreatePublic} onChange={() => setAudience("PUBLIC")} /><span><strong>Người có liên kết</strong><small>Xem qua trang chia sẻ công khai</small></span></label>
-          {!canCreatePublic && <small>Chỉ tài liệu đã sẵn sàng mới có thể phát hành liên kết công khai.</small>}
+          {!canCreatePublic && <small>Chỉ Admin được tạo liên kết công khai cho tài liệu đã sẵn sàng.</small>}
         </fieldset>
         {audience === "INTERNAL" ? <p className="share-dialog-note">Liên kết yêu cầu đăng nhập và vẫn tuân thủ quyền hiện tại của tài liệu.</p> : status.active && !status.can_manage ? <p className="share-dialog-note">Liên kết công khai đã được tài khoản khác phát hành. Bạn có thể sao chép nhưng không thể thay đổi cài đặt hoặc thu hồi.</p> : <>
           <div className="share-permissions"><h4>Quyền của người xem <span>Chỉ xem</span></h4>
@@ -149,12 +155,17 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         </>}
         <div className="share-link-block"><label htmlFor="document-share-url">Liên kết chia sẻ</label><div className="share-link-row"><input id="document-share-url" value={shareUrl} readOnly placeholder={audience === "PUBLIC" ? "Tạo liên kết để hiển thị URL" : undefined} onFocus={(event) => event.currentTarget.select()} /><button type="button" className="btn-submit" disabled={!shareUrl} onClick={() => void copy()}>Sao chép</button></div></div>
         {audience === "PUBLIC" && publicUrl && <a href={publicUrl} target="_blank" rel="noreferrer" className="share-preview-link"><span><strong>Xem trước trang chia sẻ</strong><small>Mở trang dành cho người có liên kết</small></span><AnimatedIcon name="arrow" size={20} /></a>}
+        {audience === "PUBLIC" && canCreatePublic && <>
+          {(status.document_access_level ?? accessLevel) && (status.document_access_level ?? accessLevel) !== "PUBLIC" && <p className="share-dialog-note">Tài liệu đang giới hạn {(status.document_access_level ?? accessLevel) === "DEPARTMENT" ? "theo phòng ban" : "theo cá nhân hoặc nhóm được chỉ định"}. Chỉ duyệt nếu nội dung được phép cung cấp cho người ngoài hệ thống.</p>}
+          {status.approval_required && <p className="share-dialog-note" role="status">Liên kết cũ đã bị chặn theo chính sách bảo mật. Duyệt lại sẽ tạo liên kết mới.</p>}
+          <label className="share-publication-consent"><input type="checkbox" checked={approved} disabled={busy || !statusReady} onChange={event => setApproved(event.target.checked)} /><span>Tôi cho phép công khai nội dung tài liệu này ra bên ngoài hệ thống. Người có liên kết có thể xem mà không cần đăng nhập.</span></label>
+        </>}
         {message && <p className="public-share-message" aria-live="polite">{message}</p>}
         {error && <p className="share-dialog-error" role="alert">{error}</p>}
         <div className="share-dialog-actions">
           {audience === "PUBLIC" && status.active && status.can_manage && <button type="button" className="danger-btn" disabled={busy} onClick={() => void revoke()}>Ngừng chia sẻ</button>}
           <button type="button" className="btn-cancel" disabled={busy} onClick={() => setOpen(false)}>Đóng</button>
-          {audience === "PUBLIC" && (!status.active || status.can_manage) && <button type="button" className="btn-submit" disabled={busy || !statusReady} onClick={() => void savePublicShare()}>{busy ? "Đang lưu…" : status.active ? "Lưu cài đặt" : "Tạo liên kết"}</button>}
+          {audience === "PUBLIC" && canCreatePublic && (!status.active || status.can_manage) && <button type="button" className="btn-submit" disabled={busy || !statusReady || !approved || !status.document_updated_at} onClick={() => void savePublicShare()}>{busy ? "Đang lưu…" : status.approval_required ? "Duyệt và tạo liên kết mới" : status.active ? "Lưu cài đặt" : "Tạo liên kết"}</button>}
         </div>
       </section>
     </div>, document.body)}

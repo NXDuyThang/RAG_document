@@ -24,11 +24,11 @@ class Submissions extends VersionDocuments {
     return { documents: matches, total: matches.length };
   }
   async listSubmissions(owner: string | undefined, page: number, limit: number, _readable?: Record<string, unknown>, status?: DocumentRecord["status"]) {
-    const matches = this.records.filter(r => r.submitted_at && !r.deleted_at && (!status || r.status === status) && (!owner || (r.created_by === owner && (r.review_decision !== "APPROVED" || (r.status === "READY" && (r.access_level !== "RESTRICTED" || r.allowed_user_ids.includes(owner)))))));
+    const matches = this.records.filter(r => r.submitted_at && !r.deleted_at && (!status || r.status === status) && (!owner || (r.created_by === owner && (r.review_decision !== "APPROVED" || ((!_readable?.status || r.status === _readable.status) && (r.access_level !== "RESTRICTED" || r.allowed_user_ids.includes(owner)))))));
     return { documents: matches.slice((page - 1) * limit, page * limit), total: matches.length };
   }
   async updateSubmission(previous: DocumentRecord, values: Partial<DocumentRecord>) {
-    const r = this.records.find(r => r.id === previous.id && !r.deleted_at && r.submitted_at && r.created_by === previous.created_by && r.status === "PENDING_REVIEW" && r.updated_at.getTime() === previous.updated_at.getTime());
+    const r = this.records.find(r => r.id === previous.id && !r.deleted_at && r.submitted_at && r.created_by === previous.created_by && ["PENDING_REVIEW", "REJECTED"].includes(previous.status) && r.status === previous.status && r.updated_at.getTime() === previous.updated_at.getTime());
     if (!r) return null;
     Object.assign(r, values); return r;
   }
@@ -55,6 +55,69 @@ async function fixture() {
   return { app, users, user, other, admin, documents, storage, files, queue, audits, userToken, adminToken, otherToken, upload, action };
 }
 
+async function rejectedFixture() {
+  const f = await fixture(), uploaded = await f.upload();
+  const rejected = await f.action(uploaded.body.data.id, "review", f.adminToken, { expected_updated_at: uploaded.body.data.updated_at, decision: "REJECTED", reason: "Bổ sung thông tin" });
+  expect(rejected.status).toBe(200);
+  const d = rejected.body.data;
+  const resend = (token: string | null = f.userToken, expected = d.updated_at) => {
+    const req = request(f.app).post(`/api/v1/document-submissions/${d.id}/resubmit`);
+    if (token) req.set("authorization", `Bearer ${token}`);
+    return req.field("expected_updated_at", expected).field("title", "Đã bổ sung").field("category_id", category).field("department_id", department).field("access_level", "PUBLIC");
+  };
+  return { ...f, d, resend };
+}
+
+test("owner edits and resubmits rejected document, preserving review history and identity without processing", async () => {
+  const f = await rejectedFixture(); const original = f.documents.records[0]!.storage_key;
+  const r = await f.resend(); expect(r.status).toBe(200); expect(r.body.data.id).toBe(f.d.id);
+  expect(r.body.data.status).toBe("PENDING_REVIEW"); expect(r.body.data.version).toBe("v1");
+  expect(r.body.data.review_reason).toBeNull(); expect(r.body.data.submission_history.map((e: {action:string})=>e.action)).toEqual(["REJECTED", "RESUBMITTED"]);
+  expect(r.body.data.submission_history[0].reason).toBe("Bổ sung thông tin");
+  expect(f.documents.records[0]!.storage_key).toBe(original); expect(f.queue.enqueue).not.toHaveBeenCalled();
+  expect(f.audits.entries.some(e=>e.action === "DOCUMENT_SUBMISSION_RESUBMITTED")).toBe(true);
+  expect((await f.resend()).status).toBe(409);
+  const approved = await f.action(f.d.id, "review", f.adminToken, { expected_updated_at: r.body.data.updated_at, decision: "APPROVED" });
+  expect(approved.status).toBe(200); expect(f.queue.enqueue).toHaveBeenCalledTimes(1);
+});
+
+test("resubmit can replace a validated original, archives previous file and retains v1", async () => {
+  const f=await rejectedFixture(), old=f.documents.records[0]!.storage_key;
+  const r=await f.resend().attach("file",Buffer.from("%PDF-1.7 corrected synthetic"),{filename:"corrected.pdf",contentType:"application/pdf"});
+  expect(r.status).toBe(200); expect(r.body.data.original_file_name).toBe("corrected.pdf"); expect(r.body.data.version).toBe("v1");
+  expect(f.documents.records[0]!.file_versions?.[0]?.storage_key).toBe(old); expect(f.files.has(old)).toBe(true);
+  expect(f.files.size).toBe(2); expect(f.queue.enqueue).not.toHaveBeenCalled();
+});
+
+test("resubmit validates authentication, ownership, current state, input and missing resources", async () => {
+  const f=await rejectedFixture();
+  expect((await f.resend(null)).status).toBe(401);
+  expect((await f.resend(f.otherToken)).status).toBe(404);
+  expect((await f.resend(f.adminToken)).status).toBe(404);
+  expect((await f.resend(f.userToken,new Date(0).toISOString())).status).toBe(409);
+  expect((await f.resend().field("status","READY")).status).toBe(400);
+  expect((await f.resend().attach("file",Buffer.from("fake"),{filename:"bad.pdf",contentType:"application/pdf"})).status).toBe(415);
+  expect((await request(f.app).post("/api/v1/document-submissions/64c000000000000000000099/resubmit").set("authorization",`Bearer ${f.userToken}`).field("expected_updated_at",f.d.updated_at).field("title","Test").field("category_id",category).field("department_id",department).field("access_level","PUBLIC")).status).toBe(404);
+  expect(f.files.size).toBe(1); expect(f.queue.enqueue).not.toHaveBeenCalled();
+});
+
+test("resubmit loses CAS after file save: orphan replacement is removed and rejected original retained", async () => {
+  const f=await rejectedFixture();
+  jest.spyOn(f.documents,"updateSubmission").mockResolvedValueOnce(null);
+  const r=await f.resend().attach("file",Buffer.from("%PDF-1.7 conflict"),{filename:"conflict.pdf",contentType:"application/pdf"});
+  expect(r.status).toBe(409); expect(f.files.size).toBe(1); expect(f.documents.records[0]!.status).toBe("REJECTED");
+});
+
+test("concurrent resubmission commits once, and locked owners cannot commit a replacement after I/O",async()=>{
+  const f=await rejectedFixture();
+  const results=await Promise.all([f.resend(),f.resend()]);expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+  expect(f.documents.records[0]!.submission_history?.filter(e=>e.action==="RESUBMITTED")).toHaveLength(1);
+  const g=await rejectedFixture(),save=g.storage.save.getMockImplementation()!;
+  g.storage.save.mockImplementation(async input=>{const key=await save(input);g.user.status="LOCKED";return key;});
+  const response=await g.resend().attach("file",Buffer.from("%PDF-1.7 revoked synthetic"),{filename:"revoked.pdf",contentType:"application/pdf"});
+  expect(response.status).toBe(403);expect(g.files.size).toBe(1);expect(g.documents.records[0]!.status).toBe("REJECTED");
+});
+
 test("an active member submits privately, sees own queue and downloads original; processing waits for approval", async () => {
   const f = await fixture(), response = await f.upload(); expect(response.status).toBe(201);
   const d = response.body.data;
@@ -79,6 +142,9 @@ test("admin chooses final ACL and approval queues exactly once; only READY becom
   const approved = await f.action(d.id, "review", f.adminToken, input);
   expect(approved.status).toBe(200); expect(approved.body.data.status).toBe("PENDING"); expect(approved.body.data.reviewed_by).toBe(f.admin.id);
   expect(f.queue.enqueue).toHaveBeenCalledTimes(1);
+  const tracking = await request(f.app).get("/api/v1/document-submissions").set("authorization", `Bearer ${f.userToken}`);
+  expect(tracking.body.data[0]).toMatchObject({ id: d.id, status: "PENDING" });
+  expect((await request(f.app).get(`/api/v1/document-submissions/${d.id}/download`).set("authorization", `Bearer ${f.userToken}`)).status).toBe(404);
   expect((await f.action(d.id, "review", f.adminToken, input)).status).toBe(409);
   const record = (await f.documents.findById(d.id))!;
   expect(new DocumentAccessService().canReadDocument(f.user, record)).toBe(false);

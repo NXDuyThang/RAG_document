@@ -6,10 +6,13 @@ import { startProcessingWorker } from "./infrastructure/queue/ProcessingWorker";
 async function start(): Promise<void> {
   await connectDatabase();
   await defaultRepositories.users.ensureIndexes();
+  await defaultRepositories.audits.ensureIndexes();
   await defaultRepositories.masterData.ensureIndexes();
   await defaultRepositories.documents.ensureIndexes();
   await defaultRepositories.recentlyOpened.ensureIndexes();
   await defaultRepositories.bookmarks.ensureIndexes();
+  await defaultRepositories.notifications.ensureIndexes();
+  await defaultRepositories.workflows.ensureIndexes();
   await defaultRepositories.publicDocumentShares.ensureIndexes();
   await defaultRepositories.documentAudio.ensureIndexes();
   await defaultRepositories.processingRepository.ensureIndexes();
@@ -31,7 +34,7 @@ async function start(): Promise<void> {
     summary_provider: env.AI_SUMMARY_PROVIDER,
     revision: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "local",
   })));
-  const shutdown = () => { stopWorker(); stopSummaryWorker(); server.close(() => { void closeDatabase().finally(() => process.exit(0)); }); };
+  const shutdown = () => { stopWorker(); stopSummaryWorker(); const questionsStopped = app.locals.stopDocumentQuestions(); server.close(() => { void Promise.allSettled([app.locals.stopDocumentAudio(), questionsStopped]).finally(() => closeDatabase()).finally(() => process.exit(0)); }); };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }

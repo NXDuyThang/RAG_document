@@ -1,5 +1,17 @@
 # F01 — Xác thực và quản lý người dùng
 
+### Cập nhật giao diện — 2026-12-05
+
+Ẩn toàn bộ thẻ căn cước trong Hồ sơ NKS (USER/ADMIN), gồm ảnh và thông tin chỉ đọc; bỏ nhận các trường CCCD vào state hồ sơ frontend. Không xóa dữ liệu MongoDB/NKS hoặc thay hợp đồng/phân quyền backend. Nút Tạo tài khoản hàng loạt chuyển vào pageActions ở bên phải tiêu đề Tài khoản, mobile xuống hàng trong main, giữ modal native/ESC/focus và API tạo batch hiện có.
+
+## Tạo hàng loạt và hồ sơ chỉ đọc CCCD — ADR-051, 2026-12-04
+
+Admin → Tài khoản → Tạo tài khoản hàng loạt. Dán3–4cột username,display_name,password,email(optional) từ Excel, không header/ô Tab hoặc newline nội bộ. Chọn role chung USER/ADMIN; USER cần phòng ban ACTIVE. Tối đa50 tài khoản. JSON invalid bất kỳ bị400 trước khi lưu; request hợp lệ trả200 với CREATED/CONFLICT/INVALID/FAILED từng dòng, created_count/failed_count. Các dòng thành công bị xóa khỏi vùng nhập, dòng lỗi giữ để sửa; đóng form xóa toàn bộ credential nhập. Không local/sessionStorage, không auto retry.
+
+Backend dùng Mongo users.create/unique username,email và bcrypt như tạo lẻ, auth_source LOCAL/ACTIVE/token_version0/created_by Admin. Không tạo/sync account NKS. 401/403 chặn account thiếu/hết quyền; recheck trong batch sau hash và trước trả, có thể đã lưu phần đầu khi quyền bị thu hồi hoặc mất kết nối. Chưa có transaction/rollback toàn batch; kiểm tra danh sách trước gửi lại khi không nhận kết quả. Rate limit10batch/15phút/tài khoản. Audit lỗi sau commit không làm mất acknowledgement của user đã tạo, event an toàn cho vận hành.
+
+CCCD: gỡ entry/form/update handler phía profile UI; giữ xem số/ngày/nơi cấp/ảnh hiện tại. Các chức năng avatar/thông tin cá nhân/mật khẩu và API NKS hiện có không thay đổi. Kiểm thử không tạo tài khoản doanh nghiệp hoặc cập nhật CCCD thật.
+
 ## 1. Mục tiêu
 
 Cung cấp đăng nhập JWT và vòng đời tài khoản do Admin quản lý. Hệ thống không có đăng ký công khai.
@@ -13,6 +25,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 - Khách truy cập `/` xem trang giới thiệu public trước khi đăng nhập; hệ thống chỉ mở form xác thực khi người dùng chọn đăng nhập tại `/login`.
 - Khi trình duyệt có tài khoản đã ghi nhớ, `/login` mặc định hiện avatar, “Xin chào” và tên hiển thị của tài khoản gần nhất, ẩn ô identifier và không hiện email. Icon chuyển tài khoản mở danh sách tên/avatar đã lưu và “Đăng nhập bằng tài khoản khác”; chọn tài khoản khác mở lại ô username/email. Đổi tài khoản xóa mật khẩu đang nhập; tài khoản đã lưu vẫn phải xác thực bằng mật khẩu, không lưu mật khẩu hoặc JWT vào localStorage.
 - Khi một route nội bộ yêu cầu xác thực nhưng chưa có phiên, Web chuyển tới `/login?returnTo=...`; đăng nhập thành công quay lại đúng route nội bộ hợp lệ. Không chấp nhận URL ngoài hệ thống, route không thuộc allowlist hoặc route Admin đối với User thường.
+- Hai lối vào mặc định từ trang chủ là `/documents` và `/ask`. User mở các đường dẫn đó. Admin mở `/admin/documents` và `/admin/ask` tương ứng, kể cả khi đã có phiên. Các liên kết chi tiết và chế độ xem chỉ định bằng query giữ nguyên đường dẫn đích.
 - Với `ADMIN_AUTH_DRIVER=local`, người dùng đăng nhập bằng username/password nội bộ và xem hồ sơ hiện tại.
 - Với `ADMIN_AUTH_DRIVER=nks`, mọi đăng nhập luôn kiểm tra username/email và password hash trong MongoDB trước. Chỉ khi cặp credential nội bộ không khớp mới fallback qua API NKS. Tài khoản chưa có record được tạo idempotent sau khi NKS xác thực thành công: identifier thuộc `NKS_ADMIN_IDENTIFIER` hoặc `NKS_ADMIN_IDENTIFIERS` nhận role `ADMIN`; identifier ngoài allowlist mặc định nhận role `USER` và phòng ban active có tên `NKS_DEFAULT_USER_DEPARTMENT_NAME` (vận hành hiện tại: Tài chính).
 - Sau login NKS trả `access_token`, backend gọi `POST /api/nks/user` bằng token đó để lấy hồ sơ hiện hành theo contract tham chiếu trong `bansaoprofile`. Token NKS không được trả cho frontend, lưu MongoDB hoặc ghi log. NKS từ chối login/profile thì không phát JWT nội bộ; NKS chấp nhận thì bản ghi local được đồng bộ `auth_source=NKS`, `status=ACTIVE` và tên hiển thị.

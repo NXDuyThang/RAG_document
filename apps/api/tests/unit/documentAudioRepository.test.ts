@@ -2,6 +2,15 @@ import { Db, MongoServerError, ObjectId } from "mongodb";
 import { MongoDocumentAudioRepository } from "../../src/infrastructure/mongodb/documentAudioRepository";
 import type { DocumentAudioRecord } from "../../src/domain/documentAudio/types";
 
+test("heartbeat extends only the matching active lease without overwriting section checkpoints", async () => {
+  const collection = { updateOne: jest.fn().mockResolvedValueOnce({ matchedCount: 1 }).mockResolvedValueOnce({ matchedCount: 0 }) };
+  const repo = new MongoDocumentAudioRepository({ collection: () => collection } as unknown as Db);
+  const now = new Date(), expires = new Date(now.getTime() + 10000), id = "64d000000000000000000001";
+  expect(await repo.renewLease(id, "generation", now, expires)).toBe(true);
+  expect(collection.updateOne).toHaveBeenCalledWith({ document_id: new ObjectId(id), id: "generation", status: { $in: ["PENDING", "PROCESSING"] }, lease_expires_at: { $gt: now } }, { $max: { lease_expires_at: expires } });
+  expect(await repo.renewLease(id, "stale", now, expires)).toBe(false);
+});
+
 test("Mongo audio uses a unique BSON document key and handles concurrent first-generation insertion", async () => {
   const collection = { createIndex: jest.fn(), insertOne: jest.fn().mockRejectedValue(new MongoServerError({ code: 11000, message: "duplicate" })) };
   const repo = new MongoDocumentAudioRepository({ collection: () => collection } as unknown as Db);

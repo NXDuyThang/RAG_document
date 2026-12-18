@@ -1,5 +1,45 @@
 # Phạm vi Demo 1
 
+### Giọng đọc và tăng tốc VieNeu — 2026-12-15
+
+Theo yêu cầu mới, mở các giọng Nano có sẵn và cho Admin chọn thêm giọng VieNeu Turbo CUDA nếu máy đã cài runtime CUDA, model và codec cục bộ. Nano CPU vẫn là giọng mặc định và là lựa chọn trên VPS CPU. Cả hai dùng chung hàng chờ, lifecycle và quyền tạo bản âm thanh hiện có. Xem F03 Audio và hướng dẫn scripts/vieneu.
+
+### Quản lý tài liệu và phản hồi — 2026-12-14
+
+Yêu cầu mới gồm năm phần triển khai lần lượt. Phần 1 cho Admin đặt và sửa ngày hiệu lực, ngày hết hạn của tài liệu, hiển thị trạng thái trên danh sách và chi tiết nội bộ theo F03. Các phần tiếp theo gồm thùng rác và khôi phục, theo dõi thay đổi và nhận thông báo, so sánh phiên bản, quản lý phản hồi và thống kê nguyên nhân AI trả lời chưa chính xác.
+
+### Lịch sử câu trả lời để hiểu hội thoại — 2026-12-14
+
+Yêu cầu mới nhất thay giới hạn remote planner chỉ nhận câu hỏi: khi RAG_PLANNER_INCLUDE_HISTORY_ANSWERS=true (default), gửi cả answer COMPLETED/CONVERSATION đã kiểm owner/session/ACL/phiên bản cho planner được chọn, kể cả OpenAI. Giữ cửa sổ default5lượt/budget6000ký tự, rút gọn có marker, không đoán phần bị cắt. History chỉ giải tham chiếu, generation luôn lấy bằng chứng mới theo quyền; không answer CATALOG/NO_CONTEXT/FAILED, không DB schema hoặc thêm modelcall nén lịch sử. Có thểfalse để chỉ gửi câu hỏi/trạng thái, chấp nhận hạn chế khi hỏi ý trong câu trả lời. Xem ADR-061.
+
+### Ảnh nhúng và PDF scan — 2026-12-13
+
+Theo yêu cầu mới nhất, ảnh nhúng DOCX chỉ giữ media_ref/MIME/vị trí/caption và ocr_applied=false/text rỗng; không gọi OCR cho ảnh, không đưa chữ trong ảnh vào raw text/blocks/embedding/RAG. Chữ gốc, bảng và bố cục Word vẫn trích xuất như trước. PdfTextExtractor tiếp tục dùng OCR provider hiện có cho trang scan/thiếu lớp text theo OCR_ENABLED/OCR_MIN_TEXT_CHARACTERS/OCR_MAX_PAGES; không tắt OCR toàn hệ thống. Parser DOCX phiên bản2.4.0-images-only. SemanticConverter bỏ image có media_ref docx- khi reindex canonical cũ, giữ OCR text pdf-page- của PDF scan. Không tự sửa DB hoặc chạy lại tài liệu thật.
+
+### Tăng tốc tạo âm thanh — 2026-12-05
+
+Yêu cầu mới nhất thay việc nạp/thoát model sau mọi phần của ADR-054: cho tái sử dụng một tiến trình VieNeu Nano CPU giữa các phần, mặc định giải phóng sau30giây không dùng, tối đa5phút theo cấu hình; đặt0 để về one-shot. FIFO/timeout/retry/abort/ACL/checkpoint/giới hạn playlist giữ nguyên. Không giảm steps, đổi model/giọng/seed, thêm GPU/package hoặc API Python; chỉ giao thức JSONL trên pipe riêng của Node. Xem ADR-055.
+
+### Âm thanh dài và tác vụ VieNeu ổn định — 2026-12-05
+
+Theo yêu cầu trực tiếp, giữ VieNeu Nano CPU hiện có, không thay SDK/model hoặc thêm engine. Mặc định900ký tự mỗi phần,1000phần và512MiB toàn playlist; timeout300giây/phần, retry tối đa2lần chỉ lỗi tiến trình/timeout, hàng chờ FIFO có giới hạn. Tách ưu tiên câu, seed42 cho kết quả ổn định hơn cùng text/voice/settings. Gia hạn lease trong lúc chờ/đọc, hủy khi mất lease/quyền hoặc tắt API, giữ checkpoint/playlist cũ và partial theo quy tắc hiện có. Không tự nối tiếp tác vụ sau restart hoặc xóa âm thanh cũ. Xem ADR-054.
+
+### Hoàn thiện hồ sơ và thao tác tài khoản/bản gửi — 2026-12-05
+
+Yêu cầu mới nhất thay cách hiển thị CCCD chỉ đọc trước đây: ẩn toàn bộ thẻ CCCD/ảnh/số/ngày/nơi cấp ở Hồ sơ cho cả hai vai trò, không xóa dữ liệu backend. Form gửi tài liệu mới của USER lấy phòng ban mặc định từ /auth/me hiện hành nếu phòng ban còn hoạt động; vẫn được chọn phòng ban khác, giữ phòng ban bản cũ khi sửa. Nút tạo tài khoản hàng loạt nằm cùng hàng tiêu đề Tài khoản, trên bộ lọc, xuống hàng rõ ràng trên mobile; dialog giữ trong main để dùng được khi menu đóng.
+
+### Thông báo và theo dõi bản gửi — 2026-12-05
+
+USER và ADMIN có chuông thông báo theo trạng thái hiện hành của tài liệu; Admin thấy bản chờ duyệt và tài liệu do mình tải, User thấy bản gửi của mình. Có số chưa đọc, phân trang, lưu dấu đã đọc MongoDB theo từng tài khoản, polling 30 giây khi tab hiển thị. Đây là hộp trạng thái mới nhất, không phải kho lịch sử sự kiện/email/push. Tách Tài liệu đã gửi / Duyệt tài liệu thành mục điều hướng. Bản đã duyệt vẫn theo dõi metadata khi PENDING/PROCESSING/FAILED nếu thỏa ACL cuối, nội dung/download/search/RAG vẫn giữ READY và quyền hiện có. Xem ADR-052.
+
+### Sửa TXT thất bại ở bước embedding — 2026-12-05
+
+Theo yêu cầu và lỗi tái hiện 45%, nhận diện lỗi vượt context của Ollama embedding; TXT/MD chia nhỏ riêng đoạn bị từ chối, giữ đủ ký tự, canonical/source metadata và vector riêng mỗi đoạn. Không truncate, đổi model/chiều vector, bỏ dữ liệu hoặc tự retry hàng loạt. Lỗi dịch vụ khác dừng với mã an toàn. Xem ADR-053.
+
+### Quản lý tài khoản hàng loạt và CCCD — 2026-12-04
+
+Admin tạo tài khoản LOCAL hàng loạt lưu MongoDB qua /users/bulk, tối đa50dòng, kết quả riêng từng tài khoản, không ghi đè tài khoản đã có. UI dán cột Excel/TSV, chọn role/phòng ban chung. Hồ sơ NKS ẩn cập nhật CCCD, vẫn xem thông tin hiện tại. Xem ADR-051/F01.
+
 ### Chỉ giữ VieNeu cho generation âm thanh — 2026-12-04
 
 Yêu cầu mới nhất thay phần lựa chọn nhiều engine trước đây: chỉ VieNeu tạo Audio Version. Bỏ ElevenLabs/Piper khỏi production factory, UI và cấu hình hiện hành; không fallback dịch vụ ngoài. Giữ nghe/tải các bản cũ theo quyền, không xóa dữ liệu. Xem ADR-050.
@@ -171,3 +211,15 @@ Theo ADR-031 và yêu cầu mới nhất, deployment hiện hành chỉ dùng El
 ### Bổ sung được người dùng xác nhận — 2026-11-30
 
 Cho phép OpenAI API riêng cho diễn giải ngữ cảnh Hỏi đáp theo ADR-042. Câu trả lời, embedding, tóm tắt và agent vẫn dùng Ollama; không gửi chunk/tệp/câu trả lời cũ cho OpenAI. Không thay đổi phạm vi công cụ, phân quyền hoặc liên kết toàn tài liệu.
+## Bổ sung nghiệm thu và quản trị — xác nhận 2026-12-06
+
+Thực hiện tuần tự ba sub-feature theo yêu cầu người dùng: nghiệm thu60 tình huống RAG với provider/model thực cấu hình, tài liệu công ty giả định và repository trong bộ nhớ (không ghi Atlas); cho owner ACTIVE sửa/gửi lại bản REJECTED với tệp thay thế tùy chọn, giữ cùng ID/version và lịch sử kiểm duyệt, quay lại PENDING_REVIEW; và màn hình nhật ký Admin chỉ đọc dữ liệu audit hiện có. Không huấn luyện LLM, không đổi công nghệ, không thêm OCR nâng cao hoặc liên kết dưới cấp tài liệu. Yêu cầu này thay giới hạn cũ chưa có resubmit. Không tự commit/push.
+## Gợi ý câu hỏi và giao diện đọc — xác nhận 2026-12-06
+
+Trong tab Hỏi đáp của tài liệu, tự tạo tối đa5 gợi ý bằng generation provider đang cấu hình từ chunk được phép đọc, thay mẫu cố định. Gợi ý dùng lại trong RAM theo phiên bản và TTL, không đưa nội dung vào dataset/training, không tự gửi câu hỏi hoặc ghi chat. Chọn gợi ý điền composer để người dùng gửi. Giữ phân quyền/READY và ngân sách nguồn/model. Gỡ nút chuyển thủ công sang nội dung trích xuất; vẫn tự fallback khi bản phân trang không tải được. Người dùng chỉ yêu cầu kiểm tra chia sẻ ngoài của tài liệu cá nhân/phòng ban, chưa yêu cầu thay chính sách hiện hành.
+## Đánh giá trong bubble — xác nhận 2026-12-06
+
+Đưa đánh giá câu trả lời vào ngay trong mỗi bubble assistant theo kiểu thumbs up/down, thay panel chung cuối hội thoại; giữ reason/comment và API/owner/upsert hiện có. Áp dụng USER/ADMIN và lịch sử. Câu hỏi tiếp theo về chia sẻ ngoài chỉ là yêu cầu tư vấn có nên sửa; đã đề xuất tách quyền đọc/chia sẻ công khai và Admin cho phép rõ ràng cho tài liệu hạn chế, chưa triển khai thay đổi chính sách hoặc thu hồi link thật.
+## Siết chia sẻ ngoài — xác nhận 2026-12-06, ADR-060
+
+Yêu cầu mới thay toàn bộ chính sách User tự publish/share-own trước đó: User chỉ chia sẻ nội bộ. Public management chỉ Admin, cần xác nhận công khai nguồn hiện tại; riêng tư/phòng ban không tự được công khai vì có quyền đọc. Legacy links thiếu stamp bị chặn khi chạy API mới và phải được duyệt/cấp URL mới. Nguồn/ACL/phiên bản hoặc quyền Admin duyệt thay đổi khiến link mất hiệu lực; anonymous read/media/download/audio kiểm cả sau I/O. Không tự xóa dữ liệu hoặc tự publish tài liệu. Thực hiện một sub-feature hardening chia sẻ.

@@ -32,6 +32,11 @@ export function splitTtsEntries(entries: Array<{ element_id: string | null; text
     let remaining = entry.text.trim();
     while (remaining.length > maxChars) {
       let end = remaining.lastIndexOf(" ", maxChars);
+      // Prefer a completed sentence in the latter half of the section. Avoid
+      // very short fragments while keeping transcript/source ownership intact.
+      const candidates = [...remaining.slice(0, maxChars + 1).matchAll(/[.!?…][”"')\]]*\s+/gu)];
+      const sentence = candidates.at(-1);
+      if (sentence && sentence.index! + sentence[0].trimEnd().length >= Math.floor(maxChars / 2)) end = sentence.index! + sentence[0].trimEnd().length;
       if (end <= 0) end = maxChars;
       // Never separate a UTF-16 surrogate pair.
       if (end > 0 && /[\uD800-\uDBFF]/u.test(remaining[end - 1]!)) end -= 1;

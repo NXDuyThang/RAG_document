@@ -8,4 +8,5 @@ module.exports = {
     '^@document-rag/contracts$': '<rootDir>/../../packages/contracts/src/index.ts',
   },
   testMatch: ['<rootDir>/tests/**/*.test.ts'],
+  testPathIgnorePatterns: ['/node_modules/', '/tests/live/'],
 };

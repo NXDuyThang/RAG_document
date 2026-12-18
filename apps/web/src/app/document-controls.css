@@ -1,0 +1,154 @@
+/* Typography for the reflowed reader. PDF pages, spreadsheets and editing keep their own styles. */
+.document-plain-reading, .document-reading-view .document-continuous-content {
+  box-sizing: border-box;
+  font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: clamp(1rem, .92rem + .25vw, 1.125rem);
+  line-height: 1.75;
+  font-weight: 400;
+  letter-spacing: normal;
+  max-width: 72ch;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.document-plain-reading { white-space: pre-wrap; padding: clamp(16px, 3vw, 32px); }
+.document-continuous-content > :is([data-block-type="paragraph"],[data-block-type="list"]) {
+  font-size: inherit !important;
+  line-height: inherit !important;
+  text-align: start !important;
+}
+.document-continuous-content > [data-block-type="heading"] {
+  font-weight: 650;
+  line-height: 1.42 !important;
+  text-wrap: balance;
+}
+.document-continuous-content > [data-block-type="paragraph"]:not([data-physical-line]) { margin-block-end: .8em !important; }
+.document-format-switch {
+  display: inline-flex; gap: 3px; padding: 4px; margin-block: 12px;
+  border-radius: 12px; background: var(--ws-canvas); border: 1px solid var(--ws-line);
+}
+.workspace .document-format-switch button {
+  background: transparent; border: 0; border-radius: 8px; color: var(--ws-text);
+  margin: 0; width: auto; min-height: 44px; padding: 8px 16px; font: 600 .92rem/1.4 "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.workspace .document-format-switch button[aria-pressed="true"] { background: var(--ws-surface); color: var(--theme-link); box-shadow: 0 1px 4px #17283d22; }
+.workspace .document-format-switch button:focus-visible { outline: 2px solid var(--ws-accent); }
+/* Keep the icon visible when compact view hides the text label. */
+.workspace .document-view-toggle button > .animated-icon { display:inline-flex; }
+.workspace .document-view-toggle button { min-height:44px; min-width:44px; }
+.workspace .document-view-toggle button:focus-visible { outline:2px solid currentColor; outline-offset:-4px; }
+@media(max-width:620px) {
+  .workspace .document-filter-toolbar { display:flex; gap:8px; flex-wrap:wrap; }
+  .workspace .document-filter-toolbar button { flex:1 1 7rem; min-height:44px; width:auto; }
+  .workspace .document-filter-toolbar button[type="submit"] { flex-grow:2; }
+}
+/* Search width depends on the navigation and the relation rail, not only the viewport. */
+.workspace .document-content-search { container-type:inline-size; }
+.workspace .document-content-search > form {
+  grid-template-columns:minmax(0,1fr) minmax(0,16rem) auto;
+  grid-auto-columns:auto;
+  gap:8px;
+}
+.workspace .document-content-search > form:has(.secondary) { grid-template-columns:minmax(0,1fr) minmax(0,16rem) auto auto; }
+.workspace .document-content-search > form :is(label,input,select) { min-width:0; width:100%; max-width:100%; box-sizing:border-box; }
+.workspace .document-content-search > form :is(input,select) { height:44px; margin-bottom:0; }
+html[data-theme] .workspace .document-content-search :is(form,.document-content-search-navigation) > button {
+  display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0; padding:0;
+}
+@container (max-width: 660px) {
+  .workspace .document-content-search > form,
+  .workspace .document-content-search > form:has(.secondary) { grid-template-columns:minmax(0,1fr) auto; padding:10px; }
+  .workspace .document-content-search > form:has(.secondary) { grid-template-columns:minmax(0,1fr) auto auto; }
+  .workspace .document-content-search-query { grid-column:1 / -1; }
+}
+.workspace .doc-upload { margin-top:1rem; border:1px solid var(--ws-line); border-radius:12px; padding:0 14px; }
+.workspace .doc-upload summary { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:48px; font-weight:600; color:var(--theme-link); }
+.workspace .doc-upload summary::-webkit-details-marker { display:none; }
+.workspace .doc-upload summary::after { content:""; width:7px; height:7px; margin-left:auto; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); }
+.workspace .doc-upload[open] summary::after { transform:rotate(225deg); }
+.workspace .doc-upload[open] { padding-bottom:14px; }
+.workspace .document-version-dialog h3 { margin:0 0 .65rem; font-size:1.05rem; }
+.workspace .document-version-dialog section label { display:grid; flex:1 1 9rem; min-width:0; gap:.4rem; margin:0; }
+.workspace .document-version-dialog section select { width:100%; min-width:0; min-height:44px; }
+.workspace .document-version-dialog section > div { align-items:end; }
+.workspace .document-version-dialog .document-version-list button,
+.workspace .document-version-dialog .document-version-heading button { display:grid; place-items:center; width:44px; height:44px; flex:none; padding:0; margin:0; }
+@media(max-width:600px) {
+  .workspace .document-version-dialog { padding:1rem; }
+  .workspace .document-version-dialog section label { flex:1 1 7rem; }
+  .workspace .doc-admin-heading .document-processing-status { min-width:0; }
+}
+/* The page toolbar stays separate from the modes that switch document content. */
+html[data-theme] .workspace .doc-tools {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+html[data-theme] .workspace .doc-tools .document-detail-actions { align-items: center; gap: 6px; margin-left: auto; }
+html[data-theme] .workspace .doc-tools > a,
+html[data-theme] .workspace .doc-tools .document-detail-actions > button,
+html[data-theme] .workspace .doc-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  flex: none; width: auto; height: 42px; min-height: 42px; margin: 0; padding: 0 13px;
+  background: var(--ws-surface); border: 1px solid var(--ws-line); border-radius: 11px;
+  color: var(--ws-text); text-decoration: none; font: inherit; font-size: .89rem; font-weight: 600;
+  cursor: pointer; box-shadow: 0 1px 2px #0f172908;
+}
+html[data-theme] .workspace .doc-tools > a { padding-inline: 6px; background: transparent; border-color: transparent; box-shadow: none; color: var(--ws-muted); }
+html[data-theme] .workspace .doc-tools .document-detail-actions > button:not(.doc-download) { width: 42px; padding: 0; }
+html[data-theme] .workspace .doc-tools .document-detail-actions > button.doc-download {
+  background: #235ddd; color: white; border-color: #235ddd; margin-left: 5px;
+}
+html[data-theme] .workspace .doc-tools .document-detail-actions > button.doc-download:hover:not(:disabled) { background: #174ab9; color: white; }
+html[data-theme] .workspace .doc-tools .document-detail-actions > button:is(:hover,[aria-pressed=true]):not(:disabled),
+html[data-theme] .workspace .doc-secondary:is(:hover,[aria-expanded=true]):not(:disabled),
+html[data-theme] .workspace .doc-tools > a:hover {
+  color: var(--theme-link); border-color: var(--ws-accent); background: var(--ws-raised);
+}
+.workspace :is(.doc-tools,.doc-admin-heading,.doc-modes) :is(button,a):focus-visible,
+.workspace .doc-secondary:focus-visible { outline: 3px solid var(--ws-accent); outline-offset: 2px; }
+.workspace :is(.doc-tools,.doc-modes,.doc-admin-heading) button:disabled { opacity: .55; cursor: not-allowed; }
+.doc-admin-heading { min-width: 0; overflow-wrap: anywhere; }
+.doc-reader-heading { padding: 24px 26px 0; }
+.doc-reader-heading p { font-size: .94rem; color: var(--ws-muted); margin-block: 8px; }
+.workspace .doc-admin-heading h1 { color: var(--ws-text); font-size: clamp(1.22rem, 2.1vw, 1.7rem); line-height: 1.28; letter-spacing: -.025em; margin: 10px 0; }
+.doc-admin-meta, .doc-meta-actions, .doc-version-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.doc-admin-meta, .doc-meta-actions { justify-content: space-between; }
+.doc-admin-meta > span { color: var(--ws-muted); font-size: .83rem; font-weight: 600; }
+.workspace .doc-admin-meta .document-processing-status { width: auto; margin: 0; min-width: 0; }
+.doc-admin-meta .document-processing-status:not(.is-processing) .document-processing-percent { display: none; }
+.doc-version-actions { margin-left: auto; }
+.doc-modes { display: flex; gap: 4px; margin: 16px 0; border-bottom: 1px solid var(--ws-line); }
+.document-view-page > .doc-modes { padding-inline: 20px; margin-bottom: 0; }
+html[data-theme] .workspace .doc-modes button {
+  flex: 0 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 0; min-height: 48px; width: auto; margin: 0 0 -1px; padding: 10px 15px;
+  font: inherit; font-size: .91rem; font-weight: 600; background: transparent;
+  color: var(--ws-muted); border: 0; border-bottom: 3px solid transparent; border-radius: 9px 9px 0 0;
+  cursor: pointer; box-shadow: none; white-space: nowrap;
+}
+html[data-theme] .workspace .doc-modes button:hover:not(:disabled) { background: var(--ws-raised); color: var(--ws-text); }
+html[data-theme] .workspace .doc-modes button[aria-selected=true] { color: var(--theme-link); border-bottom-color: currentColor; background: color-mix(in srgb, var(--theme-link) 8%, transparent); }
+@media (max-width: 1060px) {
+  html[data-theme] .workspace .doc-modes button { padding-inline: 8px; }
+}
+@media (max-width: 780px) {
+  .workspace .doc-reader-heading { padding: 16px 16px 0; }
+  .workspace .doc-modes { margin-top: 12px; gap: 0; padding-inline: 0; }
+  .workspace .document-view-page > .doc-modes { margin-inline: 8px; }
+  html[data-theme] .workspace .doc-modes button {
+    flex: 1 1 0; flex-direction: column; gap: 5px; padding: 9px 0;
+    font-size: clamp(.63rem, 2.85vw, .81rem); line-height: 1.22; white-space: normal;
+  }
+  html[data-theme] .workspace .doc-version-actions { margin-left: 0; }
+}
+@media (max-width: 600px) {
+  html[data-theme] .workspace .doc-tools > a span:not(.animated-icon),
+  html[data-theme] .workspace .doc-tools .document-detail-actions > button.doc-download > span:not(.animated-icon) { display: none; }
+  html[data-theme] .workspace .doc-tools > a, html[data-theme] .workspace .doc-tools .document-detail-actions > button,
+  html[data-theme] .workspace .doc-tools .document-detail-actions > button:not(.doc-download) { width: 44px; min-height: 44px; padding: 0; margin: 0; }
+  html[data-theme] .workspace .doc-tools { margin-bottom: 10px; }
+  html[data-theme] .workspace .doc-version-actions .doc-secondary { padding: 0 10px; font-size: .82rem; min-height: 44px; }
+}

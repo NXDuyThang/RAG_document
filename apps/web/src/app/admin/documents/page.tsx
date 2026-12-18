@@ -1,6 +1,9 @@
 "use client";
+import { Trash } from "../../../components/DocumentWorkflows";
+import { ValidityBadge, ValidityFields } from "../../../components/DocumentValidity";
 
 import AnimatedIcon from "../../../components/AnimatedIcon";
+import DocumentReloadButton from "../../../components/DocumentReloadButton";
 import WorkspaceFormDialog from "../../../components/WorkspaceFormDialog";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
@@ -19,7 +22,7 @@ import { notifyDocumentsChanged } from "../../../components/documentEvents";
 import { requestDocumentUpload } from "../../../components/documentUpload";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { id: string; title: string; status: string; processing_progress?: ProcessingProgressDto | null; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string }
+interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null; id: string; title: string; status: string; processing_progress?: ProcessingProgressDto | null; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 
 function MultiSelect({ name, options, disabled }: { name: string, options: {id: string, label: string}[], disabled: boolean }) {
@@ -164,7 +167,8 @@ export default function AdminDocumentsPage() {
     setUploadError("");
     setUploadProgress(0);
     const formTarget = event.currentTarget; 
-    const form = new FormData(formTarget); 
+    const form = new FormData(formTarget);
+    for (const field of ["valid_from", "valid_until"]) if (!form.get(field)) form.delete(field);
     
     try { 
       await requestDocumentUpload(`${apiBase}/documents`, token, form, setUploadProgress);
@@ -191,13 +195,13 @@ export default function AdminDocumentsPage() {
   }
 
   async function remove(id: string) { 
-    if (!confirm("Bạn có chắc muốn xóa tài liệu này? Mọi dữ liệu (file gốc, nội dung trích xuất) sẽ bị xóa.")) return; 
+    if (!confirm("Chuyển tài liệu vào thùng rác? Liên kết công khai sẽ bị thu hồi. Bạn có thể khôi phục tài liệu sau.")) return;
     try { 
-      await request(`/documents/${id}`, { method: "DELETE" }); 
+      await request(`/documents/${id}/trash`, { method: "POST" });
       await loadDocuments();
       notifyDocumentsChanged();
     } catch { 
-      setError("Không thể xóa tài liệu."); 
+      setError("Không thể chuyển vào thùng rác. Chỉ áp dụng cho tài liệu đã xử lý xong hoặc thất bại.");
     } 
   }
 
@@ -207,24 +211,31 @@ export default function AdminDocumentsPage() {
 
   return (
     <AdminLayout
-      title="Tài liệu"
-      count={filters.personalView ? undefined : meta.total}
+      title="Kho tài liệu"
       activePath="/admin/documents"
-      sidebarAction={
-        <button className="primary-btn" onClick={() => { setUploadError(""); setIsUploadOpen(true); }}>
-          <AnimatedIcon name="upload" size={20} />
-          Tải tài liệu lên
-        </button>
-      }
+      hideTitle
     >
-      <div className="document-list-page">
-        <div className="submission-actions"><a className="primary-btn" href="/admin/documents/submissions">Duyệt tài liệu người dùng gửi</a></div>
+      <div className="document-list-page admin-workspace-page admin-library">
+        <header className="admin-page-intro">
+          <div className="admin-page-title">
+            <span className="admin-page-icon"><AnimatedIcon name="folder" size={25} /></span>
+            <div><h1>Kho tài liệu</h1><p>Tìm, phân loại và quản lý tài liệu nội bộ.</p></div>
+          </div>
+          <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setIsUploadOpen(true); }}>
+            <AnimatedIcon name="upload" size={19} />Tải tài liệu lên
+          </button>
+        </header>
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
+        <Trash key={meta.total} onChange={() => { void loadDocuments(); notifyDocumentsChanged(); }} />
         {error && !isUploadOpen && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {filters.personalView ? <RecentlyOpenedDocuments admin view={filters.personalView} /> : <>
-        {!listBusy && documents.length === 0 && !error && <p className="document-empty">Không có tài liệu phù hợp với bộ lọc.</p>}
-        <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
+        <div className="admin-library-results">
+          <h2>Danh sách tài liệu <span className="admin-count" aria-live="polite">{meta.total.toLocaleString("vi-VN")}</span></h2>
+          <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
+        </div>
+        {listBusy && documents.length === 0 && <p className="admin-page-empty" role="status">Đang tải tài liệu…</p>}
+        {!listBusy && documents.length === 0 && !error && <div className="admin-page-empty"><AnimatedIcon name="search" size={26} /><p>Không có tài liệu phù hợp với bộ lọc.</p></div>}
         {viewMode === "grid" && <div className="grid-view">
           {documents.map((item) => {
           const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);
@@ -233,30 +244,27 @@ export default function AdminDocumentsPage() {
             <div className="card" key={item.id}>
               <div className="card-actions">
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
-                {item.status === "FAILED" && (
-                  <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại">
-                    <AnimatedIcon name="reload" size={20} />
-                  </button>
-                )}
-                <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa">
+                <button className="icon-btn" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}>
                   <AnimatedIcon name="trash" size={20} />
                 </button>
               </div>
               <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/admin/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
+              <ValidityBadge period={item.validity} />
               <div className="card-meta">
                 <span>{item.document_code || "Không có mã"}</span>
                 <DocumentProcessingStatus status={item.status} progress={item.processing_progress} />
+                {item.status === "FAILED" && <DocumentReloadButton onReload={() => retry(item.id)} label="Xử lý lại" busyLabel="Đang gửi…" ariaLabel={`Xử lý lại ${item.title}`} />}
               </div>
             </div>
           );
           })}
         </div>}
-        {viewMode === "list" && documents.length > 0 && <div className="document-list-view">
+        {viewMode === "list" && documents.length > 0 && <div className="document-list-view" role="region" aria-label="Danh sách tài liệu" tabIndex={0}>
           <table>
             <thead><tr><th>Tên tài liệu</th><th>Danh mục</th><th>Phòng ban</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Trạng thái</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
             <tbody>{documents.map((item) => <tr key={item.id}>
-              <td><a href={`/admin/documents/${item.id}`}>{item.title}</a><small>{item.document_code || "Không có mã"}</small></td>
+              <td><a href={`/admin/documents/${item.id}`}>{item.title}</a><small>{item.document_code || "Không có mã"}</small><ValidityBadge period={item.validity} /></td>
               <td>{documentMasterDataPresentation(item.category_id, categories)}</td>
               <td>{documentMasterDataPresentation(item.department_id, departments)}</td>
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
@@ -265,13 +273,13 @@ export default function AdminDocumentsPage() {
               <td><DocumentProcessingStatus status={item.status} progress={item.processing_progress} /></td>
               <td><div className="document-list-actions">
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
-                {item.status === "FAILED" && <button className="icon-btn" onClick={() => void retry(item.id)} title="Xử lý lại" aria-label={`Xử lý lại ${item.title}`}><AnimatedIcon name="reload" size={20} /></button>}
-                <button className="icon-btn" onClick={() => void remove(item.id)} title="Xóa" aria-label={`Xóa ${item.title}`}><AnimatedIcon name="trash" size={20} /></button>
+                {item.status === "FAILED" && <DocumentReloadButton onReload={() => retry(item.id)} label="Xử lý lại" busyLabel="Đang gửi…" ariaLabel={`Xử lý lại ${item.title}`} />}
+                <button className="icon-btn" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}><AnimatedIcon name="trash" size={20} /></button>
               </div></td>
             </tr>)}</tbody>
           </table>
         </div>}
-        <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)} · {meta.total} tài liệu</span><div><button type="button" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trước</button><button type="button" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Sau</button></div></nav>
+        <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)}</span><div><button type="button" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}><AnimatedIcon name="arrow" direction="left" size={16} />Trước</button><button type="button" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Sau<AnimatedIcon name="arrow" size={16} /></button></div></nav>
         </>}
       </div>
 
@@ -283,6 +291,7 @@ export default function AdminDocumentsPage() {
               <input type="text" value={INITIAL_DOCUMENT_VERSION} readOnly aria-readonly="true" aria-describedby="upload-initial-version-hint" />
             </label>
             <p id="upload-initial-version-hint">Phiên bản đầu tiên tự động là {INITIAL_DOCUMENT_VERSION}.</p>
+            <ValidityFields />
             {uploadError && <p className="error" role="alert">{uploadError}</p>}
             {error && <p className="error" role="alert">{error}</p>}
             

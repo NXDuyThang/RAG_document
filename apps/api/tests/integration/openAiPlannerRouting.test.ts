@@ -2,9 +2,9 @@ import request from "supertest";
 import { ragFixture } from "../helpers/ragFixture";
 import type { LlmRequest } from "../../src/infrastructure/ollama/LlmProvider";
 
-async function fixture() {
+async function fixture(includeHistoryAnswers = false) {
   const complete = jest.fn(async (_input: LlmRequest) => JSON.stringify({ action: "query_documents", question: "Thời hạn nộp hồ sơ", scope: "current", sources: [] }));
-  const f = await ragFixture(100, false, true, { llm: { complete }, provider: "openai", model: "remote-test", timeoutMs: 1000, maxOutputTokens: 512, includeHistoryAnswers: false });
+  const f = await ragFixture(100, false, true, { llm: { complete }, provider: "openai", model: "remote-test", timeoutMs: 1000, maxOutputTokens: 512, includeHistoryAnswers });
   const ask = (question: string, token = f.userAToken, ids = [f.repository.documents[0]!.id]) => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question, session_id: "remote-routing", filters: { document_ids: ids } });
   return { ...f, complete, ask };
 }
@@ -64,4 +64,28 @@ test("a repeated request cannot create a second session or disclose previous ans
     expect(call.userPrompt).not.toContain("Thời hạn là năm ngày làm việc.");
     expect(JSON.parse(call.userPrompt).history.every((row: object) => !("answer" in row))).toBe(true);
   }
+});
+
+
+test('remote interpretation reads prior answers to resolve a point, while generation reuses current document evidence',async()=>{
+ const f=await fixture(true);const topic='Những bước nào được thực hiện khi tải tệp lên?';
+ f.repository.chunks[0]!.content='Giai đoạn hai kiểm tra metadata, kiểu MIME, định dạng và dung lượng tệp.';
+ const previous='1. Tiếp nhận tệp.\n2. Kiểm tra metadata, kiểu MIME và dung lượng.';
+ f.llm.complete.mockResolvedValueOnce(JSON.stringify({status:'COMPLETED',answer:previous,citation_keys:['C1']}));
+ expect((await f.ask(topic)).body.data.status).toBe('COMPLETED');
+ f.complete.mockClear();f.llm.complete.mockClear();
+ f.complete.mockResolvedValueOnce(JSON.stringify({action:'query_documents',question:'Giải thích kiểm tra metadata, kiểu MIME và dung lượng khi tải tệp',scope:'current',sources:[]}));
+ const response=await f.ask('Giải thích ý thứ hai trong câu trả lời vừa rồi');
+ expect(response.body.data).toMatchObject({status:'COMPLETED',session_id:'remote-routing'});
+ expect(JSON.parse(f.complete.mock.calls[0]![0].userPrompt).history.at(-1).answer).toBe(previous);
+ const generation=f.llm.complete.mock.calls[0]![0];expect(generation.userPrompt).toContain('kiểm tra metadata');expect(generation.userPrompt).toContain(f.repository.chunks[0]!.content);
+ expect(generation.userPrompt).not.toContain(previous); // History is not generation evidence.
+ expect(response.body.data.citations[0].document_id).toBe(f.repository.documents[0]!.id);
+});
+
+test('a revoked historical source never reaches the remote interpreter with its previous answer',async()=>{
+ const f=await fixture(true);await f.ask('Hồ sơ trong tài liệu này phải nộp lúc nào?');
+ f.complete.mockClear();f.llm.complete.mockClear();f.repository.documents[0]!.status='FAILED';
+ const response=await f.ask('Giải thích ý thứ hai');expect(response.body.data.status).toBe('NO_CONTEXT');
+ expect(f.complete).not.toHaveBeenCalled();expect(f.llm.complete).not.toHaveBeenCalled();
 });

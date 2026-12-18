@@ -2,6 +2,10 @@ import { explicitlyRequestsAnotherDocument, matchesSelectedDocumentReference } f
 
 const document = { id: "doc", title: "Người lái đò sông Đà", document_code: "NLDSD" };
 
+test.each(["Tóm lược tài liệu thành đoạn văn", "Tóm tắt tài liệu này bằng một đoạn văn", "Tóm lược văn bản đang mở dưới dạng đoạn văn"])("format instructions are not another document: %s", question => {
+  expect(explicitlyRequestsAnotherDocument(question, document)).toBe(false);
+});
+
 test.each(["Tóm tắt tài liệu AI", "Tóm tắt tài liệu này và tài liệu AI", "So sánh văn bản này với văn bản ND367", "Tài liệu AI có nội dung gì?", "Tóm tắt tài liệu khác", "Tóm tắt tài liệu ‘AI’ cho tôi"])("detects an explicit source outside the selection without a catalog lookup: %s", (question) => {
   expect(explicitlyRequestsAnotherDocument(question, document)).toBe(true);
 });

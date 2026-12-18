@@ -29,4 +29,8 @@ export class MongoDocumentAudioRepository implements DocumentAudioRepository {
   async remove(documentId: string, generationId: string, now: Date) {
     return (await this.collection.deleteOne({ document_id: new ObjectId(documentId), id: generationId, status: "PROCESSING", lease_expires_at: { $gt: now } })).deletedCount === 1;
   }
+  async renewLease(documentId: string, generationId: string, now: Date, expiresAt: Date) {
+    const result = await this.collection.updateOne({ document_id: new ObjectId(documentId), id: generationId, status: { $in: ["PENDING", "PROCESSING"] }, lease_expires_at: { $gt: now } }, { $max: { lease_expires_at: expiresAt } });
+    return result.matchedCount === 1;
+  }
 }

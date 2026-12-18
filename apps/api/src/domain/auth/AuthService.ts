@@ -3,7 +3,8 @@ import jwt, { JwtPayload } from "jsonwebtoken";
 import { createHash, randomUUID } from "crypto";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "../../common/errors/httpErrors";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
-import type { Role, UserStatus } from "@document-rag/contracts";
+import type { BulkUsersResponse, Role, UserStatus } from "@document-rag/contracts";
+import { toUserDto } from "./types";
 import type { AdminAuthProvider, AuditRepository, DepartmentRepository, ExternalAccountProfile, ExternalCccdUpdate, ExternalProfileUpdate, UserListFilter, UserRecord, UserRepository } from "./types";
 
 export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number; defaultUserDepartmentName?: string }
@@ -128,13 +129,53 @@ export class AuthService {
   }
 
   async createUser(input: CreateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {
+    const created = await this.insertLocalUser(input, actor);
+    await this.auditUserCreated(created.id, actor.id, requestId);
+    return created;
+  }
+
+  private async insertLocalUser(input: CreateUserInput, actor: UserRecord, beforeWrite?: () => Promise<void>): Promise<UserRecord> {
     await this.validateDepartment(input.role, input.department_id);
     if (await this.users.findByUsername(input.username)) throw new ConflictError("Tên đăng nhập đã tồn tại");
     const now = new Date();
     const { password, ...safeInput } = input;
-    const created = await this.users.create({ ...safeInput, password_hash: await bcrypt.hash(password, this.config.bcryptRounds), status: "ACTIVE", auth_source: "LOCAL", token_version: 0, created_by: actor.id, created_at: now, updated_at: now });
-    await this.audits.write({ actor_user_id: actor.id, action: "USER_CREATED", resource_type: "USER", resource_id: created.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
-    return created;
+    const password_hash = await bcrypt.hash(password, this.config.bcryptRounds);
+    await beforeWrite?.();
+    return this.users.create({ ...safeInput, password_hash, status: "ACTIVE", auth_source: "LOCAL", token_version: 0, created_by: actor.id, created_at: now, updated_at: now });
+  }
+
+  private auditUserCreated(id: string, actorId: string, requestId: string) {
+    return this.audits.write({ actor_user_id: actorId, action: "USER_CREATED", resource_type: "USER", resource_id: id, request_id: requestId, outcome: "SUCCESS", created_at: new Date() });
+  }
+
+  async createUsersBulk(inputs: CreateUserInput[], actor: UserRecord, requestId: string): Promise<BulkUsersResponse["data"]> {
+    const tokenVersion = actor.token_version;
+    const checkActor = async () => {
+      const current = await this.users.findById(actor.id);
+      if (!current || current.status !== "ACTIVE" || current.token_version !== tokenVersion) throw new UnauthenticatedError();
+      if (current.role !== "ADMIN") throw new ForbiddenError();
+    };
+    await checkActor();
+    const results: BulkUsersResponse["data"]["results"] = [];
+    for (const [index, input] of inputs.entries()) {
+      await checkActor();
+      let created: UserRecord;
+      try {
+        created = await this.insertLocalUser(input, actor, async () => { await checkActor(); await this.validateDepartment(input.role, input.department_id); });
+      } catch (error) {
+        if (error instanceof UnauthenticatedError || error instanceof ForbiddenError) throw error;
+        const status = error instanceof ConflictError ? "CONFLICT" : error instanceof ValidationError ? "INVALID" : "FAILED";
+        results.push({ row: index + 1, status, message: status === "CONFLICT" ? "Tên đăng nhập hoặc email đã tồn tại." : status === "INVALID" ? "Phòng ban phải tồn tại và đang hoạt động; tài khoản User cần có phòng ban." : "Chưa xác nhận được kết quả lưu. Kiểm tra danh sách trước khi thử lại." });
+        continue;
+      }
+      // A completed database write remains a success even if the audit sink is unavailable.
+      try { await this.auditUserCreated(created.id, actor.id, requestId); }
+      catch { console.error(JSON.stringify({ event: "bulk_user_audit_failed", request_id: requestId, row: index + 1 })); }
+      results.push({ row: index + 1, status: "CREATED", user: toUserDto(created) });
+    }
+    const created_count = results.filter(item => item.status === "CREATED").length;
+    await checkActor();
+    return { created_count, failed_count: results.length - created_count, results };
   }
 
   async updateUser(id: string, input: UpdateUserInput, actor: UserRecord, requestId: string): Promise<UserRecord> {

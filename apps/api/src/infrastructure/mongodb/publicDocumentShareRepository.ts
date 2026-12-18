@@ -1,7 +1,8 @@
 import { Db, MongoServerError, ObjectId } from "mongodb";
-import type { PublicDocumentShareRecord, PublicDocumentShareRepository } from "../../domain/publicShares/types";
+import type { PublicDocumentShareRecord, PublicDocumentShareRepository, PublicShareApproval } from "../../domain/publicShares/types";
 
 interface ShareDoc {
+  publication?: PublicShareApproval;
   _id: ObjectId;
   document_id: ObjectId;
   token_hash: string;
@@ -20,6 +21,7 @@ interface ShareDoc {
 
 const oid = (value: string) => ObjectId.isValid(value) ? new ObjectId(value) : null;
 const from = (share: ShareDoc): PublicDocumentShareRecord => ({
+  publication: share.publication,
   id: share._id.toHexString(),
   document_id: share.document_id.toHexString(),
   token_hash: share.token_hash,
@@ -61,18 +63,18 @@ export class MongoPublicDocumentShareRepository implements PublicDocumentShareRe
     const query = creatorId ? { created_by: creatorId } : {};
     return (await this.shares.find(query).sort({ created_at: -1, _id: -1 }).limit(limit).toArray()).map(from);
   }
-  async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload) {
+  async createActive(documentId: string, tokenHash: string, shortCode: string, actorId: string, createdAt: Date, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload, publication?: PublicShareApproval) {
     const document_id = oid(documentId); const created_by = oid(actorId); if (!document_id || !created_by) return null;
-    const share: ShareDoc = { _id: new ObjectId(), document_id, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, expires_at: expiresAt, created_by, created_at: createdAt };
+    const share: ShareDoc = { _id: new ObjectId(), document_id, token_hash: tokenHash, short_code: shortCode, active: true, allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, expires_at: expiresAt, created_by, created_at: createdAt, ...(publication ? { publication } : {}) };
     try { await this.shares.insertOne(share); return from(share); }
     catch (error) { if (error instanceof MongoServerError && error.code === 11000) return null; throw error; }
   }
-  async updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload) {
+  async updateActive(documentId: string, allowDownload: boolean, expiresAt?: Date, allowAudio = false, allowAudioDownload = false, allowOriginalView = allowDownload, publication?: PublicShareApproval, expectedShareId?: string) {
     const document_id = oid(documentId); if (!document_id) return null;
-    const grants = { allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload };
+    const grants = { allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, ...(publication ? { publication } : {}) };
     const update = expiresAt ? { $set: { ...grants, expires_at: expiresAt } } : { $set: grants, $unset: { expires_at: "" as const } };
-    const share = await this.shares.findOneAndUpdate({ document_id, active: true }, update, { returnDocument: "after" });
+    const share = await this.shares.findOneAndUpdate({ document_id, active: true, ...(expectedShareId ? { _id: new ObjectId(expectedShareId) } : {}) }, update, { returnDocument: "after" });
     return share ? from(share) : null;
   }
-  async revokeActive(documentId: string, actorId: string, revokedAt: Date) { const document_id = oid(documentId); const revoked_by = oid(actorId); if (!document_id || !revoked_by) return false; const result = await this.shares.updateOne({ document_id, active: true }, { $set: { active: false, revoked_by, revoked_at: revokedAt } }); return result.modifiedCount === 1; }
+  async revokeActive(documentId: string, actorId: string, revokedAt: Date, expectedShareId?: string) { const document_id = oid(documentId); const revoked_by = oid(actorId); if (!document_id || !revoked_by) return false; const result = await this.shares.updateOne({ document_id, active: true, ...(expectedShareId ? { _id: new ObjectId(expectedShareId) } : {}) }, { $set: { active: false, revoked_by, revoked_at: revokedAt } }); return result.modifiedCount === 1; }
 }

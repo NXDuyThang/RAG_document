@@ -1,0 +1,21 @@
+.prompts { width:100%; min-width:0; text-align:left; }
+.prompts p { color:var(--ws-muted); font-size:.89rem; line-height:1.55; }
+.prompts ul { margin:16px 0 0; padding:0; list-style:none; }
+.prompts li { margin:0; padding:0; }
+.prompts li + li { border-top:1px solid var(--ws-line); }
+.prompts li button {
+  display:grid; grid-template-columns:20px minmax(0,1fr) 18px; gap:14px; align-items:center;
+  width:100%; min-height:56px; padding:14px 2px; margin:0; border:0; border-radius:0;
+  background:transparent; box-shadow:none; color:var(--theme-link); cursor:pointer;
+  font:inherit; font-size:1rem; line-height:1.55; text-align:left;
+}
+.text { color:var(--ws-text); overflow-wrap:anywhere; white-space:normal; }
+.prompts button > svg { color:var(--ws-muted); }
+.prompts button:is(:hover,:focus-visible):not(:disabled) :is(.text,svg) { color:var(--theme-link); }
+.prompts button:hover:not(:disabled) .text { text-decoration:underline; text-underline-offset:4px; }
+.prompts button:focus-visible { outline:2px solid var(--ws-accent); outline-offset:3px; border-radius:6px; }
+.prompts button:disabled { opacity:.55; cursor:default; }
+@media(max-width:600px) {
+  .prompts li button { gap:10px; font-size:.95rem; padding-block:13px; }
+  .prompts ul { margin-top:10px; }
+}

@@ -1,9 +1,10 @@
 "use client";
 
+import { readDocumentResource } from "./documentResource";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { StructuredElementDto, StructuredElementStyleDto } from "@document-rag/contracts";
 import { normalizedPresentationRows } from "./structuredTablePresentation";
-import { forceLeftAlignedStyle } from "./documentPresentation";
+import { documentImageText, forceLeftAlignedStyle } from "./documentPresentation";
 import { classifyExtractedTable, extractedBlockStyle, extractedSourceStyle, type ExtractedTableRole } from "./extractedContentPresentation";
 export { hasAdjacentPreviousTable, normalizedPresentationRows } from "./structuredTablePresentation";
 export { forceLeftAlignedStyle, usesLeftAlignedDocumentPresentation } from "./documentPresentation";
@@ -56,34 +57,32 @@ export function structuredTextHtml(element: Pick<StructuredElementDto, "text" | 
 }
 
 export function AuthenticatedDocumentImage({ apiBase, documentId, element, token, forceLeftAlign = false }: { apiBase: string; documentId: string; element: StructuredElementDto; token: string; forceLeftAlign?: boolean }) {
-  const [source, setSource] = useState<string>();
-  const [failed, setFailed] = useState(false);
+  const imageText=documentImageText(element);
+  const [attempt,setAttempt]=useState(0);
+  const key=[apiBase,documentId,element.media_ref,token,attempt].join(':');
+  const [result,setResult]=useState<{key:string;source?:string;failed?:boolean}>();
+  const source=result?.key===key?result.source:undefined;
+  const failed=result?.key===key&&result.failed;
   useEffect(() => {
-    if (!element.media_ref || !token) return;
-    let active = true;
-    let objectUrl: string | undefined;
-    setFailed(false);
-    setSource(undefined);
-    void fetch(`${apiBase}/documents/${documentId}/media/${encodeURIComponent(element.media_ref)}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Image unavailable");
-        objectUrl = URL.createObjectURL(await response.blob());
-        if (active) setSource(objectUrl); else URL.revokeObjectURL(objectUrl);
-      })
-      .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [apiBase, documentId, element.media_ref, token]);
+    const controller=new AbortController();let objectUrl:string|undefined;
+    if (!element.media_ref || !token) {setResult({key,failed:true});return()=>controller.abort();}
+    void readDocumentResource(apiBase+'/documents/'+documentId+'/media/'+encodeURIComponent(element.media_ref),{headers:{authorization:'Bearer '+token},signal:controller.signal},async response=>{
+      const blob=await response.blob();if(!blob.type.startsWith('image/'))throw Error('Invalid image');return blob;
+    }).then(blob=>{if(!controller.signal.aborted){objectUrl=URL.createObjectURL(blob);setResult({key,source:objectUrl});}})
+      .catch(()=>{if(!controller.signal.aborted)setResult({key,failed:true});});
+    return()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[apiBase,documentId,element.media_ref,key,token]);
 
   return <figure style={{ margin: forceLeftAlign ? "16px 0" : "16px auto", maxWidth: "100%", textAlign: forceLeftAlign ? "left" : "center" }}>
     {source ? <>
       {/* Authenticated blob URLs cannot use the Next image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={source} alt={element.caption || "Ảnh trong tài liệu"} style={{ display: "block", maxWidth: "100%", height: "auto", margin: forceLeftAlign ? 0 : "0 auto" }} />
+      <img src={source} onError={()=>setResult({key,failed:true})} alt={element.caption || "Ảnh trong tài liệu"} style={{ display: "block", maxWidth: "100%", height: "auto", margin: forceLeftAlign ? 0 : "0 auto" }} />
     </>
-      : <div role={failed ? "alert" : "status"} style={{ padding: "24px", color: "#64748b", background: "#f8fafc" }}>{failed ? "Không thể tải ảnh trong tài liệu." : "Đang tải ảnh…"}</div>}
-    {(element.caption || element.text) && <figcaption style={{ marginTop: "8px", color: "#475569", whiteSpace: "pre-wrap", textAlign: "left" }}>
-      {element.caption && <strong style={{ display: "block", textAlign: forceLeftAlign ? "left" : "center", marginBottom: element.text ? "6px" : 0 }}>{element.caption}</strong>}
-      {element.text && <span>{element.text}</span>}
+      : <div role={failed ? "alert" : "status"} style={{ padding: "24px", color: "#64748b", background: "#f8fafc" }}>{failed ? <>Không thể tải ảnh trong tài liệu. <button type="button" className="btn-secondary" onClick={()=>setAttempt(value=>value+1)}>Thử tải lại ảnh</button></> : "Đang tải ảnh…"}</div>}
+    {(element.caption || imageText) && <figcaption style={{ marginTop: "8px", color: "#475569", whiteSpace: "pre-wrap", textAlign: "left" }}>
+      {element.caption && <strong style={{ display: "block", textAlign: forceLeftAlign ? "left" : "center", marginBottom: imageText ? "6px" : 0 }}>{element.caption}</strong>}
+      {imageText && <span>{imageText}</span>}
     </figcaption>}
   </figure>;
 }

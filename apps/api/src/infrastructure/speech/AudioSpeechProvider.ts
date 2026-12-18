@@ -24,9 +24,10 @@ export class AudioSpeechProvider implements SpeechProvider {
     this.model = `audio-${createHash("sha256").update(JSON.stringify(providers.map(({ id, provider }) => ({ id, model: provider.model, voices: provider.voices })))).digest("hex")}`;
   }
 
-  synthesize(text: string, voiceId = this.voiceId) {
+  synthesize(text: string, voiceId = this.voiceId, signal?: AbortSignal) {
     const route = this.routes.get(voiceId);
     if (!route) throw new DependencyUnavailableError("Giọng đọc chưa được cấu hình");
-    return route.provider.synthesize(text, route.id);
+    return route.provider.synthesize(text, route.id, signal);
   }
+  async close() { await Promise.all([...new Set([...this.routes.values()].map(route => route.provider))].map(provider => provider.close?.())); }
 }

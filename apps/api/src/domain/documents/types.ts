@@ -12,12 +12,14 @@ export interface DocumentFileReplacement {
 }
 export interface DocumentRecord {
   id: string; document_code?: string; title: string; description?: string;
+  validity?: import("@document-rag/contracts").DocumentValidity | null;
   original_file_name: string; storage_key: string; file_type: FileType; mime_type: string;
   file_size: number; checksum_sha256: string; category_id: string; department_id: string;
   access_level: AccessLevel; allowed_department_ids: string[]; allowed_user_ids: string[];
   version?: string; status: DocumentStatus; processing_attempts: number;
   submitted_at?: Date; reviewed_at?: Date; reviewed_by?: string; review_reason?: string;
   review_decision?: "APPROVED" | "REJECTED" | "WITHDRAWN";
+  submission_history?: { action: "APPROVED" | "REJECTED" | "WITHDRAWN" | "RESUBMITTED"; actor_user_id: string; at: Date; reason?: string }[];
   file_revision?: number; file_updated_at?: Date; file_uploaded_by?: string; file_versions?: DocumentFileVersion[];
   processing_lease_id?: string; processing_lease_expires_at?: Date; processing_started_at?: Date; processing_completed_at?: Date;
   processing_error?: { code: string; message: string }; chunk_count: number; created_by: string;
@@ -75,6 +77,7 @@ export function toDocumentDto(d: DocumentRecord, includeAdminFields = false, inc
     document_code: d.document_code ?? null,
     title: d.title,
     description: d.description ?? null,
+    validity: d.validity ?? null,
     original_file_name: d.original_file_name,
     file_type: d.file_type,
     mime_type: d.mime_type,
@@ -95,7 +98,7 @@ export function toDocumentDto(d: DocumentRecord, includeAdminFields = false, inc
       : {}),
     version: d.version ?? ((d.file_revision ?? 0) === 0 ? INITIAL_DOCUMENT_VERSION : null),
     status: d.status,
-    ...(includeReviewFields && d.submitted_at ? { submitted_at: d.submitted_at.toISOString(), reviewed_at: d.reviewed_at?.toISOString() ?? null, reviewed_by: d.reviewed_by ?? null, review_reason: d.review_reason ?? null, review_decision: d.review_decision ?? null } : {}),
+    ...(includeReviewFields && d.submitted_at ? { submitted_at: d.submitted_at.toISOString(), reviewed_at: d.reviewed_at?.toISOString() ?? null, reviewed_by: d.reviewed_by ?? null, review_reason: d.review_reason ?? null, review_decision: d.review_decision ?? null, submission_history: (d.submission_history ?? []).map(e => ({ ...e, at: e.at.toISOString() })) } : {}),
     chunk_count: d.chunk_count,
     ai_summary: summaryIsReady ? d.ai_summary ?? null : null,
     ai_summary_status: summaryIsCurrent ? d.ai_summary_status ?? "PENDING" : "PENDING",

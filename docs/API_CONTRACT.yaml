@@ -20,10 +20,404 @@ tags:
   - name: History
   - name: Feedback
   - name: Admin
+  - name: Notifications
 security:
   - bearerAuth: []
 
 paths:
+  /admin/trash:
+    get:
+      operationId: listTrash
+      summary: Tài liệu trong thùng rác, 20 mục mỗi trang
+      x-required-roles: [ADMIN]
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 } }
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, properties: { more: { type: boolean }, items: { type: array, items: { type: object, properties: { id: { type: string }, title: { type: string }, deleted_at: { type: string, format: date-time } } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{documentId}/trash:
+    post:
+      operationId: trashDocument
+      summary: Chuyển tài liệu READY hoặc FAILED vào thùng rác và thu hồi chia sẻ
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, properties: { success: { type: boolean } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{documentId}/restore:
+    post:
+      operationId: restoreDocument
+      summary: Khôi phục tài liệu trong thùng rác với quyền nội bộ trước đó
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, properties: { success: { type: boolean } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{documentId}/follow:
+    get:
+      operationId: getFollow
+      summary: Trạng thái theo dõi của tài khoản hiện tại
+      x-required-roles: [ADMIN, USER]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, additionalProperties: false, required: [following], properties: { following: { type: boolean } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    put:
+      operationId: setFollow
+      summary: Theo dõi hoặc bỏ theo dõi tài liệu READY còn quyền đọc
+      x-required-roles: [ADMIN, USER]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [following], properties: { following: { type: boolean } } }
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, additionalProperties: false, required: [following], properties: { following: { type: boolean } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{documentId}/versions/compare:
+    get:
+      operationId: compareDocumentVersions
+      summary: Đối chiếu hai revision khác nhau theo văn bản tệp gốc
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - { in: query, name: from, required: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+        - { in: query, name: to, required: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, properties: { identical: { type: boolean }, changes: { type: object, nullable: true, properties: { added: { $ref: '#/components/schemas/VersionChanges' }, removed: { $ref: '#/components/schemas/VersionChanges' } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/feedback:
+    get:
+      operationId: listNegativeFeedback
+      summary: Thống kê toàn bộ đánh giá tiêu cực còn hạn và danh sách lọc theo trang
+      x-required-roles: [ADMIN]
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 } }
+        - { in: query, name: reviewed, schema: { type: boolean } }
+        - { in: query, name: reason, schema: { type: string, enum: [WRONG_SOURCE, MISSING_INFORMATION, IRRELEVANT, OTHER] } }
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, properties: { more: { type: boolean }, counts: { type: object, additionalProperties: { type: integer } }, items: { type: array, items: { type: object, properties: { id: { type: string }, reason: { type: string }, reviewed: { type: boolean }, updated_at: { type: string, format: date-time } } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/feedback/{feedbackId}:
+    patch:
+      operationId: reviewFeedback
+      summary: Đánh dấu đã xem hoặc mở lại phản hồi
+      x-required-roles: [ADMIN]
+      parameters:
+        - { in: path, name: feedbackId, required: true, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [reviewed, updated_at], properties: { reviewed: { type: boolean }, updated_at: { type: string, format: date-time } } }
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, properties: { reviewed: { type: boolean } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{documentId}/question-suggestions:
+    post:
+      tags: [RAG]
+      operationId: suggestDocumentQuestions
+      summary: Tạo hoặc dùng lại câu hỏi gợi ý từ tài liệu đang mở
+      description: >-
+        Tài khoản ACTIVE có quyền CONSUME và nguồn READY. Không nhận prompt/context từ client.
+        Lấy các chunk đầu/giữa/cuối theo RAG_TOP_K trong RAG_MAX_CONTEXT_TOKENS budget;
+        dùng generation provider/model hiện hành, không lịch sử hoặc dữ liệu tài khoản trong prompt.
+        Tối đa5 câu có evidence khớp nguyên văn ngữ cảnh (evidence không trả ra UI).
+        Cache RAM có TTL/LRU theo ID, phiên bản tệp/nội dung, checksum, updated_at/title/model;
+        single-flight, concurrency/rate bounded. Recheck actor/ACL/READY/version trước/sau model và trên cache hit.
+        Không ghi chat, tài liệu, vector hoặc tạo câu trả lời. Response private/no-store.
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200':
+          description: Tối đa5 câu hỏi; mảng rỗng nếu không có chunk dùng được
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [questions, file_revision, content_revision, cached]
+                    properties:
+                      questions: { type: array, maxItems: 5, items: { type: string, minLength: 10, maxLength: 200 } }
+                      file_revision: { type: integer, minimum: 0 }
+                      content_revision: { type: integer, minimum: 0 }
+                      cached: { type: boolean, description: Dùng lại cache hoặc tác vụ đang sinh cho cùng phiên bản }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /audit-logs:
+    get:
+      tags: [Admin]
+      operationId: listAuditLogs
+      summary: Admin tra cứu nhật ký hoạt động
+      description: >-
+        Chỉ ADMIN hiện hành; kiểm tra lại sau đọc repository và tên người thực hiện.
+        Cache-Control private/no-store. Không trả metadata, nội dung tài liệu, lý do duyệt,
+        mật khẩu, token hoặc snapshot danh tính đã ghi trong metadata cũ. Unknown query bị từ chối.
+        Không sửa/xóa/export log qua API này. Sắp xếp created_at và _id giảm dần.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: action, in: query, schema: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,79}$' } }
+        - { name: outcome, in: query, schema: { type: string, enum: [SUCCESS, FAILURE] } }
+        - { name: actor_query, in: query, description: 'Tìm chứa theo tên hiển thị hoặc tên đăng nhập hiện hành, không phân biệt hoa thường; ký tự được xử lý như văn bản, không regex.', schema: { type: string, minLength: 1, maxLength: 120 } }
+        - { name: resource_query, in: query, description: 'Tìm chứa theo tên/mã tài liệu chưa xóa hoặc tên/tên đăng nhập tài khoản liên quan. Tên hiện hành, không tìm trong nội dung/metadata nhật ký.', schema: { type: string, minLength: 1, maxLength: 120 } }
+        - { name: actor_user_id, in: query, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+        - { name: resource_id, in: query, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+        - { name: resource_type, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,49}$' } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Nhật ký phù hợp (mảng rỗng nếu không có); from không được sau to
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AuditLog' } }
+                  meta:
+                    type: object
+                    required: [page, limit, total, total_pages]
+                    properties:
+                      page: { type: integer }
+                      limit: { type: integer }
+                      total: { type: integer }
+                      total_pages: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /document-submissions/{documentId}/resubmit:
+    post:
+      tags: [Documents]
+      operationId: resubmitRejectedDocument
+      summary: Người gửi sửa và gửi lại bản bị từ chối
+      description: >-
+        Chỉ owner ACTIVE; Admin không gửi lại thay owner. Status REJECTED và
+        expected_updated_at khớp snapshot. Lưu cùng ID, giữ version v1, lịch sử phản hồi;
+        tệp thay thế tùy chọn được kiểm tra như upload và lưu bản cũ trong file_versions.
+        CAS về PENDING_REVIEW, reset quyết định hiện tại, không enqueue/OCR/AI.
+        Tối đa100 sự kiện kiểm duyệt, dùng cùng rate limit upload. Client không tự retry POST.
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_updated_at, title, category_id, department_id, access_level]
+              properties:
+                expected_updated_at: { type: string, format: date-time }
+                title: { type: string, minLength: 1, maxLength: 300 }
+                document_code: { type: string, maxLength: 100 }
+                description: { type: string, maxLength: 2000 }
+                category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+                department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+                access_level: { type: string, enum: [PUBLIC, DEPARTMENT, RESTRICTED] }
+                file: { type: string, format: binary }
+      responses:
+        '200': { $ref: '#/components/responses/SubmissionSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: Hộp thông báo trạng thái tài liệu của tài khoản hiện hành
+      description: >-
+        Mỗi tài liệu một thông báo theo trạng thái mới nhất, không phải lịch sử sự kiện.
+        User chỉ bản của mình theo ACL cuối sau duyệt; Admin thêm bản chờ duyệt.
+        Lọc quyền trước đếm/phân trang, Cache-Control private/no-store.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        '200':
+          description: Danh sách thông báo và số chưa đọc trong toàn bộ hộp thư hiện hành
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  meta:
+                    type: object
+                    required: [page, limit, total, total_pages, unread]
+                    properties:
+                      page: { type: integer }
+                      limit: { type: integer }
+                      total: { type: integer }
+                      total_pages: { type: integer }
+                      unread: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /notifications/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationsRead
+      summary: Đánh dấu thông báo của chính tài khoản hiện hành đã đọc
+      description: >-
+        Idempotent; kiểm tra tất cả ID còn hiển thị trước khi viết. Không nhận user_id.
+        Thông báo ngoài quyền, đã bị xóa hoặc đã đổi trạng thái trả404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: string
+                    pattern: '^[a-f\d]{24}:(?:UPDATED:0:\d{13}|(SUBMITTED|UPLOADED|REVIEW_REQUESTED|APPROVED|REJECTED|WITHDRAWN|READY|FAILED):\d{1,10}:\d{1,10})$'
+      responses:
+        '204': { description: Đã lưu trạng thái đọc, không thay thời điểm đọc khi gửi lại }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /health:
     get:
       tags: [System]
@@ -249,6 +643,33 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+
+  /users/bulk:
+    post:
+      tags: [Users]
+      operationId: createUsersBulk
+      summary: Admin tạo tối đa 50 tài khoản LOCAL theo từng dòng
+      x-required-roles: [ADMIN]
+      description: >-
+        Validate toàn bộ JSON trước khi ghi. Mỗi dòng lưu độc lập với bcrypt và unique username/email,
+        không ghi đè account cũ. Response không có password/hash. Không atomic toàn batch; mất kết nối
+        hoặc bị thu hồi phiên giữa chừng có thể đã lưu một phần. Không tự gửi lại yêu cầu.
+        Rate limit 10 batch mỗi 15 phút cho mỗi account. Query ngoài hợp đồng bị từ chối.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BulkCreateUsersRequest' }
+      responses:
+        '200':
+          description: Kết quả từng dòng, kể cả khi một số dòng chưa được tạo. Cache-Control private/no-store.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BulkCreateUsersResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { description: Vượt giới hạn số batch }
 
   /users/{userId}:
     get:
@@ -829,6 +1250,8 @@ paths:
                 - department_id
                 - access_level
               properties:
+                valid_from: { type: string, format: date, description: Ngày bắt đầu hiệu lực theo giờ Việt Nam }
+                valid_until: { type: string, format: date, description: Có hiệu lực đến hết ngày này và không trước valid_from }
                 file:
                   type: string
                   format: binary
@@ -1207,8 +1630,9 @@ paths:
     get:
       tags: [Documents]
       operationId: getPublicDocumentShareStatus
-      summary: Lấy trạng thái, cấu hình và short code ổn định cho người có quyền đọc tài liệu
-      x-required-roles: [ADMIN, USER]
+      summary: Admin lấy trạng thái công khai và yêu cầu duyệt lại
+      description: Chỉ Admin hiện hành; private/no-store. approval_required=true khi link cũ, nguồn hoặc người duyệt không còn hợp lệ; short_code=null cho link không còn được phép dùng.
+      x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       responses:
@@ -1225,8 +1649,13 @@ paths:
       tags: [Documents]
       operationId: createPublicDocumentShare
       summary: Phát hành liên kết công khai read-only cho tài liệu READY
-      description: Tạo hoặc cập nhật share active; cập nhật không đổi short code.
-      x-required-roles: [ADMIN, USER]
+      description: >-
+        Chỉ Admin ACTIVE/current token_version, bắt buộc approve_publication=true.
+        Cấp quyền cho đúng fingerprint ACL/phiên bản/checksum/updated_at/title nguồn READY;
+        lưu publication do backend sinh, không nhận approval metadata từ client.
+        Nguồn/grant hợp lệ cập nhật giữ URL; link legacy/cần duyệt lại/hết hạn được thu hồi và tạo URL mới.
+        Anonymous routes kiểm quyền người duyệt và nguồn trước/sau I/O; link cũ thiếu approval bị410.
+      x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       requestBody:
@@ -1236,7 +1665,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              required: [approve_publication, expected_updated_at]
               properties:
+                approve_publication: { type: boolean, enum: [true], description: Admin xác nhận cho phép người ngoài có liên kết xem nội dung nguồn hiện tại }
+                expected_updated_at: { type: string, format: date-time, description: document_updated_at từ GET trạng thái; nguồn đổi sau lúc Admin xem trả409 }
                 allow_download: { type: boolean }
                 allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
                 allow_audio: { type: boolean, default: false, description: Chỉ ADMIN thay đổi; cần Audio Version READY và đúng revision/nguồn hiện tại }
@@ -1248,6 +1680,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicDocumentShareCreatedResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1256,7 +1689,7 @@ paths:
       tags: [Documents]
       operationId: revokePublicDocumentShare
       summary: Thu hồi liên kết công khai; idempotent khi không có share active
-      x-required-roles: [ADMIN, USER]
+      x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       responses:
@@ -1269,8 +1702,12 @@ paths:
     get:
       tags: [Documents]
       operationId: listDocumentShares
-      summary: Danh sách liên kết của User hiện tại hoặc toàn hệ thống cho Admin
-      description: User chỉ nhận liên kết do chính mình tạo. Admin nhận tối đa 200 liên kết mới nhất cùng danh tính người tạo.
+      summary: Admin quản lý liên kết công khai
+      x-required-roles: [ADMIN]
+      description: >-
+        USER trả403 kể cả link từng do mình tạo. Admin nhận tối đa200record mới nhất, private/no-store.
+        state gồm ACTIVE, EXPIRED, REVOKED, DOCUMENT_ARCHIVED, APPROVAL_REQUIRED.
+        Chỉ ACTIVE trả short_code; trạng thái cần duyệt lại không cho sao chép URL cũ.
       responses:
         '200': { description: Danh sách liên kết theo phạm vi role hiện tại; gồm trạng thái, tài liệu, hạn dùng và thông tin người tạo chỉ với Admin }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -1281,7 +1718,11 @@ paths:
       tags: [Public Documents]
       operationId: getPublicDocument
       summary: Xem nội dung read-only bằng token công khai
-      description: Không trả ID nội bộ, ACL hoặc storage metadata. Relation target private được làm mờ.
+      description: >-
+        Không trả ID nội bộ, ACL hoặc storage metadata. Relation target chỉ công khai metadata khi target cũng
+        có publication hợp lệ; còn lại làm mờ. Mọi public endpoint (nội dung/ảnh/download/audio/original)
+        đều chặn link thiếu policy_version=1/approval, fingerprint nguồn lệch hoặc Admin duyệt mất quyền.
+        SHARE_APPROVAL_REQUIRED và SHARE_CHANGED trả410, không trả metadata/tệp trước khi kiểm tra lại sau I/O.
       security: []
       parameters:
         - name: shareToken
@@ -1569,7 +2010,15 @@ paths:
       tags: [Documents]
       operationId: generateDocumentAudio
       summary: Admin tạo hoặc tạo lại âm thanh từ document_contents
-      description: Admin yêu cầu tạo Audio Version chỉ bằng VieNeu theo voice_id namespace vieneu__; worker lưu playlist âm thanh private và metadata MongoDB. Không nhận text tùy ý. READY cùng nguồn/model/voice được dùng lại nếu regenerate=false; đang xử lý trả 409. Không cấu hình engine thì trả 503. Người đọc Play chỉ phát file đã lưu.
+      description: >-
+        Admin yêu cầu tạo Audio Version chỉ bằng VieNeu theo voice_id namespace vieneu__;
+        chọn ID từ danh mục GET. Nhóm vieneu__gpu__ là Turbo CUDA khi máy chủ đã cấu hình.
+        worker lưu playlist private và metadata MongoDB. Không nhận text tùy ý.
+        VieNeu xử lý FIFO có giới hạn, retry local transient theo cấu hình, gia hạn lease trong khi chờ/đọc.
+        Quyền manager và source được kiểm tra lại trong tác vụ; mất quyền/lease hoặc tắt API thì hủy.
+        READY cùng nguồn/model/voice được dùng lại nếu regenerate=false; đang xử lý trả409.
+        Metadata playlist dự kiến vượt dung lượng record trả409 trước generation.
+        Không cấu hình engine thì trả503. Người đọc Play chỉ phát file đã lưu; không tự resume sau restart.
       requestBody:
         required: true
         content:
@@ -1850,6 +2299,56 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/DependencyUnavailable'
+
+  /rag/attachments/query:
+    post:
+      tags: [RAG]
+      operationId: queryRagAttachments
+      summary: Hỏi về tệp đính kèm tạm thời
+      description: Xác thực trước khi nhận tệp. Nhận PDF có lớp chữ, DOCX, TXT, MD, PNG hoặc JPEG. Đọc tệp trong bộ nhớ, gửi đoạn trích và ảnh đến nhà cung cấp Hỏi đáp đã cấu hình và kiểm lại phiên trước khi xuất kết quả. Không ghi vào kho hoặc lịch sử.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [question, files]
+              additionalProperties: false
+              properties:
+                question: { type: string, minLength: 1, maxLength: 3000 }
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 5
+                  description: Mặc định tối đa 3 tệp, mỗi tệp 5 MiB. Giới hạn thực tế điều khiển bởi cấu hình RAG_ATTACHMENT.
+                  items: { type: string, format: binary }
+      responses:
+        '200':
+          description: Câu trả lời, tên các tệp nguồn tương ứng và cờ cho biết có phần không đọc hoặc bị rút gọn.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [answer, sources, limited]
+                    properties:
+                      answer: { type: string }
+                      sources: { type: array, items: { type: string } }
+                      limited: { type: boolean }
+        '400':
+          description: Câu hỏi hoặc nội dung tệp không hợp lệ
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '413': { description: Số tệp, dung lượng, số trang hoặc kích thước ảnh vượt giới hạn }
+        '415': { description: Định dạng tệp không hỗ trợ hoặc chữ ký ảnh không phù hợp }
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -2161,6 +2660,57 @@ components:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   schemas:
+    AuditLog:
+      type: object
+      additionalProperties: false
+      required: [id, action, outcome, actor_user_id, actor_name, resource_type, resource_id, request_id, created_at]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        outcome: { type: string, enum: [SUCCESS, FAILURE] }
+        actor_user_id: { type: string, nullable: true }
+        actor_name: { type: string, nullable: true }
+        actor_username: { type: string, nullable: true }
+        resource_name: { type: string, nullable: true }
+        resource_code: { type: string, nullable: true }
+        resource_type: { type: string }
+        resource_id: { type: string, nullable: true }
+        request_id: { type: string }
+        created_at: { type: string, format: date-time }
+    SubmissionHistoryEvent:
+      type: object
+      additionalProperties: false
+      required: [action, actor_user_id, at]
+      properties:
+        action: { type: string, enum: [APPROVED, REJECTED, WITHDRAWN, RESUBMITTED] }
+        actor_user_id: { type: string }
+        at: { type: string, format: date-time }
+        reason: { type: string, maxLength: 2000 }
+    VersionChanges:
+      type: object
+      properties:
+        count: { type: integer, description: Tổng số dòng thay đổi }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              line: { type: integer, minimum: 1 }
+              text: { type: string, description: Tối đa 1000 ký tự và dấu rút gọn }
+    Notification:
+      type: object
+      required: [id, kind, document_id, document_title, title, message, created_at, read, href]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [UPDATED, SUBMITTED, UPLOADED, REVIEW_REQUESTED, APPROVED, REJECTED, WITHDRAWN, READY, FAILED] }
+        document_id: { type: string }
+        document_title: { type: string }
+        title: { type: string }
+        message: { type: string, description: Lý do từ chối khi có, không chứa lỗi nội bộ }
+        created_at: { type: string, format: date-time }
+        read: { type: boolean }
+        href: { type: string, description: Đường dẫn tương đối trong ứng dụng theo vai trò }
     DocumentAudioSection:
       type: object
       additionalProperties: false
@@ -2402,6 +2952,36 @@ components:
         last_login_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    BulkCreateUsersRequest:
+      type: object
+      additionalProperties: false
+      required: [users]
+      properties:
+        users:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/CreateUserRequest' }
+    BulkCreateUsersResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [created_count, failed_count, results]
+          properties:
+            created_count: { type: integer, minimum: 0 }
+            failed_count: { type: integer, minimum: 0 }
+            results:
+              type: array
+              items:
+                type: object
+                required: [row, status]
+                properties:
+                  row: { type: integer, minimum: 1, maximum: 50 }
+                  status: { type: string, enum: [CREATED, CONFLICT, INVALID, FAILED] }
+                  user: { $ref: '#/components/schemas/User' }
+                  message: { type: string, description: Thông báo an toàn; không chứa credential hoặc lỗi database thô }
     CreateUserRequest:
       type: object
       required: [username, password, display_name, role]
@@ -2507,6 +3087,15 @@ components:
         uploaded_at: { type: string, format: date-time }
         replaced_at: { type: string, format: date-time, nullable: true }
         is_current: { type: boolean }
+    DocumentValidity:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Ngày theo giờ Việt Nam, gồm cả hai đầu mốc. Khi khác null cần ít nhất một ngày và from không sau until. PATCH thay cả khoảng, gửi null để xóa.
+      required: [from, until]
+      properties:
+        from: { type: string, format: date, nullable: true }
+        until: { type: string, format: date, nullable: true }
     Document:
       type: object
       required:
@@ -2525,11 +3114,17 @@ components:
         - created_at
       properties:
         id: { type: string }
+        validity: { $ref: '#/components/schemas/DocumentValidity' }
         submitted_at: { type: string, format: date-time, description: Chỉ có với luồng bản gửi }
         reviewed_at: { type: string, format: date-time, nullable: true }
         reviewed_by: { type: string, nullable: true }
         review_decision: { type: string, enum: [APPROVED, REJECTED, WITHDRAWN], nullable: true }
         review_reason: { type: string, maxLength: 2000, nullable: true, description: Chỉ trả qua endpoint bản gửi owner/Admin hoặc DTO quản trị; không có trong DTO tài liệu thông thường cho USER }
+        submission_history:
+          type: array
+          maxItems: 100
+          description: Chỉ DTO bản gửi owner/Admin; các sự kiện duyệt, từ chối, hủy và gửi lại; không trả storage key.
+          items: { $ref: '#/components/schemas/SubmissionHistoryEvent' }
         document_code: { type: string, nullable: true }
         title: { type: string }
         description: { type: string, nullable: true }
@@ -2587,10 +3182,13 @@ components:
       properties:
         data:
           type: object
-          required: [active, can_manage, short_code, allow_download, allow_original_view, allow_audio, allow_audio_download, expires_at, created_at]
+          required: [active, can_manage, approval_required, document_updated_at, document_access_level, short_code, allow_download, allow_original_view, allow_audio, allow_audio_download, expires_at, created_at]
           properties:
             active: { type: boolean }
-            can_manage: { type: boolean, description: Admin hoặc tài khoản đã tạo share active có thể đổi cấu hình và thu hồi. }
+            can_manage: { type: boolean, description: Chỉ Admin hiện hành quản lý public share. }
+            approval_required: { type: boolean, description: Link cần Admin duyệt lại và cấp URL mới trước khi dùng }
+            document_updated_at: { type: string, format: date-time }
+            document_access_level: { type: string, enum: [PUBLIC, DEPARTMENT, RESTRICTED] }
             short_code: { type: string, nullable: true }
             allow_download: { type: boolean }
             allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
@@ -2662,6 +3260,7 @@ components:
       minProperties: 1
       additionalProperties: false
       properties:
+        validity: { $ref: '#/components/schemas/DocumentValidity' }
         document_code: { type: string, maxLength: 100, nullable: true }
         title: { type: string, minLength: 1, maxLength: 300 }
         description: { type: string, maxLength: 2000, nullable: true }

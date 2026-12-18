@@ -9,12 +9,15 @@ import PublicDocumentAudioPlayer from "./PublicDocumentAudioPlayer";
 import PublicStructuredDocumentView from "./PublicStructuredDocumentView";
 import ThemeControl from "./ThemeControl";
 import KnowledgeHubBrand from "./KnowledgeHubBrand";
+import { ControlIcon } from "./ControlIcon";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 const errorMessages: Record<string, string> = {
   NOT_FOUND: "Liên kết không tồn tại.",
   EXPIRED: "Liên kết này đã hết hạn.",
   REVOKED: "Liên kết này không còn khả dụng.",
+  SHARE_APPROVAL_REQUIRED: "Liên kết đã bị chặn theo chính sách bảo mật. Vui lòng liên hệ Admin để được chia sẻ lại.",
+  SHARE_CHANGED: "Quyền chia sẻ đã thay đổi. Vui lòng mở lại liên kết hoặc liên hệ Admin.",
   DOCUMENT_ARCHIVED: "Tài liệu hiện không còn khả dụng.",
 };
 type ViewMode = "INFO" | "TEXT";
@@ -53,37 +56,42 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
     <a className="public-document-skip" href="#shared-document-content">Chuyển đến tài liệu</a>
     <header className="public-document-header">
       <KnowledgeHubBrand />
-      <div className="public-document-theme"><span className="public-document-share-label"><AnimatedIcon name="share" size={16} />Tài liệu được chia sẻ</span><ThemeControl /></div>
+      <div className="public-document-theme"><ThemeControl /></div>
     </header>
     {error ? <section id="shared-document-content" tabIndex={-1} className="public-document-error" role="alert"><span className="public-document-state-icon"><AnimatedIcon name="lock" size={28} /></span><h1>Không thể mở tài liệu</h1><p>{error}</p><a className="btn-secondary" href="/">Về trang chủ</a></section>
       : !document ? <p id="shared-document-content" tabIndex={-1} className="public-document-loading" role="status">Đang tải tài liệu…</p>
         : <article id="shared-document-content" tabIndex={-1} className="public-document-card">
           <header className="public-document-title">
-            <div className="public-document-title-meta"><span className="public-document-readonly"><AnimatedIcon name="eye" size={16} />Chế độ chỉ đọc</span><span className="public-document-file-type">{document.file_type}</span></div>
-            <h1 className="public-document-header-title">{document.title}</h1>
-            <p className="public-document-subtitle">{document.document_code || "Tài liệu được chia sẻ"}{document.version ? ` · ${document.version}` : ""}</p>
+            <span className="feature-icon public-document-mark"><AnimatedIcon name="document" size={30} /></span>
+            <div>
+              <div className="public-document-title-meta"><span className="public-document-file-type">{document.file_type}</span><span className="public-document-readonly"><AnimatedIcon name="eye" size={16} />Chế độ chỉ đọc</span></div>
+              <h1 className="public-document-header-title">{document.title}</h1>
+              {(document.document_code || document.version) && <p className="public-document-subtitle">{[document.document_code, document.version].filter(Boolean).join(" · ")}</p>}
+            </div>
           </header>
           <div className="public-document-toolbar">
           {document.allow_download && <a className="public-download-button" href={`${apiBase}/public/documents/${encodeURIComponent(shareToken)}/download`}><AnimatedIcon name="download" size={18} />Tải bản gốc</a>}
           <div className="public-document-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
-            <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => { setViewMode("INFO"); setContentPanel(null); }}>Thông tin</button>
-            <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}>Nội dung</button>
+            <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => { setViewMode("INFO"); setContentPanel(null); }}><ControlIcon name="info" />Thông tin</button>
+            <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}><AnimatedIcon name="document" size={18} />Nội dung</button>
           </div>
           </div>
           {viewMode === "INFO" ? <section className="public-document-panel public-document-info" role="tabpanel">
-            <dl>
-              <div><dt>Mã tài liệu</dt><dd>{document.document_code ?? "—"}</dd></div>
-              <div><dt>Phiên bản</dt><dd>{document.version ?? "—"}</dd></div>
-              <div><dt>Định dạng</dt><dd>{document.file_type}</dd></div>
-              <div><dt>Kích thước</dt><dd>{formatBytes(document.file_size)}</dd></div>
-              <div><dt>Quyền sử dụng</dt><dd>Chỉ đọc{document.allow_download ? ", được tải bản gốc" : ""}</dd></div>
-              <div><dt>Danh mục</dt><dd>{document.category_name || "Chưa có danh mục"}</dd></div>
-              <div><dt>Cập nhật</dt><dd>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(document.updated_at))}</dd></div>
-            </dl>
-            <div className="public-document-description"><h2>Mô tả</h2><p>{document.description || "Chưa có mô tả cho tài liệu này."}</p></div>
+            <div className="public-document-overview">
+              <div className="public-document-description"><h2 className="feature-inline"><ControlIcon name="summary" />Mô tả</h2><p>{document.description || "Chưa có mô tả cho tài liệu này."}</p></div>
+              <div className="public-document-details">
+                <h2 className="feature-inline"><ControlIcon name="info" />Chi tiết tài liệu</h2>
+                <dl>
+                  <div><dt>Danh mục</dt><dd>{document.category_name || "Chưa có danh mục"}</dd></div>
+                  <div><dt>Kích thước</dt><dd>{formatBytes(document.file_size)}</dd></div>
+                  <div><dt>Cập nhật</dt><dd><time dateTime={document.updated_at}>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(document.updated_at))}</time></dd></div>
+                  <div><dt>Quyền sử dụng</dt><dd>{document.allow_download ? "Đọc và tải bản gốc" : "Chỉ đọc"}</dd></div>
+                </dl>
+              </div>
+            </div>
             <section className="public-document-links" aria-label="Tài liệu liên kết">
-                  <header className="public-links-heading"><h2>Tài liệu liên kết</h2><p>Các tài liệu được liên kết với tài liệu đang xem.</p></header>
-                  {document.relations.length === 0 ? <div className="public-links-empty"><AnimatedIcon name="share" size={36} /><h3>Chưa có tài liệu liên kết</h3><p>Các tài liệu liên kết sẽ xuất hiện tại đây khi được bổ sung.</p></div> : <div className="public-related-list">{document.relations.map((relation, index) => <article key={index} className="public-related-card">
+                  <header className="public-links-heading"><h2 className="feature-inline"><ControlIcon name="link" />Tài liệu liên kết</h2></header>
+                  {document.relations.length === 0 ? <div className="public-links-empty"><h3>Chưa có tài liệu liên kết</h3></div> : <div className="public-related-list">{document.relations.map((relation, index) => <article key={index} className="public-related-card">
                     {relation.requires_login ? <><h3>Tài liệu yêu cầu quyền truy cập</h3><p>Đăng nhập để xem theo quyền được cấp.</p><a className="public-related-login" href="/login">Đăng nhập <AnimatedIcon name="arrow" size={20} /></a></> : <>
                       <a href={relation.target_url ?? `/s/${relation.short_code}`} {...(relation.target_url ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{relation.title}</a>
                       <p>{relation.document_code || ""}{relation.file_type ? ` · ${relation.file_type}` : ""}{relation.version ? ` · ${relation.version}` : ""}</p>

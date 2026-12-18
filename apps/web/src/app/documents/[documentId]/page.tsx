@@ -1,8 +1,12 @@
 "use client";
+import { DocumentModes, DocumentToolbar } from "../../../components/DocumentControls";
+import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
+import { ValidityBadge } from "../../../components/DocumentValidity";
+import { DocumentResponseError, readDocumentResource } from "../../../components/documentResource";
 import SourceDocumentReader from "../../../components/SourceDocumentReader";
 
 import AnimatedIcon from "../../../components/AnimatedIcon";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
@@ -21,7 +25,7 @@ import QuestionAnswerView from "../../../components/QuestionAnswerView";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
-interface Document {
+interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null;
   id: string;
   title: string;
   document_code: string | null;
@@ -92,6 +96,10 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null, targetAccessDenied?: boolean }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const downloadController=useRef<AbortController>();
+  const [reload, setReload] = useState(0);
+  const [contentLoading, setContentLoading] = useState(true);
+  const [contentError, setContentError] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("TEXT");
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
@@ -106,70 +114,55 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
 
 
-  async function load() {
-    if (!token) {
-      window.location.replace(buildLoginUrl(window.location));
-      return;
-    }
-    try {
-      const [docRes, relRes] = await Promise.all([
-        fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } }),
-        fetch(`${apiBase}/documents/${documentId}/relations`, { headers: { authorization: `Bearer ${token}` } })
-      ]);
-
-      if (docRes.status === 401) {
-        sessionStorage.removeItem("access_token");
-        window.location.replace(buildLoginUrl(window.location));
-        return;
-      }
-      if (docRes.status === 403 || docRes.status === 404) throw new Error("Bạn không có quyền truy cập tài liệu này.");
-      if (!docRes.ok) throw new Error("Không thể tải tài liệu lúc này.");
-
-      const docBody = await docRes.json();
-      const document = docBody.data as Document | undefined;
-      if (document) {
-        setDoc(document);
-        void fetch(`${apiBase}/documents/${documentId}/open`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => undefined);
-        if (document.status === "READY") {
-          try {
-            const textRes = await fetch(`${apiBase}/documents/${documentId}/text`, { headers: { authorization: `Bearer ${token}` } });
-            if (textRes.ok) {
-              const textBody = await textRes.json();
-              if (textBody.data.text) setRawText(textBody.data.text);
-              if (textBody.data.structured) setStructuredDoc(textBody.data.structured);
-            }
-          } catch (e) {
-            console.error("Failed to load preview or text", e);
-          }
-        }
-      }
-      else throw new Error("Tài liệu không tồn tại hoặc không đủ quyền truy cập.");
-
-      if (relRes.ok) {
-        const relBody = await relRes.json();
-        setRelations(relBody.data);
-      }
-    } catch (e: any) {
-      setError(e.message || "Không thể tải dữ liệu.");
-    }
-  }
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(); }, [documentId]);
   useEffect(() => {
-    const waitingForSummary = doc?.status === "PENDING" || doc?.status === "PROCESSING" || doc?.ai_summary_status === "PENDING";
-    if (!waitingForSummary) return;
-    const interval = window.setInterval(() => {
-      void fetch(`${apiBase}/documents/${documentId}`, { headers: { authorization: `Bearer ${token}` } })
-        .then(async (response) => {
-          if (!response.ok) return;
-          const body = await response.json();
-          if (body.data) setDoc(body.data as Document);
-        })
-        .catch(() => undefined);
-    }, 3_000);
-    return () => window.clearInterval(interval);
-  }, [doc?.ai_summary_status, doc?.status, documentId, token]);
+    const controller = new AbortController();
+    downloadController.current?.abort();setBusy(false);
+    let active = true, timer: ReturnType<typeof setTimeout> | undefined;
+    let loadedContentKey: string | undefined, opened = false;
+    const clearContent = () => { setRawText(""); setStructuredDoc(null); };
+    setDoc(null); setRelations([]); clearContent(); setError(""); setContentError(""); setContentLoading(true);
+    if (!token) { window.location.replace(buildLoginUrl(window.location)); return () => controller.abort(); }
+    const options = { headers: { authorization: 'Bearer '+token }, signal: controller.signal };
+    async function refresh() {
+      let poll = false;
+      try {
+        const body = await readDocumentResource<{ data: Document }>(apiBase+'/documents/'+documentId, options, response => response.json());
+        if (!active) return;
+        const current = body.data;
+        if (!current || current.id !== documentId) throw new Error("Invalid document");
+        setDoc(current); setError("");
+        if (!opened) {
+          opened = true;
+          void fetch(apiBase+'/documents/'+documentId+'/open', { ...options, method: 'POST' }).catch(() => undefined);
+          void readDocumentResource<{data: typeof relations}>(apiBase+'/documents/'+documentId+'/relations', options, response=>response.json())
+            .then(result=>{if(active)setRelations(result.data);}).catch(()=>{if(active)setRelations([]);});
+        }
+        poll = current.status === 'PENDING' || current.status === 'PROCESSING' || current.ai_summary_status === 'PENDING';
+        const contentKey = [current.id,current.version,current.updated_at].join(':');
+        if (current.status !== 'READY') { clearContent(); loadedContentKey = undefined; setContentLoading(false); }
+        else if (loadedContentKey !== contentKey) {
+          clearContent(); setContentError(""); setContentLoading(true);
+          try {
+            const text = await readDocumentResource<{data:{text?:string;structured?:unknown}}>(apiBase+'/documents/'+documentId+'/text', options, response=>response.json());
+            if (!active) return;
+            setRawText(text.data.text ?? ""); setStructuredDoc(text.data.structured ?? null); loadedContentKey = contentKey;
+          } catch(reason) {
+            if (!active) return;
+            if (reason instanceof DocumentResponseError && [401,403].includes(reason.status)) throw reason;
+            setContentError("Không thể tải nội dung đã xử lý. Bạn có thể thử lại hoặc tải bản gốc.");
+          } finally { if(active)setContentLoading(false); }
+        }
+      } catch(reason) {
+        if (!active) return;
+        setDoc(null); setRelations([]); clearContent(); setContentLoading(false); poll = false;
+        const status = reason instanceof DocumentResponseError ? reason.status : undefined;
+        setError(status === 403 || status === 404 ? "Bạn không có quyền truy cập hoặc tài liệu không còn tồn tại." : "Không thể tải tài liệu lúc này. Vui lòng thử lại.");
+        if (status === 401) { sessionStorage.removeItem('access_token'); window.location.replace(buildLoginUrl(window.location)); }
+      } finally { if (active && poll) timer = setTimeout(()=>{void refresh();},3000); }
+    }
+    void refresh();
+    return () => { active = false; controller.abort(); downloadController.current?.abort(); if(timer)clearTimeout(timer); };
+  }, [documentId, token, reload]);
   useEffect(() => { if (searchNavigation.activeItem) setViewMode("TEXT"); }, [searchNavigation.activeItem]);
   useEffect(() => {
     const openAudio = (event: Event) => { if ((event as CustomEvent<string>).detail === documentId) setViewMode("AUDIO"); };
@@ -187,12 +180,17 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   }, [searchParams?.focus, structuredDoc]);
 
   async function download(id: string, name: string) {
-    setBusy(true);
-    const response = await fetch(`${apiBase}/documents/${id}/download`, { headers: { authorization: `Bearer ${token}` } });
-    if (!response.ok) { setError("Bạn không có quyền tải tài liệu này."); setBusy(false); return; }
-    const blob = await response.blob(); const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.click();
-    URL.revokeObjectURL(url); setBusy(false);
+    downloadController.current?.abort();const controller=new AbortController();downloadController.current=controller;
+    setBusy(true); setError("");
+    try {
+      const blob = await readDocumentResource(apiBase+'/documents/'+id+'/download', { headers: { authorization: 'Bearer '+token }, signal:controller.signal }, response=>response.blob());
+      const url = URL.createObjectURL(blob), anchor = document.createElement('a');
+      anchor.href = url; anchor.download = name; document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch(reason) {
+      if(controller.signal.aborted)return;
+      setError("Không thể tải bản gốc. Vui lòng kiểm tra kết nối và thử lại.");
+      if (reason instanceof DocumentResponseError && [401,403,404].includes(reason.status)) {setDoc(null);setRawText("");setStructuredDoc(null);setRelations([]);}
+    } finally {if(!controller.signal.aborted)setBusy(false);}
   }
 
   function relationDestination(relation: Relation, targetDocument: Document | null) {
@@ -228,10 +226,12 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
   }
 
   function renderStructuredContent() {
+    if (contentLoading) return <p role="status" className="document-reading-description">Đang tải nội dung tài liệu…</p>;
+    if (contentError) return <div className="document-reading-feedback" role="alert"><p>{contentError}</p><button type="button" className="btn-secondary" onClick={()=>setReload(value=>value+1)}>Thử tải lại nội dung</button></div>;
     const forceLeftAlign = usesLeftAlignedDocumentPresentation(doc?.file_type);
-    if (!structuredDoc || !structuredDoc.pages) {
+    if (!structuredDoc || !structuredDoc.pages?.length) {
       const text = rawText || "Không có văn bản thô cho tài liệu này.";
-      return <div data-search-document-content style={{ whiteSpace: "pre-wrap", padding: "1.25rem", fontFamily: "Arial, Helvetica, sans-serif", fontSize: "16px", lineHeight: 1.7, textAlign: "left" }} dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), activeHighlight) }} />;
+      return <div data-search-document-content className="document-plain-reading" dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), activeHighlight) }} />;
     }
 
     function injectLinks(inputText: string) {
@@ -293,7 +293,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} data-block-type={el.type} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           renderedElements.push(<div key={el.id} data-block-type={el.type} data-physical-line={el.line_id ? true : undefined} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
         }
       });
 
@@ -320,7 +320,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
       const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
       return href && matchText ? [{ href, matchText, label: targetDocument?.title ?? relation.note ?? externalUrl ?? "Link", external: Boolean(externalUrl && !targetDocument) }] : [];
     });
-    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} revision={structuredDoc?.revision ?? 0} embedded={embedded} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
+    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} sourceVersion={doc.version ?? doc.updated_at} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
   }
 
   if (embedded) {
@@ -333,38 +333,31 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
 
   return (
     <UserLayout title={doc ? doc.title : "Đang tải..."} activePath="/documents" hideTitle={true}>
-      <div className="document-detail-toolbar">
-        <a href="/documents"><AnimatedIcon name="arrow" direction="left" size={20} /> Quay lại trang tài liệu</a>
-        {doc && <div className="document-detail-actions">
-          <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={doc.status === "READY"} />
-          <button type="button" className="btn-action" disabled={busy || doc.status !== "READY"} onClick={() => void download(doc.id, doc.original_file_name)}>{busy ? "Đang tải…" : "Tải bản gốc"}</button>
+      <DocumentToolbar back="/documents" doc={doc} busy={busy} download={() => { if (doc) void download(doc.id, doc.original_file_name); }}>
+        {doc && <>
           <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
-        </div>}
-      </div>
+          <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={false} />
+        </>}
+      </DocumentToolbar>
       {error && <p className="error" role="alert">{error}</p>}
       {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
       
       <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
         {doc ? (
           <section className="card document-view-page">
-            <header className="document-view-heading">
-              <div>
-                <span className="document-view-code">{doc.document_code ?? "Không có mã tài liệu"}</span>
-                <h1>{doc.title}</h1>
-                <p>{doc.description || "Tài liệu nội bộ doanh nghiệp"}</p>
+            <header className="doc-admin-heading doc-reader-heading">
+              <div className="doc-admin-meta"><span>{doc.document_code || "Chưa có mã"}</span>
+                <DocumentProcessingStatus status={doc.status} />
               </div>
-              <span className={`document-status document-status--${doc.status.toLowerCase()}`}>{doc.status}</span>
+              <h1>{doc.title}</h1>
+              {doc.description && <p>{doc.description}</p>}
+              <ValidityBadge period={doc.validity} detail />
             </header>
 
-            <div className="document-view-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
-              <button type="button" role="tab" aria-selected={viewMode === "INFO"} className={viewMode === "INFO" ? "active" : ""} onClick={() => setViewMode("INFO")}>Thông tin</button>
-              <button type="button" role="tab" aria-selected={viewMode === "TEXT"} className={viewMode === "TEXT" ? "active" : ""} onClick={() => setViewMode("TEXT")}>Nội dung</button>
-              <button type="button" role="tab" aria-selected={viewMode === "AUDIO"} className={viewMode === "AUDIO" ? "active" : ""} disabled={doc.status !== "READY"} onClick={() => setViewMode("AUDIO")}>Âm thanh</button>
-              {doc.ai_summary_status !== "DISABLED" && <button type="button" role="tab" aria-selected={viewMode === "SUMMARY"} className={viewMode === "SUMMARY" ? "active" : ""} onClick={() => setViewMode("SUMMARY")}>Tóm tắt</button>}
-              <button type="button" role="tab" aria-selected={viewMode === "QA"} className={viewMode === "QA" ? "active" : ""} disabled={doc.status !== "READY"} onClick={() => setViewMode("QA")}>Hỏi đáp</button>
-            </div>
+            <DocumentModes value={viewMode} change={setViewMode} ready={doc.status === "READY"}
+              summary={doc.ai_summary_status !== "DISABLED"} />
 
-            {viewMode === "INFO" ? <div className="document-info-panel" role="tabpanel">
+            {viewMode === "INFO" ? <div className="document-info-panel" role="tabpanel" aria-labelledby={"doc-mode-" + viewMode}>
               <dl className="document-info-grid">
                 <div><dt>Mã tài liệu</dt><dd>{doc.document_code ?? "—"}</dd></div>
                 <div><dt>Phiên bản</dt><dd>{doc.version ?? "—"}</dd></div>
@@ -379,16 +372,16 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
                 {renderRelations()}
               </section>
             </div> : viewMode === "AUDIO" ? (
-              <div role="tabpanel"><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} token={token} /></div>
+              <div role="tabpanel" aria-labelledby={"doc-mode-" + viewMode}><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} token={token} /></div>
             ) : viewMode === "SUMMARY" ? (
-              <div role="tabpanel"><DocumentAiSummary document={doc} /></div>
+              <div role="tabpanel" aria-labelledby={"doc-mode-" + viewMode}><DocumentAiSummary document={doc} /></div>
             ) : viewMode === "QA" ? (
-              <div role="tabpanel" className="document-question-tab"><QuestionAnswerView key={doc.id} documentScope={{ id: doc.id, title: doc.title }} /></div>
+              <div role="tabpanel" aria-labelledby={"doc-mode-" + viewMode} className="document-question-tab"><QuestionAnswerView key={doc.id} documentScope={{ id: doc.id, title: doc.title }} /></div>
             ) : doc.status === "READY" ? (
-              <div role="tabpanel" className="linked-document-presentation">
+              <div role="tabpanel" aria-labelledby={"doc-mode-" + viewMode} className="linked-document-presentation">
                 <div className="document-view-content">
                   {(
-                    <DocumentContentSearch contentReady documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight} allowResultExpansion={!isSpreadsheetDocumentType(doc.file_type)}>
+                    <DocumentContentSearch contentReady={!contentLoading && !contentError} documentTitle={doc.title} sources={documentSearchSources} onSearch={setDocumentHighlight} allowResultExpansion={!isSpreadsheetDocumentType(doc.file_type)}>
                       {renderDocumentContent()}
                     </DocumentContentSearch>
                   )}
@@ -403,7 +396,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
             )}
           </section>
         ) : error ? (
-          <section className="document-view-unavailable" role="alert"><h2>Không thể mở tài liệu</h2><p>{error}</p><a className="btn-secondary" href="/documents">Về danh sách tài liệu</a></section>
+          <section className="document-view-unavailable" role="alert"><h2>Không thể mở tài liệu</h2><p>{error}</p><button type="button" className="btn-secondary" onClick={()=>setReload(value=>value+1)}>Thử tải lại</button><a className="btn-secondary" href="/documents">Về danh sách tài liệu</a></section>
         ) : (
           <div style={{ color: "var(--ws-muted, #94a3b8)" }}>Đang tải dữ liệu tài liệu...</div>
         )}

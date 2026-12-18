@@ -1,8 +1,10 @@
 "use client";
 
 import AnimatedIcon from "../../components/AnimatedIcon";
+import { ControlIcon } from "../../components/ControlIcon";
 import WorkspaceFormDialog from "../../components/WorkspaceFormDialog";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import styles from "./directory.module.css";
 
 interface MasterRecord { id: string; name: string; code: string; status: "ACTIVE" | "INACTIVE"; parent_id?: string | null; description?: string | null }
 interface Props { kind: "departments" | "categories"; title: string }
@@ -22,6 +24,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   const [records, setRecords] = useState<MasterRecord[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -36,7 +39,8 @@ export default function MasterDataPage({ kind, title }: Props) {
 
   const load = useCallback(() => {
     setError("");
-    void Promise.all([request<{ data: { role: string } }>("/auth/me"), request<{ data: MasterRecord[] }>(`/${kind}`)]).then(([profile, list]) => { setIsAdmin(profile.data.role === "ADMIN"); setRecords(list.data); }).catch(() => setError("Không thể tải dữ liệu hoặc phiên đăng nhập đã hết hạn."));
+    setLoading(true);
+    void Promise.all([request<{ data: { role: string } }>("/auth/me"), request<{ data: MasterRecord[] }>(`/${kind}`)]).then(([profile, list]) => { setIsAdmin(profile.data.role === "ADMIN"); setRecords(list.data); }).catch(() => setError("Không thể tải dữ liệu hoặc phiên đăng nhập đã hết hạn.")).finally(() => setLoading(false));
   }, [kind, request]);
   
   useEffect(load, [load]);
@@ -75,52 +79,59 @@ export default function MasterDataPage({ kind, title }: Props) {
     }
   }
 
-  const iconClass = kind === "departments" ? "dept" : "cat";
-  const iconText = kind === "departments" ? "DPT" : "CAT";
+  const isDepartment = kind === "departments";
+  const activeCount = records.filter((record) => record.status === "ACTIVE").length;
+  const createAction = isAdmin && (
+    <button className="primary-btn" type="button" onClick={() => { setError(""); setIsCreateOpen(true); }}>
+      {isDepartment ? <ControlIcon name="plus" /> : <AnimatedIcon name="add" size={20} />}
+      {isDepartment ? "Tạo phòng ban" : "Tạo mới"}
+    </button>
+  );
 
   return (
     <Layout
       title={title}
       count={records.length}
       activePath={`/admin/${kind}`}
-      sidebarAction={
-        isAdmin ? (
-          <button className="primary-btn" onClick={() => { setError(""); setIsCreateOpen(true); }}>
-            <AnimatedIcon name="add" size={20} />
-            Tạo mới
-          </button>
-        ) : undefined
-      }
+      pageActions={isDepartment ? createAction : undefined}
+      sidebarAction={isDepartment ? undefined : createAction}
     >
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="table-view">
-        <table className="data-table">
+      {isDepartment && !loading && (!error || records.length > 0) && (
+        <dl className={styles.summary}>
+          <div><dt><span className={styles.mark}><ControlIcon name="check" /></span>Đang hoạt động</dt><dd>{activeCount}</dd></div>
+          <div><dt><span className={styles.mark}><ControlIcon name="lock" /></span>Ngừng hoạt động</dt><dd>{records.length - activeCount}</dd></div>
+        </dl>
+      )}
+      <div className={isDepartment ? styles.panel : "table-view"} aria-busy={isDepartment ? loading : undefined}>
+        <table className={isDepartment ? `${styles.table} ${styles.departments}` : "data-table"}>
           <thead>
             <tr>
-              <th>Mã</th>
+              {!isDepartment && <th>Mã</th>}
               <th>Tên {title.toLowerCase()}</th>
               {kind === "categories" && <th>Mô tả</th>}
               <th>Trạng thái</th>
-              {isAdmin && <th style={{ width: "80px", textAlign: "center" }}>Hành động</th>}
+              {isAdmin && <th className={isDepartment ? styles.actionCell : undefined} style={isDepartment ? undefined : { width: "80px", textAlign: "center" }}>{isDepartment ? <span className="sr-only">Hành động</span> : "Hành động"}</th>}
             </tr>
           </thead>
           <tbody>
             {records.map((record) => (
               <tr key={record.id}>
-                <td style={{ fontWeight: 500, color: "var(--ws-text, white)" }}>{record.code}</td>
-                <td style={{ color: "var(--ws-text, #cbd5e1)" }}>{record.name}</td>
+                {isDepartment ? (
+                  <td><div className={styles.identity}><span className={styles.mark}><ControlIcon name="building" /></span><div><strong>{record.name}</strong><small>{record.code}</small></div></div></td>
+                ) : (
+                  <><td style={{ fontWeight: 500, color: "var(--ws-text, white)" }}>{record.code}</td><td style={{ color: "var(--ws-text, #cbd5e1)" }}>{record.name}</td></>
+                )}
                 {kind === "categories" && <td style={{ color: "var(--ws-muted, #94a3b8)", fontSize: "0.9rem" }}>{record.description || "-"}</td>}
                 <td>
-                  <span className={`badge ${record.status.toLowerCase()}`}>{record.status === "ACTIVE" ? "HOẠT ĐỘNG" : "NGỪNG DÙNG"}</span>
+                  {isDepartment ? (
+                    <span className={`${styles.status} ${record.status === "ACTIVE" ? styles.active : ""}`}>{record.status === "ACTIVE" ? "Hoạt động" : "Ngừng hoạt động"}</span>
+                  ) : <span className={`badge ${record.status.toLowerCase()}`}>{record.status === "ACTIVE" ? "HOẠT ĐỘNG" : "NGỪNG DÙNG"}</span>}
                 </td>
                 {isAdmin && (
-                  <td style={{ textAlign: "center" }}>
-                    <button type="button" className="icon-btn" disabled={updatingId === record.id} aria-busy={updatingId === record.id} onClick={() => void toggle(record)} title={record.status === "ACTIVE" ? "Khóa" : "Mở khóa"}>
-                      {record.status === "ACTIVE" ? (
-                        <AnimatedIcon name="lock" size={20} />
-                      ) : (
-                        <AnimatedIcon name="unlock" size={20} />
-                      )}
+                  <td style={isDepartment ? undefined : { textAlign: "center" }}>
+                    <button type="button" className={isDepartment ? styles.iconButton : "icon-btn"} disabled={updatingId === record.id} aria-busy={updatingId === record.id} onClick={() => void toggle(record)} title={record.status === "ACTIVE" ? "Khóa" : "Mở khóa"} aria-label={`${record.status === "ACTIVE" ? "Khóa" : "Mở khóa"} ${record.name}`}>
+                      {isDepartment ? <ControlIcon name={record.status === "ACTIVE" ? "lock" : "unlock"} /> : <AnimatedIcon name={record.status === "ACTIVE" ? "lock" : "unlock"} size={20} />}
                     </button>
                   </td>
                 )}
@@ -128,8 +139,8 @@ export default function MasterDataPage({ kind, title }: Props) {
             ))}
             {records.length === 0 && (
               <tr>
-                <td colSpan={isAdmin ? (kind === "categories" ? 5 : 4) : (kind === "categories" ? 4 : 3)} style={{ textAlign: "center", padding: "32px", color: "var(--ws-muted, #94a3b8)" }}>
-                  Chưa có dữ liệu nào.
+                <td colSpan={isDepartment ? (isAdmin ? 3 : 2) : (isAdmin ? 5 : 4)} className={isDepartment ? styles.empty : undefined} style={isDepartment ? undefined : { textAlign: "center", padding: "32px", color: "var(--ws-muted, #94a3b8)" }}>
+                  {isDepartment ? <div role="status"><ControlIcon name="building" />{loading ? "Đang tải phòng ban…" : error ? "Không thể hiển thị danh sách phòng ban." : "Chưa có phòng ban."}</div> : "Chưa có dữ liệu nào."}
                 </td>
               </tr>
             )}

@@ -33,8 +33,9 @@ test("bounds history and ignores other owners, sessions and expired turns before
   ]);
   expect((await f.run()).question).toBe("Giải thích vì sao bầu trời xanh.");
   const prompt = f.llm.complete.mock.calls[0]![0].userPrompt;
-  expect(prompt).toContain("tán xạ");
-  expect(prompt).not.toMatch(/OTHER OWNER|OTHER SESSION|EXPIRED|TOO LARGE/u);
+  expect(JSON.parse(prompt).history.some((entry: { answer_truncated?: boolean }) => entry.answer_truncated)).toBe(true);
+  expect(prompt).toContain("TOO LARGE");
+  expect(prompt).not.toMatch(/OTHER OWNER|OTHER SESSION|EXPIRED/u);
   expect(f.chats.findRecentBySession).toHaveBeenCalledWith(user.id, "session", 2);
 });
 
@@ -84,4 +85,46 @@ test("accepts a self-contained catalogue correction without requiring a prior su
   const f = fixture([]);
   expect(await f.run("ý của tôi là hệ thống này có bao nhiêu loại tài liệu")).toEqual({ question: "he thong nay co bao nhieu loai tai lieu" });
   expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test.each(['bạn hãy nói rõ hơn được không', 'Giải thích thêm giúp mình', 'trình bày cụ thể hơn giúp tôi'])('legacy resolver expands a validated prior topic without an extra model call: %s', async question => {
+  const topic = 'Trong giai đoạn 2, kiểm định nào áp dụng cho tệp tải lên?';
+  const f = fixture([{ ...base, question: topic, status: 'COMPLETED', answer_document_ids: [documentId], conversation_context: { query: topic, document_ids: [documentId] } }]);
+  jest.spyOn(f.repository, 'findAuthorizedDocuments').mockResolvedValue([{ id: documentId, title: 'A' }]);
+  const result = await f.run(question);
+  expect(result.question).toContain(topic);
+  expect(result.context?.document_ids).toEqual([documentId]);
+  expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test('elaboration checks all answer provenance even when the focused context has only one document', async () => {
+ const hidden = '64c000000000000000000002';
+ const f = fixture([{ ...base, status: 'COMPLETED', answer_document_ids: [documentId, hidden], conversation_context: { query: 'So sánh hai nguồn', document_ids: [documentId] } }]);
+ jest.spyOn(f.repository, 'findAuthorizedDocuments').mockResolvedValue([{ id: documentId, title: 'A' }]);
+ expect((await f.run('nói rõ hơn')).clarification).toBeTruthy();
+ expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test.each(['tạo bảng giúp mình','viết lại thành đoạn văn'])('legacy resolver retains the specific topic for a format change: %s',async question=>{
+ const topic='Vì sao vách đá khiến lòng sông Đà hẹp và ít nắng?';
+ const f=fixture([{...base,question:topic,status:'COMPLETED',answer_document_ids:[documentId],conversation_context:{query:topic,document_ids:[documentId]}}]);
+ jest.spyOn(f.repository,'findAuthorizedDocuments').mockResolvedValue([{id:documentId,title:'A'}]);
+ const result=await f.run(question);
+ expect(result.question).toContain(topic);
+ expect(result.context?.document_ids).toEqual([documentId]);
+ expect(f.llm.complete).not.toHaveBeenCalled();
+});
+
+
+test('legacy interpretation honors the answer-history opt-out',async()=>{
+ const f=fixture([base]);await resolveConversation({question:'Giải thích ý thứ hai',session_id:'session'},user,null,f.chats,f.repository,f.llm,{turns:5,chars:6000,timeoutMs:1000,includeHistoryAnswers:false});
+ expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toContain(base.answer!);
+});
+test('legacy interpretation rechecks source access immediately before sending prior answers',async()=>{
+ const f=fixture([{...base,status:'COMPLETED',answer_document_ids:[documentId],conversation_context:{query:'Quy trình',document_ids:[documentId]}}]);let reads=0;
+ jest.spyOn(f.repository,'findAuthorizedDocuments').mockImplementation(async()=>++reads<3?[{id:documentId,title:'A'}]:[]);
+ const result=await f.run('Giải thích ý thứ hai');expect(result.clarification).toBeTruthy();expect(f.llm.complete).not.toHaveBeenCalled();
 });

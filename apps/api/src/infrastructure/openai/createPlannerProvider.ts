@@ -15,9 +15,9 @@ export function createPlannerProvider(config: Environment, ollama: LlmProvider):
   return remote ? {
     llm: new OpenAiPlannerProvider(config.OPENAI_API_KEY.trim(), config.OPENAI_PLANNER_MODEL),
     provider: "openai", model: config.OPENAI_PLANNER_MODEL,
-    timeoutMs: config.OPENAI_PLANNER_TIMEOUT_MS, maxOutputTokens: config.OPENAI_PLANNER_MAX_OUTPUT_TOKENS, includeHistoryAnswers: config.RAG_LLM_PROVIDER === "openai",
+    timeoutMs: config.OPENAI_PLANNER_TIMEOUT_MS, maxOutputTokens: config.OPENAI_PLANNER_MAX_OUTPUT_TOKENS, includeHistoryAnswers: config.RAG_PLANNER_INCLUDE_HISTORY_ANSWERS !== false,
   } : {
     llm: ollama, provider: "ollama", model: config.OLLAMA_CHAT_MODEL,
-    timeoutMs: config.RAG_PLANNER_TIMEOUT_MS, maxOutputTokens: config.RAG_PLANNER_MAX_OUTPUT_TOKENS, includeHistoryAnswers: true,
+    timeoutMs: config.RAG_PLANNER_TIMEOUT_MS, maxOutputTokens: config.RAG_PLANNER_MAX_OUTPUT_TOKENS, includeHistoryAnswers: config.RAG_PLANNER_INCLUDE_HISTORY_ANSWERS !== false,
   };
 }

@@ -15,6 +15,9 @@ export type AuthSource = "LOCAL" | "NKS";
 export type MasterStatus = "ACTIVE" | "INACTIVE";
 export type AccessLevel = "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
 export const INITIAL_DOCUMENT_VERSION = "v1";
+export const MAX_BULK_USERS = 50;
+export interface BulkUserResult { row: number; status: "CREATED" | "CONFLICT" | "INVALID" | "FAILED"; user?: UserDto; message?: string }
+export interface BulkUsersResponse { data: { created_count: number; failed_count: number; results: BulkUserResult[] } }
 export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED" | "PENDING_REVIEW" | "REJECTED" | "WITHDRAWN";
 export const FILE_TYPES = ["PDF", "DOCX", "DOC", "XLS", "XLSX", "TXT", "MD"] as const;
 export const DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
@@ -250,7 +253,17 @@ export interface ProcessingProgressDto {
   updated_at: string;
 }
 
+export interface DocumentValidity { from: string | null; until: string | null }
+
+export function validityStatus(period: DocumentValidity | null | undefined, today: string) {
+  if (!period?.from && !period?.until) return "UNSPECIFIED";
+  if (period.from && today < period.from) return "UPCOMING";
+  if (period.until && today > period.until) return "EXPIRED";
+  return "ACTIVE";
+}
+
 export interface DocumentDto {
+  validity?: DocumentValidity | null;
   id: string;
   document_code: string | null;
   title: string;
@@ -272,6 +285,7 @@ export interface DocumentDto {
   reviewed_by?: string | null;
   review_reason?: string | null;
   review_decision?: "APPROVED" | "REJECTED" | "WITHDRAWN" | null;
+  submission_history?: { action: "APPROVED" | "REJECTED" | "WITHDRAWN" | "RESUBMITTED"; actor_user_id: string; at: string; reason?: string }[];
   processing_attempts?: number;
   processing_progress?: ProcessingProgressDto | null;
   processing_error?: { code: string; message: string } | null;
@@ -296,7 +310,7 @@ export interface BookmarkedDocumentDto extends DocumentDto {
 }
 
 export interface PublicDocumentShareStatusResponse {
-  data: { active: boolean; can_manage: boolean; short_code: string | null; allow_download: boolean; allow_original_view?: boolean; allow_audio?: boolean; allow_audio_download?: boolean; expires_at: string | null; created_at: string | null };
+  data: { active: boolean; can_manage: boolean; approval_required?: boolean; document_updated_at?: string; document_access_level?: AccessLevel; short_code: string | null; allow_download: boolean; allow_original_view?: boolean; allow_audio?: boolean; allow_audio_download?: boolean; expires_at: string | null; created_at: string | null };
 }
 
 export interface PublicDocumentShareCreatedResponse {
@@ -410,6 +424,10 @@ export type RagStreamEvent =
   | { event: "result"; data: RagResponse }
   | { event: "failure"; data: { status: number; code: string } };
 
+export interface AttachmentAnswerResponse {
+  data: { answer: string; sources: string[]; limited: boolean };
+}
+
 export interface RagResponse {
   data: {
     chat_id: string;
@@ -494,4 +512,29 @@ export interface AdminMetricsDto {
 export interface DocumentFileVersionDto {
   revision: number; version: string | null; original_file_name: string; file_type: FileType;
   file_size: number; uploaded_at: string; replaced_at: string | null; is_current: boolean;
+}
+export interface NotificationDto {
+  id: string;
+  kind: "UPDATED" | "SUBMITTED" | "UPLOADED" | "REVIEW_REQUESTED" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED";
+  document_id: string;
+  document_title: string;
+  title: string;
+  message: string;
+  created_at: string;
+  read: boolean;
+  href: string;
+}
+export interface AuditLogDto {
+  id: string; action: string; outcome: "SUCCESS" | "FAILURE";
+  actor_user_id: string | null; actor_name: string | null;
+  actor_username?: string | null; resource_name?: string | null; resource_code?: string | null;
+  resource_type: string; resource_id: string | null; request_id: string; created_at: string;
+}
+
+export interface DocumentQuestionSuggestionsResponse {
+  data: { questions: string[]; file_revision: number; content_revision: number; cached: boolean };
+}
+export interface AuditLogListResponse {
+  data: AuditLogDto[];
+  meta: { page: number; limit: number; total: number; total_pages: number };
 }

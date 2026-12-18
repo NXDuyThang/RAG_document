@@ -1,5 +1,20 @@
 # F03.3 — Phiên bản âm thanh của tài liệu
 
+## Giao diện điều khiển — 2026-12-05
+
+Nhóm phát/tua tách khỏi lặp lại/bản ghi/tốc độ và âm lượng. Nút phát chính nổi bật, vùng chạm nút ít nhất44px, nhãn truy cập và focus bàn phím được giữ; trạng thái đang tải có phản hồi và tôn trọng reduced motion. Nút tạo âm thanh chính, xóa dạng viền có icon và xác nhận như cũ. Tải lại khi lỗi có cùng kiểu với nút tải lại tài liệu, khóa khi request đang chạy. Không đổi API, phân quyền, cách lưu/phát hoặc pipeline VieNeu.
+
+## Tăng tốc bằng model đã nạp — ADR-055, 2026-12-05
+
+Tái sử dụng model trong một CPU worker giữa các phần/tài liệu qua FIFO hiện có. VIENEU_KEEP_ALIVE_MS=30000 mặc định,0 tắt, tối đa300000. Phần đầu vẫn có thời gian khởi động; phần tiếp theo không import/nạp lại model. Không giảm số bước/đổi voice/seed hoặc đặt trần đọc ngắn hơn. Idle/crash/cancel/config switch có cleanup và fencing process trước start mới; shutdown gọi close sau drain. Catalogue, GET status và playback không nạp worker. API/schema/lịch sử/partial/source ACL không đổi. Đo engine trên3đoạn mẫu local phải được phân biệt với thời gian toàn bộ pipeline/web cho mọi tài liệu.
+
+## Tạo bản dài và ổn định — ADR-054, 2026-12-05
+
+- Mặc định900ký tự/phần,1000phần,512MiB/playlist; ưu tiên kết thúc câu nhưng giữ đủ text/source ID. Python vẫn tự chia đoạn Nano ngắn bên trong; không tăng độ dài infer Nano để kéo dài cả bản.
+- Một VieNeu CPU child chạy mỗi lúc; FIFO tối đa4chờ, timeout15phút, retry tối đa2attempt cho timeout/process exit. Input/runtime/WAV sai không retry. Timeout mỗi attempt300giây, WAV mỗi phần16MiB. Seed42 theo cấu hình, pipeline identity thay đổi để không tái sử dụng nhầm bản tạo với thuật toán cũ.
+- Heartbeat trong khi chờ/đọc không ghi đè sections, giữ lease/CAS. Manager bị khóa/thu hồi/quyền đổi hoặc lease mất sẽ abort job/child; source/revision/hash kiểm tra trước/sau request. Tắt API hủy và drain generation trước đóng MongoDB.
+- Giữ mọi bản READY cũ, prefix đã lưu chỉ thành partial khi còn hợp lệ. Không tự tiếp tục phần dở hoặc công việc sau restart; người quản lý chủ động tạo lại. Metadata dự kiến vượt15MiB trả409 trước generation, đề nghị xóa bớt version cũ. Public/USER không tạo audio, Play không nạp engine.
+
 ## Engine duy nhất: VieNeu — ADR-050, 2026-12-04
 
 Chỉ voice vieneu__<id> của catalogue cấu hình được tạo mới/tạo lại. Không có lựa chọn ElevenLabs/Piper hoặc fallback. Legacy environment flags/keys bị bỏ qua, không còn kích hoạt engine/validation khởi động. Bản WAV/MP3 đã lưu vẫn phát theo cùng ACL/grant và không gọi generation engine. Khi VieNeu tắt thì can_generate=false, catalogue rỗng nhưng các bản đã lưu vẫn nghe được. Standalone /speech/voices và /documents/{id}/speech không còn mount (404); UI dùng Audio Version endpoints hiện có.
@@ -19,6 +34,10 @@ Chỉ voice vieneu__<id> của catalogue cấu hình được tạo mới/tạo 
 
 - Khu vực tạo Audio của Admin hiển thị thanh tiến độ, phần đã lưu/tổng phần và phần trăm; cập nhật qua GET status mỗi 3 giây. Dữ liệu lấy từ tổng số phần lưu khi claim và sections đã persist, không giả lập theo thời gian. Khi lưu đủ phần nhưng chưa READY, hiển thị đang hoàn tất ở 99%; thanh biến mất khi READY/FAILED, nhãn trạng thái/thông báo lỗi hoặc bản chưa đầy đủ theo luồng hiện có.
 - Record cũ thiếu tổng phần hiển thị đang xử lý không xác định phần trăm. Tải lại/rời trang rồi quay lại tiếp tục đọc tiến độ từ server. Thanh dùng theme token, nhãn truy cập và số đếm, không phụ thuộc màu. Không hiển thị tiến độ generation cho USER/public, không mở quyền hoặc gọi thêm TTS.
+
+## Nhiều giọng VieNeu và Turbo CUDA — 2026-12-15
+
+Danh mục giữ ID của giọng Nano mặc định và thêm các giọng dựng sẵn. Cấu hình đủ ba biến VIENEU_GPU_* thêm nhóm Turbo GPU với ID vieneu__gpu__<voice>. CPU và GPU dùng cùng FIFO và lifecycle tiến trình, mỗi API chỉ xử lý một section cùng lúc. Nếu GPU lỗi, Admin có thể chọn một giọng CPU và yêu cầu lại. Bản âm thanh đã lưu vẫn phát được. Sinh âm thanh cục bộ, không tải model trong request. Không đổi hình dạng API hay schema.
 
 ## VieNeu v3 Nano CPU — ADR-034, 2026-11-06
 

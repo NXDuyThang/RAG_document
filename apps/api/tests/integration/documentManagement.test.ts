@@ -87,6 +87,37 @@ const categoryId = "64c000000000000000000001";
 async function fixture(processingQueue?: import("../../src/infrastructure/queue/ProcessingQueue").ProcessingQueue) { const now = new Date(); const users: UserRecord[] = [{ id: "64a000000000000000000001", username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }, { id: "64a000000000000000000002", username: "user", password_hash: await bcrypt.hash("UserPass123!", 4), display_name: "User", role: "USER", department_id: departmentId, status: "ACTIVE", token_version: 0, created_at: now, updated_at: now }]; const documents = new Documents(); const recentlyOpened = new RecentDocuments(documents); const storage = new Storage(); const masterData = new InMemoryMasterData([{ id: departmentId, name: "TCHC", code: "TCHC", status: "ACTIVE", created_at: now, updated_at: now }, { id: otherDepartmentId, name: "Other", code: "OTHER", status: "ACTIVE", created_at: now, updated_at: now }], [{ id: categoryId, name: "Quy trình", code: "QT", status: "ACTIVE", created_at: now, updated_at: now }]); const previewConverter = { convert: jest.fn(async () => Buffer.from("%PDF-1.7 office rendition")) }; const app = createApp({ users: new InMemoryUsers(users), departments: new InMemoryDepartments([departmentId, otherDepartmentId]), audits: new InMemoryAudits(), masterData, documents, recentlyOpened, storage, previewConverter, processingQueue, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4 }); const login = async (username: "admin" | "user") => (await request(app).post("/api/v1/auth/login").send({ username, password: username === "admin" ? "AdminPass123!" : "UserPass123!" })).body.data.access_token as string; return { app, documents, storage, previewConverter, adminToken: await login("admin"), userToken: await login("user") }; }
 
 describe("F03 document lifecycle API", () => {
+  it("manages validity as admin only, preserves ACL and rejects invalid dates", async () => {
+    const { app, documents, adminToken, userToken } = await fixture();
+    const admin = { Authorization: "Bearer " + adminToken };
+    const user = { Authorization: "Bearer " + userToken };
+    const upload = (until: string) => request(app).post("/api/v1/documents").set(admin)
+      .field("title", "Validity").field("category_id", categoryId).field("department_id", departmentId)
+      .field("access_level", "PUBLIC").field("valid_from", "2024-02-29").field("valid_until", until)
+      .attach("file", Buffer.from("%PDF-1.7 validity"), { filename: "valid.pdf", contentType: "application/pdf" });
+    await upload("2024-02-28").expect(400);
+    const { body } = await upload("2024-02-29").expect(201);
+    expect(body.data.validity).toEqual({ from: "2024-02-29", until: "2024-02-29" });
+    const path = "/api/v1/documents/" + body.data.id;
+    const record = await documents.findById(body.data.id);
+    record!.status = "READY";
+    const read = await request(app).get(path).set(user).expect(200);
+    expect(read.body.data.validity).toEqual(body.data.validity);
+    const patch = { validity: { from: null, until: "2027-12-31" } };
+    await request(app).patch(path).send(patch).expect(401);
+    await request(app).patch(path).set(user).send(patch).expect(403);
+    await request(app).patch("/api/v1/documents/" + new ObjectId().toHexString()).set(admin).send(patch).expect(404);
+    for (const validity of [{ from: "2025-02-29", until: null }, { from: "2026-01-02", until: "2026-01-01" },
+      { from: null, until: null }, { until: "2026-12-01" }, { from: null, until: "2026-01-01", unknown: true }]) {
+      await request(app).patch(path).set(admin).send({ validity }).expect(400);
+    }
+    for (let i = 0; i < 2; i++) {
+      const saved = await request(app).patch(path).set(admin).send(patch).expect(200);
+      expect(saved.body.data).toMatchObject({ ...patch, access_level: "PUBLIC", status: "READY" });
+    }
+    const cleared = await request(app).patch(path).set(admin).send({ validity: null }).expect(200);
+    expect(cleared.body.data.validity).toBeNull();
+  });
   it("keeps server processing after JWT expiry and exposes progress safely after login", async () => {
     const queue = new InMemoryProcessingQueue();
     const { app, documents, storage, adminToken, userToken } = await fixture(queue);

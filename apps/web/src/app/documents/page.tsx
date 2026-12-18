@@ -1,8 +1,10 @@
 "use client";
+import { ValidityBadge } from "../../components/DocumentValidity";
 
+import { readDocumentResource } from "../../components/documentResource";
 import AnimatedIcon from "../../components/AnimatedIcon";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SearchResponse, SearchResultDto } from "@document-rag/contracts";
 import DocumentFiltersPanel from "../../components/DocumentFiltersPanel";
 import DocumentViewToggle from "../../components/DocumentViewToggle";
@@ -17,7 +19,7 @@ import { useDocumentBookmarks } from "../../components/documentBookmarks";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
-interface Document { id: string; title: string; document_code: string | null; original_file_name: string; file_size: number; file_type: string; category_id: string; department_id: string; status: string; access_level: string; updated_at: string }
+interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null; id: string; title: string; document_code: string | null; original_file_name: string; file_size: number; file_type: string; category_id: string; department_id: string; status: string; access_level: string; updated_at: string }
 interface Meta { page: number; limit: number; total: number; total_pages: number }
 interface SearchMeta extends Meta { total_matches: number; total_documents: number; total_occurrences: number }
 
@@ -31,51 +33,60 @@ export default function DocumentsPage() {
   const [searchMeta, setSearchMeta] = useState<SearchMeta>({ page: 1, limit: 20, total: 0, total_matches: 0, total_documents: 0, total_occurrences: 0, total_pages: 0 });
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [loading,setLoading]=useState(false),[downloading,setDownloading]=useState(false);
+  const busy=loading||downloading;
+  const [reload,setReload]=useState(0);
+  const sequence=useRef(0);
+  const downloadController=useRef<AbortController>();
+  useEffect(()=>()=>downloadController.current?.abort(),[]);
   const [viewMode, setViewMode] = useState<DocumentViewMode>("grid");
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
   const isSearching = filters.query.trim().length > 0;
   const bookmarks = useDocumentBookmarks(apiBase, token);
 
-  const loadDocuments = useCallback(async () => {
-    if (filters.personalView) return;
-    setBusy(true); setError("");
-    try {
-      const endpoint = isSearching
-        ? `${apiBase}/search?${buildDocumentSearchQuery(filters, page)}`
-        : `${apiBase}/documents?${buildDocumentListQuery(filters, page)}`;
-      const response = await fetch(endpoint, { headers: { authorization: `Bearer ${token}` } });
-      if (!response.ok) throw new Error();
-      if (isSearching) {
-        const body = await response.json() as SearchResponse;
-        setSearchResults(body.data); setSearchMeta(body.meta); setDocuments([]);
-      } else {
-        const body = await response.json() as { data: Document[]; meta: Meta };
-        setDocuments(body.data); setMeta(body.meta); setSearchResults([]);
+  const loadDocuments=useCallback(async(signal:AbortSignal)=>{
+    const version=++sequence.current,current=()=>version===sequence.current&&!signal.aborted;
+    if(filters.personalView){setLoading(false);return;}
+    setLoading(true);setError("");setDocuments([]);setSearchResults([]);
+    setMeta({page,limit:20,total:0,total_pages:0});setSearchMeta({page,limit:20,total:0,total_matches:0,total_documents:0,total_occurrences:0,total_pages:0});
+    try{
+      const endpoint=isSearching?apiBase+'/search?'+buildDocumentSearchQuery(filters,page):apiBase+'/documents?'+buildDocumentListQuery(filters,page);
+      if(isSearching){
+        const body=await readDocumentResource<SearchResponse>(endpoint,{headers:{authorization:'Bearer '+token},signal},response=>response.json());
+        if(current()){setSearchResults(body.data);setSearchMeta(body.meta);}
+      }else{
+        const body=await readDocumentResource<{data:Document[];meta:Meta}>(endpoint,{headers:{authorization:'Bearer '+token},signal},response=>response.json());
+        if(current()){setDocuments(body.data);setMeta(body.meta);}
       }
-    } catch { setError(isSearching ? "Không thể tìm kiếm tài liệu." : "Không thể tải danh sách tài liệu."); }
-    finally { setBusy(false); }
-  }, [filters, isSearching, page, token]);
-
-  useEffect(() => { void loadDocuments(); }, [loadDocuments]);
+    }catch{
+      if(current()){setDocuments([]);setSearchResults([]);setMeta({page,limit:20,total:0,total_pages:0});setSearchMeta({page,limit:20,total:0,total_matches:0,total_documents:0,total_occurrences:0,total_pages:0});setError(isSearching?'Không thể tìm kiếm tài liệu.':'Không thể tải danh sách tài liệu.');}
+    }finally{if(current())setLoading(false);}
+  },[filters,isSearching,page,token]);
+  useEffect(()=>{const controller=new AbortController();void loadDocuments(controller.signal);return()=>controller.abort();},[loadDocuments,reload]);
   useEffect(() => { setViewMode(readDocumentViewPreference(window.localStorage)); }, []);
   useEffect(() => {
     const personalView = readPersonalDocumentView(new URLSearchParams(window.location.search).get("view"));
     if (personalView) setFilters((current) => ({ ...current, personalView }));
   }, []);
   useEffect(() => {
+    const controller=new AbortController(),options={headers:{authorization:'Bearer '+token},signal:controller.signal};
     void Promise.all([
-      fetch(`${apiBase}/departments?status=ACTIVE`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.ok ? response.json() : Promise.reject()),
-      fetch(`${apiBase}/categories?status=ACTIVE`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.ok ? response.json() : Promise.reject())
-    ]).then(([departmentBody, categoryBody]) => { setDepartments(departmentBody.data ?? []); setCategories(categoryBody.data ?? []); }).catch(() => setError("Không thể tải dữ liệu bộ lọc."));
-  }, [token]);
+      readDocumentResource<{data:Option[]}>(apiBase+'/departments?status=ACTIVE',options,response=>response.json()),
+      readDocumentResource<{data:Option[]}>(apiBase+'/categories?status=ACTIVE',options,response=>response.json()),
+    ]).then(([departments,categories])=>{if(!controller.signal.aborted){setDepartments(departments.data??[]);setCategories(categories.data??[]);}})
+      .catch(()=>{if(!controller.signal.aborted)setError('Không thể tải dữ liệu bộ lọc.');});
+    return()=>controller.abort();
+  },[token,reload]);
 
-  async function download(id: string, name: string) {
-    setBusy(true);
-    const response = await fetch(`${apiBase}/documents/${id}/download`, { headers: { authorization: `Bearer ${token}` } });
-    if (!response.ok) { setError("Bạn không có quyền tải tài liệu này."); setBusy(false); return; }
-    const blob = await response.blob(); const url = URL.createObjectURL(blob); const anchor = document.createElement("a");
-    anchor.href = url; anchor.download = name; anchor.click(); URL.revokeObjectURL(url); setBusy(false);
+
+  async function download(id:string,name:string){
+    downloadController.current?.abort();const controller=new AbortController();downloadController.current=controller;
+    setDownloading(true);setError("");
+    try{
+      const blob=await readDocumentResource(apiBase+'/documents/'+id+'/download',{headers:{authorization:'Bearer '+token},signal:controller.signal},response=>response.blob());
+      const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=name;document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch{if(!controller.signal.aborted)setError('Không thể tải tài liệu. Vui lòng kiểm tra kết nối hoặc quyền truy cập và thử lại.');}
+    finally{if(!controller.signal.aborted)setDownloading(false);}
   }
 
   function changeView(mode: DocumentViewMode) {
@@ -86,9 +97,10 @@ export default function DocumentsPage() {
   return (
     <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
       <div className="document-list-page">
-        <div className="submission-actions"><a className="primary-btn" href="/documents/submissions">Tải tài liệu / Tài liệu đã gửi</a></div>
+        <div className="submission-actions"><a className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</a></div>
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
-        {error && <p className="error">{error}</p>}
+        {loading && <p className="document-empty" role="status">Đang tải danh sách tài liệu…</p>}
+        {error && <div className="document-reading-feedback" role="alert"><p>{error}</p><button type="button" className="btn-secondary" disabled={busy} onClick={()=>setReload(value=>value+1)}>Thử tải lại danh sách</button></div>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {filters.personalView ? <RecentlyOpenedDocuments view={filters.personalView} /> : <>
         {!busy && !error && (isSearching ? searchResults.length === 0 : documents.length === 0) && <p className="document-empty">Không có tài liệu phù hợp trong quyền truy cập của bạn.</p>}
@@ -97,9 +109,10 @@ export default function DocumentsPage() {
           {documents.map((item) => {
             const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);
             return <div className="card" key={item.id}>
-              <div className="card-actions"><DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} /><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống"><AnimatedIcon name="download" size={20} /></button></div>
+              <div className="card-actions"><DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} /><button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button></div>
               <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
+              <ValidityBadge period={item.validity} />
               <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>Quyền: <span className="badge active">{item.access_level}</span></span><span>{formatDocumentFileSize(item.file_size)}</span></div>
             </div>;
           })}
@@ -108,7 +121,7 @@ export default function DocumentsPage() {
           <table>
             <thead><tr><th>Tên tài liệu</th><th>Danh mục</th><th>Phòng ban</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Quyền</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
             <tbody>{documents.map((item) => <tr key={item.id}>
-              <td><a href={`/documents/${item.id}`}>{item.title}</a><small>{item.document_code ?? "Không có mã"}</small></td>
+              <td><a href={`/documents/${item.id}`}>{item.title}</a><small>{item.document_code ?? "Không có mã"}</small><ValidityBadge period={item.validity} /></td>
               <td>{documentMasterDataPresentation(item.category_id, categories)}</td>
               <td>{documentMasterDataPresentation(item.department_id, departments)}</td>
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>

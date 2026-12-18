@@ -6,6 +6,7 @@ import AnimatedIcon, { type AnimatedIconName } from "./AnimatedIcon";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 import { clearQuestionDraft, expireSession } from "./sessionRecovery";
 import ThemeControl from "./ThemeControl";
+import NotificationCenter from "./NotificationCenter";
 
 export interface WorkspaceLayoutProps {
   title: string;
@@ -15,24 +16,28 @@ export interface WorkspaceLayoutProps {
   activePath?: string;
   hideTitle?: boolean;
   headerContent?: ReactNode;
+  pageActions?: ReactNode;
 }
 
 const userNavigation: { href: string; label: string; icon: AnimatedIconName }[] = [
   { href: "/documents", label: "Kho tài liệu", icon: "document" },
+  { href: "/documents/submissions", label: "Tài liệu đã gửi", icon: "upload" },
   { href: "/ask", label: "Hỏi đáp", icon: "chat" },
-  { href: "/shares", label: "Liên kết đã chia sẻ", icon: "share" },
+  { href: "/shares", label: "Chia sẻ nội bộ", icon: "share" },
 ];
 const adminNavigation: typeof userNavigation = [
   { href: "/admin/metrics", label: "Dashboard", icon: "chart" },
   { href: "/admin/documents", label: "Kho tài liệu", icon: "document" },
+  { href: "/admin/documents/submissions", label: "Duyệt tài liệu", icon: "upload" },
   { href: "/admin/ask", label: "Hỏi đáp", icon: "chat" },
   { href: "/admin/shares", label: "Quản lý chia sẻ", icon: "share" },
   { href: "/admin/users", label: "Tài khoản", icon: "user" },
   { href: "/admin/departments", label: "Phòng ban", icon: "building" },
   { href: "/admin/categories", label: "Danh mục", icon: "folder" },
+  { href: "/admin/audit-logs", label: "Nhật ký hoạt động", icon: "list" },
 ];
 
-export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
+export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, pageActions, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     const originalFetch = window.fetch;
@@ -73,10 +78,10 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
       <header className="workspace-header">
         <div className="workspace-context"><span>{admin ? "Quản trị hệ thống" : "Không gian làm việc"}</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
         {headerContent && <div className="header-search">{headerContent}</div>}
-        <div className="workspace-header-actions"><ThemeControl /><div className="header-account"><AccountIdentity fallbackName={admin ? "Quản trị viên" : "Người dùng"} fallbackInitial={admin ? "A" : "U"} /></div></div>
+        <div className="workspace-header-actions"><NotificationCenter /><ThemeControl /><div className="header-account"><AccountIdentity fallbackName={admin ? "Quản trị viên" : "Người dùng"} fallbackInitial={admin ? "A" : "U"} /></div></div>
       </header>
       <div id="workspace-content" className="content" tabIndex={-1}>
-        {!hideTitle && <div className="workspace-page-heading"><div><p className="workspace-eyebrow">{admin ? "QUẢN LÝ & VẬN HÀNH" : "KHÁM PHÁ TRI THỨC"}</p><h1>{title}{count !== undefined && <span className="workspace-count">{count}</span>}</h1></div></div>}
+        {!hideTitle && <div className="workspace-page-heading"><div><p className="workspace-eyebrow">{admin ? "QUẢN LÝ & VẬN HÀNH" : "KHÁM PHÁ TRI THỨC"}</p><h1>{title}{count !== undefined && <span className="workspace-count">{count}</span>}</h1></div>{pageActions && <div className="workspace-page-actions">{pageActions}</div>}</div>}
         {children}
       </div>
     </main>

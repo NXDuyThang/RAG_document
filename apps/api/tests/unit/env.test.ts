@@ -1,5 +1,10 @@
 import { parseElevenLabsVoices, parseNksAdminIdentifiers, parsePiperVoices, validateEnv } from "../../src/config/env";
 
+test("document question cache and concurrency limits are bounded with backwards-compatible defaults",()=>{
+  const env=validateEnv(validEnvironment());expect(env.DOCUMENT_QUESTIONS_CACHE_TTL_MS).toBe(3600000);expect(env.DOCUMENT_QUESTIONS_CACHE_MAX_ENTRIES).toBe(100);expect(env.DOCUMENT_QUESTIONS_MAX_CONCURRENT).toBe(1);
+  for(const [name,value] of [["DOCUMENT_QUESTIONS_CACHE_TTL_MS","86400001"],["DOCUMENT_QUESTIONS_CACHE_MAX_ENTRIES","1001"],["DOCUMENT_QUESTIONS_MAX_CONCURRENT","9"],["DOCUMENT_QUESTIONS_MAX_CONCURRENT","0"]])expect(()=>validateEnv({...validEnvironment(),[name!]:value})).toThrow();
+});
+
 test("submission rate limits have a backward-compatible default and reject invalid values", () => {
   expect(validateEnv(validEnvironment()).SUBMISSION_RATE_LIMIT_PER_15_MINUTES).toBe(10);
   expect(validateEnv({ ...validEnvironment(), SUBMISSION_RATE_LIMIT_PER_15_MINUTES: "20" }).SUBMISSION_RATE_LIMIT_PER_15_MINUTES).toBe(20);
@@ -147,8 +152,26 @@ describe("environment configuration", () => {
     expect(validateEnv(validEnvironment()).VIENEU_TTS_ENABLED).toBe(false);
     expect(validateEnv({ ...validEnvironment(), ...vieneu }).VIENEU_TTS_ENABLED).toBe(true);
   });
+  it("supports longer playlists with bounded local attempts/queue and shorter individual text", () => {
+    expect(validateEnv({ ...validEnvironment(), ...vieneu })).toMatchObject({ DOCUMENT_AUDIO_MAX_INPUT_CHARS: 900, DOCUMENT_AUDIO_MAX_SECTIONS: 1000, DOCUMENT_AUDIO_MAX_BYTES: 536870912, VIENEU_TIMEOUT_MS: 300000, VIENEU_SEED: 42, VIENEU_MAX_ATTEMPTS: 2, VIENEU_MAX_QUEUE: 4, VIENEU_MAX_OUTPUT_BYTES: 16777216 });
+  });
+  it("enables bounded warm reuse and permits explicit one-shot mode", () => {
+    expect(validateEnv({ ...validEnvironment(), ...vieneu }).VIENEU_KEEP_ALIVE_MS).toBe(30000);
+    expect(validateEnv({ ...validEnvironment(), ...vieneu, VIENEU_KEEP_ALIVE_MS: "0" }).VIENEU_KEEP_ALIVE_MS).toBe(0);
+    for (const value of ["-1", "300001"]) expect(() => validateEnv({ ...validEnvironment(), ...vieneu, VIENEU_KEEP_ALIVE_MS: value })).toThrow("VIENEU_KEEP_ALIVE_MS");
+  });
+  it.each([{ VIENEU_SEED: "-1" }, { VIENEU_SEED: "2147483648" }, { VIENEU_MAX_ATTEMPTS: "4" }, { VIENEU_MAX_ATTEMPTS: "0" }, { VIENEU_MAX_QUEUE: "17" }, { VIENEU_QUEUE_TIMEOUT_MS: "0" }, { VIENEU_MAX_OUTPUT_BYTES: "0" }])("rejects invalid long audio runtime limits %j", settings => {
+    expect(() => validateEnv({ ...validEnvironment(), ...vieneu, ...settings })).toThrow("Invalid environment variables");
+  });
   it.each([{ VIENEU_PYTHON: "" }, { VIENEU_MODEL_ID: "" }, { VIENEU_PRESET: "" }, { VIENEU_VOICE_ID: "bad voice" }, { VIENEU_THREADS: "13" }, { VIENEU_STEPS: "33" }, { VIENEU_THREADS: "0" }, { DOCUMENT_AUDIO_LEASE_MS: "120000" }])("rejects invalid VieNeu settings %j", (settings) => {
     expect(() => validateEnv({ ...validEnvironment(), ...vieneu, ...settings })).toThrow("Invalid environment variables");
+  });
+  it("requires all three runtime settings to expose CUDA", () => {
+    const cpu = { ...validEnvironment(), ...vieneu };
+    const paths = { VIENEU_GPU_PYTHON: "/opt/cuda/python", VIENEU_GPU_MODEL_DIR: "/opt/turbo" };
+    expect(validateEnv(cpu).VIENEU_GPU_PYTHON).toBe("");
+    expect(() => validateEnv({ ...cpu, ...paths })).toThrow("VIENEU_GPU_MODEL_ID");
+    expect(validateEnv({ ...cpu, ...paths, VIENEU_GPU_MODEL_ID: "turbo-revision" })).toMatchObject(paths);
   });
   it.each([
     { ELEVENLABS_TTS_ENABLED: "true", ELEVENLABS_API_KEY: "", ELEVENLABS_API_BASE_URL: "invalid" },
@@ -421,4 +444,11 @@ describe("environment configuration", () => {
     source.ADMIN_AUTH_DRIVER = "nks";
     expect(() => validateEnv(source)).toThrow("Invalid environment variables: NKS_ADMIN_IDENTIFIER");
   });
+});
+
+
+test('recent answer context defaults on with a five-turn window and supports explicit opt-out',()=>{
+ const current=validateEnv(validEnvironment());expect(current.RAG_HISTORY_MAX_TURNS).toBe(5);expect(current.RAG_PLANNER_INCLUDE_HISTORY_ANSWERS).toBe(true);
+ expect(validateEnv({...validEnvironment(),RAG_PLANNER_INCLUDE_HISTORY_ANSWERS:'false'}).RAG_PLANNER_INCLUDE_HISTORY_ANSWERS).toBe(false);
+ expect(()=>validateEnv({...validEnvironment(),RAG_PLANNER_INCLUDE_HISTORY_ANSWERS:'invalid'})).toThrow();
 });

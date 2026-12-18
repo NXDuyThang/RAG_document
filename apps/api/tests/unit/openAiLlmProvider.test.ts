@@ -27,6 +27,26 @@ test("supports the existing plain-text processing summary contract", async () =>
   expect(await summary.generate("Synthetic", ["Synthetic document"], 2)).toMatchObject({ status: "READY", model: "configured", contentRevision: 2, text: "Tóm tắt giả lập." });
   expect(JSON.parse(String((global.fetch as jest.Mock).mock.calls[0][1].body)).max_output_tokens).toBe(1200);
 });
+test("sends the attached PNG and JPEG to the configured Luna model as Responses image inputs", async () => {
+  const mock = jest.fn(async () => new Response(JSON.stringify(textResponse('{"answer":"Ảnh mẫu","source_ids":[1,2]}'))));
+  global.fetch = mock;
+  const selection = createGenerationProvider({
+    RAG_LLM_PROVIDER: "openai", OPENAI_CHAT_MODEL: "gpt-6-luna", OPENAI_API_KEY: "synthetic-key",
+    OPENAI_CHAT_TIMEOUT_MS: 1000, OPENAI_CHAT_MAX_OUTPUT_TOKENS: 1000,
+  } as Environment, { complete: jest.fn() });
+  await expect(selection.llm.complete({ ...input, responseFormat: "json",
+    images: [{ mimeType: "image/png", base64: "cG5n" }, { mimeType: "image/jpeg", base64: "anBn" }],
+  })).resolves.toContain("Ảnh mẫu");
+  const [url, options] = mock.mock.calls[0] as unknown as [string, RequestInit];
+  expect(url).toBe("https://api.openai.com/v1/responses");
+  const body = JSON.parse(String(options.body));
+  expect(body).toMatchObject({ model: "gpt-6-luna", store: false });
+  expect(body.input[1].content).toEqual([
+    { type: "input_text", text: input.userPrompt },
+    { type: "input_image", image_url: "data:image/png;base64,cG5n", detail: "auto" },
+    { type: "input_image", image_url: "data:image/jpeg;base64,anBn", detail: "auto" },
+  ]);
+});
 test.each([401, 403, 429, 500])("sanitizes HTTP %s with a single attempt", async (status) => {
   global.fetch = jest.fn(async () => new Response("PRIVATE", { status }));
   await expect(new OpenAiLlmProvider("test", "model").complete(input)).rejects.toThrow(`OpenAI LLM HTTP ${status}`);

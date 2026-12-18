@@ -9,6 +9,7 @@ import { ProcessingMetrics } from "./ProcessingMetrics";
 import { SemanticConverter } from "./SemanticConverter";
 import { StructureNormalizer } from "./StructureNormalizer";
 import { TableNormalizer } from "./TableNormalizer";
+import { embedTextChunks } from "./EmbeddingChunker";
 import type { DocumentSummaryGenerator } from "./DocumentSummaryGenerator";
 
 export class ProcessingService {
@@ -129,8 +130,14 @@ export class ProcessingService {
       try {
         const batchSize = this.config.batchSize ?? 10;
         await report("EMBEDDING", 45, 0, drafts.length);
-        for (let offset = 0; offset < drafts.length; offset += batchSize) {
-          const batch = drafts.slice(offset, offset + batchSize);
+        for (let offset = 0; offset < drafts.length;) {
+          let batch = drafts.slice(offset, offset + batchSize);
+          if (this.config.embeddingEnabled !== false && ["TXT", "MD"].includes(claim.document.file_type)) {
+            const refined = await embedTextChunks(batch, this.embeddings, byHash, this.config.dimensions, heartbeat);
+            drafts.splice(offset, batch.length, ...refined);
+            for (let index = offset; index < drafts.length; index++) drafts[index]!.chunk_index = index;
+            batch = drafts.slice(offset, offset + refined.length);
+          }
           const missing = [...new Map(batch.filter((chunk) => !byHash.has(chunk.content_hash)).map((chunk) => [chunk.content_hash, chunk])).values()];
           const vectors = missing.length === 0 ? [] : this.config.embeddingEnabled === false
             ? missing.map(() => new Array<number>(this.config.dimensions).fill(0))
@@ -143,6 +150,7 @@ export class ProcessingService {
           await this.repository.saveChunkBatch?.(claim, chunkRecords);
           if (!incremental) records.push(...chunkRecords);
           completedChunks += chunkRecords.length;
+          offset += batch.length;
           await report("EMBEDDING", Math.floor(45 + 45 * completedChunks / drafts.length), completedChunks, drafts.length);
         }
       }

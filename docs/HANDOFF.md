@@ -1,5 +1,90 @@
 # Handoff
 
+## CI/CD cho Akamai Linode
+
+GitHub Actions chạy `npm ci`, build contracts, lint, typecheck, unit test, integration test và production build cho pull request và push vào `main`. Job deploy chạy sau CI trên `main` khi repository variable `LINODE_DEPLOY_ENABLED=true`. Lần đầu cần chuẩn bị máy trước khi bật biến này.
+
+1. Chuẩn bị một Linode Ubuntu với Node.js 24 và npm trên PATH của systemd, Nginx, curl, `flock` (util-linux) và Certbot 5.4 trở lên nếu dùng IPv4 công khai. Cài LibreOffice và phông chữ phù hợp để xem Office. Nếu dùng OCR Tesseract, cài thêm dữ liệu ngôn ngữ Việt/Anh. Dùng Cloud Firewall cho cả các giao diện công khai. Chỉ mở 80/443 cho web và 22 cho nguồn SSH cần thiết để quản trị và triển khai. Cổng 3000, 4000 và Ollama chỉ phục vụ nội bộ. Kiểm tra phiên bản Node và các cổng còn trống trước khi cấu hình. [Akamai Cloud Firewall](https://techdocs.akamai.com/cloud-computing/docs/cloud-firewall)
+2. Tạo user Linux `ragdeploy` có thư mục home, khóa SSH riêng cho GitHub Actions và thư mục `/opt/document-rag/releases` thuộc user này. Cài `deploy/linode/deploy-release.sh` vào `/usr/local/bin/document-rag-deploy`, sở hữu `root:root` và mode `0755`. Cài hai unit vào `/etc/systemd/system/` với sở hữu `root:root`, dùng `sudo systemctl daemon-reload` rồi `sudo systemctl enable document-rag-api.service document-rag-web.service`. Chép quy tắc từ `sudoers.example` vào `/etc/sudoers.d/document-rag` bằng `visudo`. Hai unit được khởi động trong lần deploy đầu tiên. Khóa SSH của Actions chỉ gắn với `ragdeploy`, không dùng khóa quản trị VPS.
+3. Tạo `/etc/document-rag/api.env` từ `.env.example`, sở hữu `root:root` và mode `0600`. Đặt `NODE_ENV=production`, `API_PORT=4000`, `API_BASE_URL=http://127.0.0.1:4000/api/v1` và `WEB_ORIGIN=https://<IPv4-hoặc-tên-miền>`. Đặt MongoDB URI, tên database, tên Atlas Vector Search index và JWT secret của production. Thêm IP ra ngoài của VPS vào Atlas IP Access List. Nếu tái sử dụng index, giữ model embedding, số chiều và cấu hình embedding tương thích với dữ liệu đã lập chỉ mục. Đảm bảo Ollama và các model đang dùng truy cập được từ VPS. Nếu `STORAGE_DRIVER=local`, dùng đường dẫn tuyệt đối ngoài thư mục release và cấp quyền đọc/ghi cho `ragdeploy`. Khi chuyển dữ liệu cũ, sao lưu và sao chép cả tệp local tương ứng với `storage_key`; với `google_drive`, giữ đúng cấu hình kho và quyền đối với các ID đã lưu. [Atlas IP Access List](https://www.mongodb.com/docs/atlas/security/ip-access-list/)
+4. Bật hai luồng đăng nhập bằng `ADMIN_AUTH_DRIVER=nks`. Chọn `NKS_ADMIN_IDENTIFIER`, `NKS_ADMIN_IDENTIFIERS`, `NKS_LOCAL_ADMIN_USERNAME` và một phòng ban đang `ACTIVE` đúng tên `NKS_DEFAULT_USER_DEPARTMENT_NAME`. Hệ thống thử mật khẩu MongoDB trước rồi gọi API NKS khi không khớp. Tài khoản NKS mới hợp lệ ngoài allowlist được tạo thành `USER` thuộc phòng ban mặc định, còn identifier Admin theo cấu hình hiện có giữ luồng cấp quyền Admin. Kiểm tra ánh xạ Admin trước khi bật. Script `sync:nks-admins` có thể hạ cấp Admin ngoài allowlist nên cần đối chiếu danh sách trước khi chạy. Phiên hồ sơ NKS nằm trong bộ nhớ API và có thể cần đăng nhập lại sau deploy.
+5. Thay `SITE_HOST`, `REQUEST_SIZE` và `API_READ_TIMEOUT` trong `nginx.conf.example`. Tính `REQUEST_SIZE` đủ cho upload lớn nhất, tổng tệp đính kèm và phần JSON/multipart. Chọn `API_READ_TIMEOUT` phù hợp thời gian xử lý và timeout của backend. Cài riêng khối HTTP trước và tạo `/var/www/document-rag-acme`. Khi chưa có tên miền, chạy `sudo certbot certonly --webroot -w /var/www/document-rag-acme --preferred-profile shortlived --ip-address <IPv4>` để cấp chứng chỉ công khai. Khi đã cấp chứng chỉ, cài khối HTTPS, chạy `sudo nginx -t` rồi reload. Bật bộ hẹn giờ `certbot renew` tương ứng với cách cài Certbot, cấu hình deploy hook chạy `nginx -t && systemctl reload nginx` sau khi gia hạn và kiểm tra bằng `certbot renew --dry-run`. Proxy đưa `/api/v1/` và `/api/auth/login` tới Express, giữ giới hạn login theo IP khách. Các route khác đi tới Next.js. [Let's Encrypt hướng dẫn cấp chứng chỉ IP qua Certbot](https://letsencrypt.org/2026/03/11/shorter-certs-certbot)
+6. Tạo GitHub Environment `production` và giới hạn triển khai cho `main` nếu gói GitHub hỗ trợ. Đặt `LINODE_HOST` và `LINODE_PUBLIC_ORIGIN` (URL HTTPS không có dấu `/` cuối) trong variables của environment. Đặt `LINODE_SSH_KEY` và `LINODE_SSH_KNOWN_HOSTS` trong secrets của environment. Xác minh dòng known_hosts từ khóa host của VPS qua Linode Console trước khi lưu. Bật `LINODE_DEPLOY_ENABLED=true` ở cấp repository. Sau khi workflow đã có trên `main`, chạy lần đầu từ `workflow_dispatch` hoặc push một commit đã duyệt. Theo dõi Actions, sau đó kiểm tra đăng nhập LOCAL, đăng nhập NKS mới và đăng nhập lại bằng tài khoản NKS đó, quyền Admin/USER, tải tệp và hỏi đáp qua HTTPS. [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/deploy-to-environment)
+
+Máy chủ build chính commit đã qua CI, dùng `/api/v1` cùng origin cho trình duyệt. Deploy giữ lại các release dưới `/opt/document-rag/releases` và kiểm tra `/api/v1/health` cùng `/login` qua HTTPS sau khi khởi động lại web/API. Nếu bản mới lỗi, script trỏ lại bản trước và khởi động lại. Rollback mã nguồn không hoàn tác dữ liệu, chỉ mục hoặc cấu hình máy chủ. Theo dõi dung lượng đĩa và giữ bản đang chạy cùng ít nhất một bản để rollback khi dọn các release cũ.
+
+Trang Hỏi đáp chung có nút đính kèm tệp tạm. Backend dùng `RAG_LLM_PROVIDER` và model tương ứng. Khi chọn OpenAI, backend gửi đoạn trích và ảnh trực tiếp qua Responses API với `store: false`. Khi chọn Ollama, dữ liệu được gửi đến endpoint Ollama đã cấu hình. PNG và JPEG cần model hỗ trợ ảnh. Có thể đổi giới hạn bằng `RAG_ATTACHMENT_MAX_FILES`, `RAG_ATTACHMENT_MAX_BYTES` và `RAG_ATTACHMENT_MAX_PDF_PAGES`. Mặc định 3 tệp, 5 MiB mỗi tệp và PDF tối đa 40 trang. Với proxy VPS, giới hạn request body cần đủ cho tổng kích thước tệp cộng phần multipart.
+
+### VieNeu CUDA tùy chọn và danh mục giọng — 2026-12-15
+
+Build và khởi động lại API để hiện các giọng Nano. Máy có CUDA có thể cài runtime Turbo riêng, chạy thử WAV offline và đặt đủ ba biến VIENEU_GPU_* theo scripts/vieneu/README.md. Máy CPU có thể dùng cấu hình cũ. Không cần migration.
+
+## Thùng rác, theo dõi, so sánh và phản hồi — 2026-12-14
+
+Build bằng `npm run build` và cập nhật cả API lẫn web. API tạo index cho thùng rác và document_follows khi khởi động. Không thêm dependency hay biến môi trường. Cần tính dung lượng cho tài liệu trong thùng rác vì vẫn giữ tệp. Không có lịch tự xóa. Client ngoài muốn khôi phục được phải dùng POST /documents/{documentId}/trash thay cho DELETE cũ.
+
+Admin mở Tài liệu → Thùng rác để khôi phục. Hai vai trò mở tài liệu READY → Theo dõi tài liệu và xem chuông sau khi có thay đổi. Admin mở Phiên bản tài liệu → So sánh khi có ít nhất hai bản. Dashboard → Phản hồi câu trả lời chưa chính xác cho phép lọc theo lý do và đánh dấu đã xem hoặc mở lại.
+
+## F03 — Hiệu lực tài liệu (2026-12-14)
+
+Build lại contracts, API và web bằng `npm run build` trước khi cập nhật dịch vụ. Không có biến môi trường, dependency hoặc migration mới. Admin mở chi tiết tài liệu, chọn **Sửa thời hạn**, nhập một hoặc hai ngày rồi lưu. Để trống cả hai ô để xóa. Thời hạn hiển thị theo giờ Việt Nam, không tự thu hồi quyền hoặc dừng chia sẻ.
+
+## F09 — Kiểm tra dữ liệu trước khi nạp (2026-12-14)
+
+Từ thư mục gốc, chạy `npm run seed:demo -- --validate`. Lệnh biên dịch riêng CLI, chỉ đọc dữ liệu cục bộ và không cần cấu hình MongoDB hoặc model. Mã thoát 0 khi kiểm tra đạt, 1 khi dữ liệu lỗi, 2 khi tham số không được hỗ trợ. Số sau dấu # chỉ thứ tự bản ghi, bắt đầu từ 1 sau dòng tiêu đề.
+
+Đặt bản gốc trong `data/demo/files/original/`, bản nạp trong `data/demo/files/ingest/` và `<dataset_id>.provenance.json` bên cạnh `documents.csv`. Dùng mẫu `provenance.example.json`, ghi thời gian ISO, đặt `validation.result` thành `VERIFIED` sau khi người kiểm tra đã đối chiếu tệp. Nếu chuyển đổi, ghi công cụ, phiên bản và thời điểm. Giữ trạng thái chờ cho dữ liệu chưa được duyệt. CLI chỉ kiểm tra tệp của hàng đã VERIFIED. Câu hỏi UNVERIFIED được đếm riêng. Chế độ ghi `--strict` chưa triển khai.
+
+## Reader User: lỗi tải, retry và trạng thái READY — 2026-12-14
+
+Build/restart frontend; backend không đổi trong sub-feature này. documentResource.ts giới hạn headers+body30giây, preview90giây (server chuyển đổi hiện mặc định60giây). Lỗi preview dùng nội dung đã lưu kèm thử lại, trừ401/403 không mở fallback; không bỏ ACL. Không config/dependency/migration mới. Dữ liệu lỗi/hết quyền không giữ trong view; loading/poll/ảnh/download có abort khi rời trang. Word legacy image OCR không hiện dưới ảnh, không xóa raw/canonical hoặc thay nội dung tệp. Vẫn cần re-extract riêng nếu muốn xóa OCR khỏi nội dung đã lưu theo policy trước.
+
+## Bật lịch sử câu trả lời cho planner — 2026-12-14
+
+Build/restart backend. RAG_PLANNER_INCLUDE_HISTORY_ANSWERS defaulttrue, áp dụng cho OpenAI lẫnOllama; đặtfalse nếu không muốn đưa answer cũ vào prompt diễn giải. Khi OpenAI được chọn, phần answer hợp lệ cũng đi ra ngoài kể cả generation dùng Ollama, có thể tăng input tokens trong budget hiện có. API key không đổi/không đưa frontend. RAG_HISTORY_MAX_TURNS default5 (bản cũ6), RAG_HISTORY_MAX_CHARS vẫn6000; .env/VPS đang ghi6 phải tự đổi5 nếu muốn cửa sổ mới. Không sửa .env thật, DB, index hoặc dependency, không cần migration/reindex. Rút gọn theo ký tự serialized, không tóm tắt bằng AI; phần bị cắt có marker để hỏi làm rõ. Lịch sử gốc giữ nguyên, khởi động lại không làm mất chat trong MongoDB.
+
+## Bỏ OCR ảnh nhúng Word — 2026-12-13
+
+Build/restart API; frontend không đổi. Giữ OCR_ENABLED=true và provider/engine hiện hành để PDF scan vẫn đọc được chữ. Không truyền provider vào DocxTextExtractor nữa; không model/dependency/config mới. Chỉ tài liệu xử lý mới/trích xuất lại nhận raw/canonical sạch OCR ảnh. Với DOCX cũ, Admin chủ động dùng re-extract từ tệp gốc để cập nhật phần nội dung đã lưu; reindex bỏ ảnh Word OCR khỏi chunks mới nhưng không xóa text cũ trong raw/canonical. Không tự chạy hàng loạt hoặc thay đổi DB thật. DOCX chỉ ảnh vẫn không lập chỉ mục được (NO_TEXT); ảnh PDF scan vẫn được OCR như trước.
+
+## Nhật ký Admin dễ tra cứu — 2026-12-07
+
+Build/restart API và frontend cùng bản để dùng actor_query/resource_query và nhãn đối tượng. Không biến môi trường, dependency, index hoặc migration mới. Tên tìm kiếm/hiển thị lấy hiện hành; tài liệu đã xóa không có tên, có thể đối chiếu ID trong Xem mã. Tìm chuỗi không phân biệt hoa thường, cần nhập dấu tiếng Việt đúng như tên nguồn (không cam kết bỏ dấu). Với nhật ký lớn, thu hẹp ngày/thao tác; truy vấn giới hạn10s. Chỉ Admin, không dùng log metadata để phục hồi tên.
+
+## Tăng tốc VieNeu giữa các phần — 2026-12-05
+
+Restart API sau khi cập nhật cả mã Node và scripts/vieneu/runner.py. Không cài model/SDK mới. VIENEU_KEEP_ALIVE_MS mặc định30000: giữ model giữa các phần và giải phóng sau30giây idle; chấp nhận0–300000. Đặt0 nếu host cần giải phóng RAM ngay sau mỗi phần. Mặc định đã áp dụng khi .env chưa có biến, không đổi steps/threads/seed hiện hành. Catalogue/status/playback không nạp model; phần đầu vẫn cold start. RAM model sẽ nằm trong lúc tạo và một khoảng idle, chỉ một CPU child mỗi Node process.
+
+Phiên Python JSONL không phải API server, không mở cổng. Worker crash/timeout/cancel được dọn rồi mới start lại theo retry cũ. Shutdown đóng worker sau drain, không đợi idle timeout. Các bản đã lưu không thay đổi hoặc tự tạo lại. Không bảo đảm cùng mức tăng tốc với mọi tài liệu; đoạn dài tốn inference nhiều hơn đoạn ngắn, phần đọc nguồn/DB/storage vẫn có chi phí riêng.
+
+## VieNeu: audio dài và ổn định — 2026-12-05
+
+Restart/rebuild API và frontend. Không cài SDK/model mới: giữ runtime VieNeu3.8.3 và model Nano. `.env` local chỉ đổi DOCUMENT_AUDIO_MAX_INPUT_CHARS=900 và VIENEU_TIMEOUT_MS=300000; các cấu hình mới dùng mặc định. VPS đang ghi giá trị cũ phải cập nhật theo .env.example.
+
+Giới hạn mới: DOCUMENT_AUDIO_MAX_SECTIONS=1000, DOCUMENT_AUDIO_MAX_BYTES=536870912; VIENEU_MAX_OUTPUT_BYTES=16777216 cho một WAV, VIENEU_SEED=42, VIENEU_MAX_ATTEMPTS=2, VIENEU_MAX_QUEUE=4, VIENEU_QUEUE_TIMEOUT_MS=900000. Giữ DOCUMENT_AUDIO_LEASE_MS=600000 lớn hơn timeout một attempt; heartbeat gia hạn khi chờ/tạo nên cả bản có thể chạy lâu hơn lease ban đầu. Không tăng input mỗi phần để kéo dài cả bản. Nhiều Node replica vẫn cần giới hạn CPU host hoặc chỉ một replica bật VieNeu.
+
+Các yêu cầu chờ được xử lý lần lượt; queue đầy/hết thời gian chờ có lỗi an toàn và cần Admin chủ động thử lại. Source/quyền/lease bị thay thì tác vụ hủy; API shutdown abort child và drain trước đóng MongoDB. Không tự resume qua restart; không xóa bản READY cũ. Trước tạo bản dài, nếu báo metadata đầy thì xóa bớt bản audio cũ; đừng tăng byte/file limit để chữa giới hạn record MongoDB. Engine vẫn load/thoát theo từng phần để giải phóng RAM.
+
+## Hồ sơ, phòng ban bản gửi và nút batch — 2026-12-05
+
+Frontend mới ẩn toàn bộ mục CCCD ở Hồ sơ NKS, thay cách giữ thẻ chỉ đọc của bản trước. Dữ liệu/endpoint backend giữ nguyên. Nút Tạo tài khoản hàng loạt ở phía trên bên phải tiêu đề Tài khoản, mobile nằm dưới tiêu đề trước bộ lọc. Tài liệu đã gửi > Gửi tài liệu mới tự chọn phòng ban đang ACTIVE của USER theo /auth/me; vẫn được đổi, không ảnh hưởng phòng ban bản gửi cũ khi sửa. Không thêm cấu hình, dependency hoặc migration; restart/rebuild frontend để thấy thay đổi.
+
+## Thông báo và TXT dừng45% — 2026-12-05
+
+Khởi động lại API/Web để nhận tính năng. API tự tạo index notification_reads khi startup, không có dependency/env mới hoặc backfill tài liệu. Chuông góc trên hỗ trợ hai vai trò, lưu đã đọc trong MongoDB; cập nhật30giây khi tab hiển thị. USER vào Tài liệu đã gửi, Admin vào Duyệt tài liệu từ sidebar. Hộp thông báo phản ánh trạng thái mới nhất mỗi tài liệu, không lưu mọi lần chuyển trạng thái; mục biến mất khi mất quyền/xóa/không còn cần duyệt.
+
+TXT/MD đã FAILED ở embedding cần Admin chọn xử lý lại sau khi API chạy code mới; không cần upload lại file và không tự retry cả kho. Overflow được chia lại từng đoạn, không mất nội dung hoặc đổi model/vector dimension. Không tăng CHUNK_SIZE_WORDS để khắc phục model context nhỏ. Lỗi EMBEDDING_PROVIDER_FAILED cần kiểm tra Ollama/model/kết nối; không chữa bằng chia đoạn. Tệp UTF-16/binary vẫn không được hỗ trợ, phải chuyển UTF-8. Trong lượt này chẩn đoán file lỗi chỉ đọc DB, không thay trạng thái bản ghi.
+
+## Tạo tài khoản hàng loạt — 2026-12-04
+
+Deploy/restart contracts/API/frontend cùng bản, build contracts trước vì thêm MAX_BULK_USERS và response types. Không dependency/env mới hoặc migration; dùng collection/index users hiện có. Không cần chạy seed hoặc script ghi MongoDB để bật chức năng.
+
+Admin mở Tài khoản → Tạo tài khoản hàng loạt, chọn vai trò và phòng ban, dán3–4cột từ Excel không header theo thứ tự Tên đăng nhập/Họ tên/Mật khẩu/Email. Mỗi dòng1tài khoản, tối đa50; ô không chứa Tab/newline. Mật khẩu8–128ký tự, giữ nguyên khoảng trắng; các tài khoản được lưu LOCAL/ACTIVE, đăng nhập bằng mật khẩu đã nhập. USER cần phòng ban hoạt động. Kết quả riêng từng dòng, tài khoản trùng không bị đổi mật khẩu/role; dòng thành công bỏ khỏi input, dòng lỗi giữ để sửa. Đóng form xóa input; credential không được lưu browser storage, không có export mật khẩu.
+
+Batch không atomic. Nếu mất mạng/hết quyền giữa chừng, kiểm tra danh sách người dùng trước khi gửi lại; unique username/email bảo vệ trùng nhưng không tự rollback phần đã lưu. Mỗi Admin tối đa10batch/15phút. Event bulk_user_audit_failed chỉ có request_id/row là dấu hiệu cần kiểm tra audit sink, không chứa credential.
+
+Profile NKS chỉ ẩn thao tác cập nhật CCCD; dữ liệu căn cước hiện tại vẫn hiển thị read-only, không bị xóa. API CCCD vẫn giữ phân quyền hiện có. Các thay đổi không tự tạo tài khoản thật hoặc sửa hồ sơ doanh nghiệp.
+
 ## Chỉ dùng VieNeu cho Audio Version — 2026-12-04
 
 Triển khai API/frontend cùng phiên bản và restart cả hai. Local giữ nguyên VIENEU_* đã cài và VIENEU_TTS_ENABLED=true; các dòng cấu hình ElevenLabs/Piper và key tương ứng đã gỡ khỏi .env local mà không in/backup bí mật. .env.example chỉ còn cấu hình VieNeu cho generation; mặc định tắt để host chưa có runtime vẫn khởi động an toàn. Trên VPS cần cài runtime/model theo scripts/vieneu/README.md, đặt đường dẫn/preset rồi bật VIENEU_TTS_ENABLED=true. Không yêu cầu key ElevenLabs, không tự tải model lúc server start.
@@ -620,3 +705,22 @@ Tóm tắt dài đã dùng candidate trải theo chunk_count: đầu/giữa/cu�
 Thay đổi frontend, không cần cài thư viện, migration hoặc xử lý lại file. Restart/build frontend khi triển khai. Không thay text/chunk/embedding hoặc API/quyền. Nội dung hiển thị phụ thuộc kết quả trích xuất/OCR hiện có; không lấy PDF gốc để thay thế khi văn bản thiếu. Các endpoint rendition/source-reading cũ còn nguyên, nhưng không còn là mặc định của tab Nội dung.
 
 Bổ sung 2026-12-03: đoạn văn trong Nội dung nối các xuống dòng mềm của nguồn, giữ dòng trống/ngắt đoạn và các vùng danh sách/bảng/chữ ký nhận diện được. Chữ tự xuống dòng theo màn hình, không kéo tràn ngang. Áp dụng ngay khi tải lại frontend, không cần upload hay lập chỉ mục lại; nguồn/canonical và Bản gốc không thay đổi. Nếu parser đã tách từng dòng thành block độc lập và không giữ geometry đáng tin cậy, không tự gộp vì có thể làm sai các đoạn/vùng ký.
+## Nghiệm thu RAG và quản trị — 2026-12-06
+
+- `npm run test:rag-eval` chạy150ca mock, không gọi model. `npm run test:rag-live` chạy60ca opt-in dùng RAG_LLM_PROVIDER/RAG_PLANNER_PROVIDER và model/key trong cấu hình hiện hành; có thể dùng quota API. Không in key hoặc dùng dữ liệu Atlas. Report `tmp/rag-evaluation/real-model-60.json`, có latency/model calls/status/source/fact checks và limitations; đây không phải benchmark retrieval Atlas hay tải đồng thời. Không chạy live trong CI thông thường nếu chưa cấu hình quota.
+- Deploy API/frontend cùng phiên bản, restart API để tạo3index audit (cần quyền createIndex trên audit_logs như các collection hiện có). Không migration/backfill/xóa dữ liệu. Admin vào /admin/audit-logs; không có metadata nhạy cảm hoặc chức năng export/sửa/xóa. Action filter dùng mã chính xác hiển thị dưới mỗi hàng.
+- USER vào Tài liệu đã gửi, bản REJECTED chọn Sửa và gửi lại, có thể giữ hoặc thay tệp. Bản quay về chờ duyệt trên cùng ID/v1; history giữ lý do cũ.409 thì tải lại danh sách, không gửi lại POST tự động. Tệp cũ giữ trong file_versions; storage cần dung lượng cho archive. Không tự enqueue hoặc xử lý lại kho. Các ghi chú cũ “chưa có resubmit” được thay bằng ADR-057.
+## Gợi ý câu hỏi theo tài liệu — ADR-059, 2026-12-06
+
+Build/restart API và frontend cùng phiên bản. Không migration hoặc reindex. DOCUMENT_QUESTIONS_CACHE_TTL_MS=3600000(max86400000), DOCUMENT_QUESTIONS_CACHE_MAX_ENTRIES=100(max1000), DOCUMENT_QUESTIONS_MAX_CONCURRENT=1(max8); biến thiếu dùng default, .env local không sửa/key không in. Provider/model, token/context budget, samplingTopK, timeout và account rate lấy cấu hình generation/RAG hiện có. Khi dùng OpenAI, mở tab Hỏi đáp có thể gọi API để tạo gợi ý; model/nguồn cũ được reuse cache RAM, restart xóa cache.
+
+Gợi ý không chặn nhập câu hỏi, bấm vào chỉ điền composer. Lỗi503/429 có retry thủ công; không gọi lại vòng lặp. Cache lỗi không lưu, nguồn chưa READY/ngoài quyền trả404. Source/version/ACL thay đổi kiểm tra lại server; mở lại tab để lấy phiên bản mới. Dùng chunk đại diện, không cam kết bao phủ toàn bộ tài liệu dài. Mặc định một job gợi ý, nên giữ thấp trên VPS CPU.
+
+`npm run test:document-questions-live` gọi model thật với nguồn giả định, có thể dùng quota API; không thuộc test/unit/integration mặc định. Report tmp/rag-evaluation/document-questions-live.json. Smoke lần này OpenAI gpt-6-luna tạo5 câu trong5204ms, cache hit sau đó không thêm model call; đây không phải cam kết thời gian tài liệu thật/VPS. `test:rag-live` giữ riêng60ca cũ bằng --runTestsByPath.
+## Quan trọng: triển khai chính sách public-share mới — ADR-060, 2026-12-06
+
+Build/deploy API và frontend cùng phiên bản, restart API. Không chạy migration hoặc script auto approve. **Mọi liên kết ngoài cũ sẽ ngừng hoạt động khi API mới chạy**, kể cả link do Admin tạo trước đó. Bản ghi/tệp không xóa. Admin mở Quản lý chia sẻ (tối đa200record mới nhất) hoặc tài liệu cụ thể → Chia sẻ → Người có liên kết → xem cảnh báo và tick xác nhận → Duyệt và tạo liên kết mới. Gửi URL mới cho người nhận qua kênh của đơn vị; agent không tự gửi hoặc tự phát hành bất kỳ link thật nào.
+
+USER chỉ copy nội bộ. Admin list/status API có state APPROVAL_REQUIRED/approval_required; link bị chặn không có URL đểcopy, có thể thu hồi. Nguồn/ACL/phiên bản/updated_at/title thay đổi, khóa/hạ quyền/xóa Admin duyệt hoặc token_version đổi cũng đòi duyệt lại. Cập nhật settings của link còn hợp lệ giữ URL; linkexpired hoặc cần duyệt lại được xoay URL mới. Giữ expiry tùy chọn và quyền download/audio tách biệt như cũ; không bật original viewer.
+
+Không có biến môi trường, dependency, index mới. Rollback API cũ có thể làm legacy link hoạt động trở lại vì API cũ không biết stamp; cần giữ bản hardening hoặc cô lập public endpoints nếu rollback, không chỉ rollback frontend.

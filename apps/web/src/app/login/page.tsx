@@ -29,7 +29,7 @@ function SavedAccountAvatar({ name, url }: { name: string; url?: string | null }
     : name.charAt(0).toLocaleUpperCase("vi")}</span>;
 }
 
-export default function LoginPage({ searchParams }: { searchParams?: { returnTo?: string | string[] } }) {
+export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -107,7 +107,8 @@ export default function LoginPage({ searchParams }: { searchParams?: { returnTo?
       // Discard an expired account's draft if a different account signs in.
       restoreQuestionDraft(sessionStorage, "", body.data.user.id);
       sessionStorage.setItem(ACCOUNT_PROFILE_STORAGE_KEY, JSON.stringify(body.data.account_profile));
-      window.location.href = postLoginDestination(searchParams?.returnTo, body.data.user.role);
+      const destinations = new URLSearchParams(window.location.search).getAll("returnTo");
+      window.location.href = postLoginDestination(destinations.length === 1 ? destinations[0] : undefined, body.data.user.role);
     } catch (caught) { setError(caught instanceof LoginRequestTimeoutError ? AUTH_TIMEOUT_MESSAGE : AUTH_SERVICE_MESSAGE); } finally { setBusy(false); }
   }
 

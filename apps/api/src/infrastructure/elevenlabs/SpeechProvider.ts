@@ -18,5 +18,6 @@ export interface SpeechProvider {
   readonly model: string;
   readonly voiceId: string;
   readonly voices: SpeechVoiceOption[];
-  synthesize(text: string, voiceId?: string): Promise<SpeechResult>;
+  synthesize(text: string, voiceId?: string, signal?: AbortSignal): Promise<SpeechResult>;
+  close?(): Promise<void>;
 }
