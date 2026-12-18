@@ -1,5 +1,10 @@
 # Codebase Map
 
+## Giao diện điện thoại và bảo vệ HTTP
+
+- `apps/web/src/app/mobile-workspace.css` điều chỉnh điều hướng, menu và trang hỏi đáp trên điện thoại. `WorkspaceLayout.tsx` dùng chung dữ liệu điều hướng với sidebar.
+- `apps/api/tests/integration/requestProtection.test.ts` kiểm tra origin, header, hạn mức, kích thước JSON và kiểu đầu vào trước khi truy vấn tài khoản.
+
 - `.github/workflows/ci.yml` kiểm tra mã trên GitHub Actions và gọi triển khai production sau khi CI đạt. `deploy/linode/deploy-release.sh` nhận mã nguồn của commit qua SSH, build release và đổi phiên bản đang chạy. `deploy/linode/` chứa cấu hình systemd, Nginx và quyền sudo cho tài khoản triển khai.
 
 - `apps/api/src/domain/rag/AttachmentQuestionService.ts` đọc văn bản/ảnh tạm cho trang hỏi đáp chung, chọn ngữ cảnh có giới hạn và đối chiếu tên nguồn. Điểm vào là `POST /rag/attachments/query` trong `ragRoutes.ts`, giao diện nằm trong `QuestionAnswerView.tsx`.

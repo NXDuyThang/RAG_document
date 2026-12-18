@@ -62,6 +62,7 @@ const environmentSchema = {
   API_PORT: port(),
   API_BASE_URL: url(),
   WEB_ORIGIN: url(),
+  API_RATE_LIMIT_PER_MINUTE: positiveInteger({ default: 600 }),
 
   MONGODB_URI: str(),
   MONGODB_DATABASE: str(),

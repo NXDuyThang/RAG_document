@@ -1,5 +1,13 @@
 # Current State
 
+## Giao diện điện thoại và bảo vệ HTTP
+
+Workspace điện thoại có thanh truy cập nhanh, menu cho các trang còn lại, tiêu đề gọn và vùng bấm phù hợp thao tác chạm. Trang hỏi đáp ưu tiên khung hội thoại và cho mở lịch sử theo yêu cầu. Desktop giữ thanh điều hướng bên trái.
+
+API kiểm soát tốc độ theo IP, chỉ tin proxy loopback trong production, giới hạn origin và JSON trước khi xử lý. Web đặt security headers, giới hạn body đăng nhập và chuyển tiếp thời gian chờ khi bị rate limit. Mẫu Nginx bổ sung giới hạn tại reverse proxy. Các gói runtime có bản vá được cập nhật, bao gồm Next.js, MongoDB driver, Multer và SheetJS. Runtime tối thiểu là Node.js 22.
+
+Lint, typecheck, 1.497 unit test, 729 integration test và production build đã đạt. Chromium kiểm tra điều hướng, menu, lịch sử hỏi đáp và chiều rộng ở viewport 320, 390, 760 và 1.280 px với API mô phỏng. `npm audit --omit=dev` báo 0 cảnh báo ở dependency runtime tại thời điểm kiểm tra.
+
 ## Phản hồi khi thiếu thông tin hoặc nguồn hỏi đáp
 
 Tab Hỏi đáp của tài liệu dùng tài liệu đang mở làm phạm vi tra cứu. Nếu bộ phân tích đề nghị làm rõ nguồn cho một câu hỏi nội dung, hệ thống thử truy xuất trong phạm vi đó. Yêu cầu chỉ đích danh tài liệu khác nhận hướng dẫn chuyển tài liệu. Kiểm tra quyền đọc và phiên bản vẫn thực hiện trước khi dùng nguồn.

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "./loginProxy";
+import { isLoginBody, LoginBodyTooLargeError, readLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "./loginProxy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,8 +22,14 @@ export async function POST(request: Request) {
 
   let loginBody: unknown;
   try {
-    loginBody = await request.json();
-  } catch {
+    loginBody = await readLoginBody(request);
+  } catch (error) {
+    if (error instanceof LoginBodyTooLargeError) {
+      return NextResponse.json(
+        { error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is too large" } },
+        { status: 413 },
+      );
+    }
     return NextResponse.json(
       { error: { code: "VALIDATION_ERROR", message: "Request body is invalid" } },
       { status: 400 },
@@ -45,9 +51,12 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(resolveLoginProxyTimeout(process.env.LOGIN_PROXY_TIMEOUT_MS)),
     });
     const responseBody = await response.arrayBuffer();
+    const headers = new Headers({ "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
+    const retryAfter = response.headers.get("Retry-After");
+    if (retryAfter) headers.set("Retry-After", retryAfter);
     return new Response(responseBody, {
       status: response.status,
-      headers: { "content-type": response.headers.get("content-type") ?? "application/json" },
+      headers,
     });
   } catch {
     return NextResponse.json(

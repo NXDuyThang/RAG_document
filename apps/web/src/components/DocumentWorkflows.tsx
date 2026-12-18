@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { useEffect, useState } from "react";
 import type { DocumentFileVersionDto } from "@document-rag/contracts";
@@ -52,7 +53,7 @@ export function Trash({ onChange }: {onChange: () => void}) {
   }
   return <section className={styles.panel}>
     <div className={styles.libraryTools}>
-      <a className="doc-secondary" href="/admin/documents/submissions"><AnimatedIcon name="check" size={18}/>Duyệt tài liệu</a>
+      <Link className="doc-secondary" href="/admin/documents/submissions"><AnimatedIcon name="check" size={18}/>Duyệt tài liệu</Link>
       <button className="doc-secondary" aria-expanded={open} onClick={() => { toggle(!open); setError(""); reload(); }}><AnimatedIcon name="trash" size={18}/>Thùng rác</button>
     </div>
     {open && <div className={styles.trash}><p>Khôi phục sẽ giữ quyền truy cập nội bộ cũ. Liên kết công khai cũ không được bật lại.</p>

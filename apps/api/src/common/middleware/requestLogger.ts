@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "node:crypto";
 
 type RequestWithId = Request & { requestId?: string };
 
@@ -8,7 +8,7 @@ export function getRequestId(req: Request): string {
 }
 
 export function safeRequestPath(path: string): string {
-  return path.replace(/^((?:\/api\/v1)?\/public\/documents\/)[^/]+/u, "$1[REDACTED]");
+  return path.replace(/^((?:\/api\/v1)?\/public\/documents\/)[^/]+/iu, "$1[REDACTED]");
 }
 
 export function requestLogger(
@@ -16,7 +16,7 @@ export function requestLogger(
   res: Response,
   next: NextFunction,
 ): void {
-  const requestId = uuidv4();
+  const requestId = randomUUID();
   (req as RequestWithId).requestId = requestId;
   res.setHeader("X-Request-ID", requestId);
 

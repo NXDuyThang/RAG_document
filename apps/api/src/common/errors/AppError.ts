@@ -52,5 +52,12 @@ export function normalizeError(error: unknown): AppError {
     return new ValidationError("Request body contains invalid JSON");
   }
 
+  if (error instanceof Error && "type" in error) {
+    if (error.type === "entity.too.large") return new AppError(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
+    if (error.type === "encoding.unsupported" || error.type === "charset.unsupported") {
+      return new AppError(415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported request encoding");
+    }
+  }
+
   return new InternalServerError();
 }

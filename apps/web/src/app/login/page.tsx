@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import AnimatedIcon from "../../components/AnimatedIcon";
 
@@ -179,7 +180,7 @@ export default function LoginPage() {
       @media (max-width: 760px) { .login-wrapper { padding: 20px 14px; }.login-card { padding: 28px 22px; }.login-card-header { align-items: center; }.login-home-link { display: inline-flex; } }
     ` }} />
     <main className="login-wrapper"><div className="login-layout">
-      <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><div><h2 id="login-title">Đăng nhập hệ thống</h2><p>Sử dụng tài khoản của bạn để tiếp tục</p></div><a className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</a></div>
+      <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><div><h2 id="login-title">Đăng nhập hệ thống</h2><p>Sử dụng tài khoản của bạn để tiếp tục</p></div><Link className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</Link></div>
         <form onSubmit={login}>
           {sessionNotice && <p role="status">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục. Bản nháp câu hỏi được giữ trong tab này tối đa 15 phút.</p>}
           {error && <div className="error-message" role="alert" aria-live="assertive" tabIndex={-1} ref={errorAlert}><AnimatedIcon name="warning" size={20} /><span>{error}</span></div>}

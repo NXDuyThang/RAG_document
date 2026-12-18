@@ -1,4 +1,10 @@
-import { DEFAULT_LOCAL_API_BASE_URL, DEFAULT_LOGIN_PROXY_TIMEOUT_MS, isLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "../../../web/src/app/api/auth/login/loginProxy";
+import { DEFAULT_LOCAL_API_BASE_URL, DEFAULT_LOGIN_PROXY_TIMEOUT_MS, isLoginBody, LoginBodyTooLargeError, readLoginBody, resolveLoginEndpoint, resolveLoginProxyTimeout } from "../../../web/src/app/api/auth/login/loginProxy";
+
+it("bounds the login stream even without a content length", async () => {
+  const payload = { username: "user", password: "mat-khau" };
+  await expect(readLoginBody(new Request("http://localhost/login", { method: "POST", body: JSON.stringify(payload) }))).resolves.toEqual(payload);
+  await expect(readLoginBody(new Request("http://localhost/login", { method: "POST", body: " ".repeat(8193) }))).rejects.toBeInstanceOf(LoginBodyTooLargeError);
+});
 import { AUTH_SERVICE_MESSAGE, INVALID_CREDENTIALS_MESSAGE, loginErrorMessage } from "../../../web/src/app/loginError";
 
 describe("Vercel login proxy", () => {

@@ -5,6 +5,33 @@ export interface LoginBody {
 
 export const DEFAULT_LOGIN_PROXY_TIMEOUT_MS = 45_000;
 export const DEFAULT_LOCAL_API_BASE_URL = "http://localhost:4000/api/v1";
+const MAX_LOGIN_BODY_BYTES = 8192;
+
+export class LoginBodyTooLargeError extends Error {}
+
+export async function readLoginBody(request: Request): Promise<unknown> {
+  if (Number(request.headers.get("content-length")) > MAX_LOGIN_BODY_BYTES) throw new LoginBodyTooLargeError();
+  const reader = request.body?.getReader();
+  if (!reader) throw new SyntaxError("Missing login body");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > MAX_LOGIN_BODY_BYTES) throw new LoginBodyTooLargeError();
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode()) as unknown;
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 export function resolveLoginProxyTimeout(value: string | undefined): number {
   const parsed = Number(value);

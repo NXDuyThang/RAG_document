@@ -1,3 +1,4 @@
+import Link from "next/link";
 import UserLayout from "../../components/UserLayout";
 import AnimatedIcon from "../../components/AnimatedIcon";
 
@@ -10,7 +11,7 @@ export default function SharesPage() {
         <p>Mở tài liệu trong kho, chọn <strong>Chia sẻ</strong> rồi sao chép liên kết nội bộ.</p>
         <p className="feature-inline"><AnimatedIcon name="lock" size={17} />Người nhận cần đăng nhập bằng tài khoản có quyền xem tài liệu.</p>
         <p>Admin quản lý các liên kết chia sẻ ra bên ngoài.</p>
-        <a className="btn-secondary feature-inline" href="/documents"><AnimatedIcon name="folder" size={18} />Mở kho tài liệu<AnimatedIcon name="arrow" size={17} /></a>
+        <Link className="btn-secondary feature-inline" href="/documents"><AnimatedIcon name="folder" size={18} />Mở kho tài liệu<AnimatedIcon name="arrow" size={17} /></Link>
       </div>
     </section>
   </UserLayout>;

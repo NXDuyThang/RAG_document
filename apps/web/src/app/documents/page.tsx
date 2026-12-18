@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { ValidityBadge } from "../../components/DocumentValidity";
 
 import { readDocumentResource } from "../../components/documentResource";
@@ -97,7 +98,7 @@ export default function DocumentsPage() {
   return (
     <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
       <div className="document-list-page">
-        <div className="submission-actions"><a className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</a></div>
+        <div className="submission-actions"><Link className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</Link></div>
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} onApply={(next) => { setPage(1); setFilters(next); }} onReset={() => { setPage(1); setFilters(emptyDocumentListFilters); }} />
         {loading && <p className="document-empty" role="status">Đang tải danh sách tài liệu…</p>}
         {error && <div className="document-reading-feedback" role="alert"><p>{error}</p><button type="button" className="btn-secondary" disabled={busy} onClick={()=>setReload(value=>value+1)}>Thử tải lại danh sách</button></div>}

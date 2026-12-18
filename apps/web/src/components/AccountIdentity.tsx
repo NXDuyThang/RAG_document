@@ -47,7 +47,7 @@ export default function AccountIdentity({ fallbackName, fallbackInitial }: { fal
 
   const initial = profile.display_name.charAt(0).toLocaleUpperCase("vi") || fallbackInitial;
   return (
-    <a href="/profile" title="Xem hồ sơ" style={{ color: "var(--ws-text, white)", display: "flex", alignItems: "center", gap: "8px", fontWeight: 500, textDecoration: "none" }}>
+    <a href="/profile" title="Xem hồ sơ" aria-label={`Xem hồ sơ: ${profile.display_name}`} style={{ color: "var(--ws-text, white)", display: "flex", alignItems: "center", gap: "8px", fontWeight: 500, textDecoration: "none" }}>
       {profile.avatar_url && !avatarFailed
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} style={{ width: "32px", height: "32px", borderRadius: "50%", objectFit: "cover", background: "#475569" }} />

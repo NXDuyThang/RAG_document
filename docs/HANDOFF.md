@@ -1,5 +1,11 @@
 # Handoff
 
+## Giao diện điện thoại và bảo vệ HTTP
+
+Chạy với Node.js 22 trở lên và cài từ lockfile. Kiểm tra `WEB_ORIGIN` trùng origin công khai khi web gọi API khác origin. Trong cấu hình Linode, Nginx và API cùng máy, proxy gọi API qua loopback. Nginx phải ghi đè `X-Forwarded-For` và `X-Forwarded-Proto` như mẫu. Chỉ cho Nginx truy cập API từ phía mạng công khai.
+
+`API_RATE_LIMIT_PER_MINUTE` mặc định 600 lượt/IP/phút cho mỗi tiến trình API. Mẫu Nginx thêm giới hạn 20 lượt/giây/IP, burst 40 và tối đa 24 kết nối đang xử lý/IP cho API. Cài lại mẫu vào cấu hình Nginx hiện hành, kiểm tra bằng `nginx -t` và reload bằng quy trình triển khai của máy. Workflow deploy mã nguồn không chép đè cấu hình Nginx. Nếu bổ sung CDN, chỉ khôi phục IP từ dải proxy đã xác minh và điều chỉnh giới hạn theo tải thực tế.
+
 ## CI/CD cho Akamai Linode
 
 GitHub Actions chạy `npm ci`, build contracts, lint, typecheck, unit test, integration test và production build cho pull request và push vào `main`. Job deploy chạy sau CI trên `main` khi repository variable `LINODE_DEPLOY_ENABLED=true`. Lần đầu cần chuẩn bị máy trước khi bật biến này.
@@ -483,7 +489,7 @@ Biến môi trường phải được mô tả trong `.env.example`; không đư
 
 ### Vận hành F00
 
-1. Dùng Node.js 20.16 trở lên (`pdfjs-dist` dùng để render media PDF yêu cầu mốc này).
+1. Dùng Node.js 22 trở lên để đáp ứng các thư viện của API.
 2. Chạy `npm ci`.
 3. Sao chép `.env.example` thành `.env` và thay toàn bộ placeholder nhạy cảm bằng giá trị cục bộ.
 4. Chạy `npm run dev` để `scripts/dev.mjs` khởi động Web và API đồng thời. Không chạy root workspace scripts tuần tự cho dev server; nếu gặp `EADDRINUSE`, đóng tiến trình cũ đang giữ `API_PORT` hoặc `WEB_PORT` rồi chạy lại.

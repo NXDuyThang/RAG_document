@@ -1,4 +1,5 @@
 "use client";
+import { useParams, useSearchParams } from "next/navigation";
 import { DocumentModes, DocumentToolbar } from "../../../../components/DocumentControls";
 import { ControlIcon } from "../../../../components/ControlIcon";
 import { ValidityEditor } from "../../../../components/DocumentValidity";
@@ -92,9 +93,11 @@ function safeExternalUrl(value: string | null) {
 const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeHtmlText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export default function AdminDocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string; focus?: string } }) {
-  const { documentId } = params;
-  const embedded = searchParams?.embedded === "viewer";
+export default function AdminDocumentDetailPage() {
+  const { documentId } = useParams<{ documentId: string }>();
+  const searchParams = useSearchParams();
+  const embedded = searchParams.get("embedded") === "viewer";
+  const focusId = searchParams.get("focus");
   const [doc, setDoc] = useState<Document | null>(null);
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
   const [error, setError] = useState("");
@@ -215,14 +218,14 @@ export default function AdminDocumentDetailPage({ params, searchParams }: { para
     return () => window.removeEventListener("document-audio-open", openAudio);
   }, [documentId]);
   useEffect(() => {
-    if (!structuredDoc || !searchParams?.focus) return;
-    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(searchParams.focus!));
+    if (!structuredDoc || !focusId) return;
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(focusId));
     if (!target) return;
     target.classList.add("document-link-focus");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     const timeout = window.setTimeout(() => target.classList.remove("document-link-focus"), 4_000);
     return () => window.clearTimeout(timeout);
-  }, [searchParams?.focus, structuredDoc]);
+  }, [focusId, structuredDoc]);
   useEffect(() => { if (viewMode !== "TEXT") setShowRelationForm(false); }, [viewMode]);
 
   async function download(id: string, name: string) {

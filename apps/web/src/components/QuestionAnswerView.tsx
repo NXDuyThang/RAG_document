@@ -60,6 +60,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [question, setQuestion] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -282,12 +283,16 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const activePath = admin ? "/admin/ask" : "/ask";
   const documentBasePath = admin ? "/admin/documents" : "/documents";
   const content = <div className={documentScope ? "qa-document-workspace" : "qa-workspace"}>
-      {!documentScope && <section className="qa-history" aria-label="Lịch sử hỏi đáp">
+      {!documentScope && <div className="qa-mobile-toolbar">
+        <button type="button" aria-expanded={mobileHistoryOpen} aria-controls="qa-session-history" onClick={() => setMobileHistoryOpen(open => !open)}><AnimatedIcon name="replay" size={18} />Lịch sử</button>
+        <button type="button" disabled={asking || openingHistory} onClick={() => { setMobileHistoryOpen(false); startNewConversation(); }}><AnimatedIcon name="add" size={18} />Hỏi mới</button>
+      </div>}
+      {!documentScope && <section id="qa-session-history" className={`qa-history${mobileHistoryOpen ? " is-mobile-open" : ""}`} aria-label="Lịch sử hỏi đáp">
         <div className="qa-history-heading"><h2><AnimatedIcon name="replay" size={19} />Lịch sử hỏi đáp</h2><button type="button" onClick={startNewConversation} disabled={asking || openingHistory}><AnimatedIcon name="add" size={17} />Hỏi mới</button></div>
         {historyError && <p className="qa-state qa-state-error" role="alert">{historyError}</p>}
         {historyLoading && <p className="qa-state">Đang tải lịch sử…</p>}
         {!historyLoading && !historyError && chats.length === 0 && <p className="qa-state">Bạn chưa có cuộc trò chuyện nào.</p>}
-        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.session_id} disabled={asking || openingHistory} className={sessionId === chat.session_id ? "active" : ""} aria-pressed={sessionId === chat.session_id} onClick={() => void openChat(chat.session_id)}>
+        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.session_id} disabled={asking || openingHistory} className={sessionId === chat.session_id ? "active" : ""} aria-pressed={sessionId === chat.session_id} onClick={() => { setMobileHistoryOpen(false); void openChat(chat.session_id); }}>
           <AnimatedIcon name="chat" size={17} /><span className="qa-history-entry"><strong title={chat.title}>{chat.title}</strong><span>{new Date(chat.updated_at).toLocaleString("vi-VN")} · {chat.turn_count} lượt hỏi</span></span>
         </button>)}</div>
         {chats.length > 0 && <nav className="qa-pagination" aria-label="Phân trang lịch sử hỏi đáp"><button type="button" aria-label="Trang trước" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}><AnimatedIcon name="arrow" size={16} direction="left" /></button><span>{page}/{totalPages}</span><button type="button" aria-label="Trang sau" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}><AnimatedIcon name="arrow" size={16} /></button></nav>}

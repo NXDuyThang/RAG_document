@@ -7,6 +7,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
 };
 
-export default function ShortPublicDocumentPage({ params }: { params: { shareToken: string } }) {
-  return <PublicDocumentView shareToken={params.shareToken} />;
+export default async function ShortPublicDocumentPage({ params }: { params: Promise<{ shareToken: string }> }) {
+  return <PublicDocumentView shareToken={(await params).shareToken} />;
 }

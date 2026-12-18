@@ -1,5 +1,5 @@
 import PublicDocumentView from "../../../../components/PublicDocumentView";
 
-export default function PublicDocumentPage({ params }: { params: { shareToken: string } }) {
-  return <PublicDocumentView shareToken={params.shareToken} />;
+export default async function PublicDocumentPage({ params }: { params: Promise<{ shareToken: string }> }) {
+  return <PublicDocumentView shareToken={(await params).shareToken} />;
 }

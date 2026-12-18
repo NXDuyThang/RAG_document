@@ -2,11 +2,13 @@ import { createGenerationProvider, type GenerationProviderSelection } from "./in
 import { createPlannerProvider, type PlannerProviderSelection } from "./infrastructure/openai/createPlannerProvider";
 import cors from "cors";
 import express, { Express } from "express";
+import rateLimit from "express-rate-limit";
 import type { HealthResponse } from "@document-rag/contracts";
 import { env, parseDurationSeconds, parseNksAdminIdentifiers } from "./config/env";
 import { requestLogger } from "./common/middleware/requestLogger";
 import { errorHandler } from "./common/middleware/errorHandler";
 import { AppError, NotFoundError } from "./common/errors/AppError";
+import { TooManyRequestsError } from "./common/errors/httpErrors";
 import { AuthService } from "./domain/auth/AuthService";
 import type { AdminAuthProvider, AuditRepository, DepartmentRepository, UserRepository } from "./domain/auth/types";
 import { createAuthRouter } from "./interfaces/http/authRoutes";
@@ -79,20 +81,42 @@ import { createDocumentQuestionRouter } from "./interfaces/http/documentQuestion
 
 export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; planner?: PlannerProviderSelection; generation?: GenerationProviderSelection; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; speechProvider?: SpeechProvider; loginLimit?: number; searchLimit?: number; ragLimit?: number; ttsLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number; defaultUserDepartmentName?: string }
 
-export function createApp(dependencies: AppDependencies, plannerEnabled = env.RAG_SEMANTIC_PLANNER_ENABLED): Express {
+export function createApp(dependencies: AppDependencies, plannerEnabled = env.RAG_SEMANTIC_PLANNER_ENABLED, apiRateLimit = env.API_RATE_LIMIT_PER_MINUTE): Express {
   const app = express();
   app.disable("x-powered-by");
-  if (env.NODE_ENV === "production") app.set("trust proxy", 1);
+  app.set("query parser", "simple");
+  if (env.NODE_ENV === "production") app.set("trust proxy", "loopback");
   app.use(requestLogger);
+  app.use((_req, res, next) => {
+    res.set({
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+    });
+    next();
+  });
+  const webOrigin = new URL(env.WEB_ORIGIN).origin;
   app.use(cors({ origin: (origin, callback) => {
-    const isAllowed = origin === undefined || origin === env.WEB_ORIGIN || (origin && origin.endsWith(".vercel.app"));
-    callback(null, isAllowed);
+    callback(null, webOrigin !== "null" && origin === webOrigin);
   }, exposedHeaders: ["Retry-After"] }));
-  app.use(express.json({ limit: `${Math.max(1_048_576, env.NKS_PROFILE_IMAGE_MAX_BYTES * 3)}b` }));
+  app.use("/api/v1", rateLimit({
+    windowMs: 60_000,
+    limit: apiRateLimit,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    handler: (_req, _res, next) => next(new TooManyRequestsError("Too many API requests")),
+  }));
   app.use((req, _res, next) => {
-    const acceptsPassword = (req.method === "POST" && req.path === "/api/v1/auth/login") || (req.method === "POST" && req.path === "/api/v1/users") || (req.method === "PATCH" && /^\/api\/v1\/users\/[^/]+$/.test(req.path) && typeof req.body === "object" && req.body !== null && "password" in req.body);
+    const acceptsPassword = (req.method === "POST" && /^\/api\/v1\/(?:auth\/login|users(?:\/bulk)?)\/?$/i.test(req.path))
+      || (req.method === "PATCH" && /^\/api\/v1\/(?:auth\/profile\/password|users\/[^/]+)\/?$/i.test(req.path));
     if (env.NODE_ENV === "production" && acceptsPassword && !req.secure) return next(new AppError(400, "HTTPS_REQUIRED", "HTTPS is required"));
     next();
+  });
+  const standardJson = express.json({ limit: "1mb", inflate: false });
+  const profileJson = express.json({ limit: Math.max(1_048_576, env.NKS_PROFILE_IMAGE_MAX_BYTES * 3), inflate: false });
+  app.use((req, res, next) => {
+    const isProfileImage = req.method === "PATCH" && /^\/api\/v1\/auth\/profile\/(?:avatar|cccd)\/?$/i.test(req.path);
+    return (isProfileImage ? profileJson : standardJson)(req, res, next);
   });
   const service = new AuthService(dependencies.users, dependencies.departments, dependencies.audits, {
     jwtSecret: dependencies.jwtSecret ?? env.JWT_ACCESS_SECRET,

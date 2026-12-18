@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
@@ -155,9 +156,9 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
         <span className="admin-page-icon"><AnimatedIcon name="check" size={25} /></span>
         <div><h1>Duyệt tài liệu</h1><p>Kiểm tra tệp gốc và chọn phạm vi truy cập trước khi đưa tài liệu vào kho.</p></div>
       </div>
-      <a className="admin-page-button" href="/admin/documents"><AnimatedIcon name="arrow" direction="left" size={18} />Kho tài liệu</a>
+      <Link className="admin-page-button" href="/admin/documents"><AnimatedIcon name="arrow" direction="left" size={18} />Kho tài liệu</Link>
     </header> : <>
-      <header className="submission-header"><div><a className="submission-back" href="/documents">← Kho tài liệu</a><h2>Tài liệu đã gửi</h2><p>Theo dõi các tài liệu bạn đóng góp. Bản gửi chỉ bạn và Admin xem được cho đến khi được duyệt.</p></div><button type="button" className="submission-button is-primary" disabled={busy} aria-haspopup="dialog" onClick={event => openEditor(event)}><AnimatedIcon name="upload" size={18} />Gửi tài liệu mới</button></header>
+      <header className="submission-header"><div><Link className="submission-back" href="/documents">← Kho tài liệu</Link><h2>Tài liệu đã gửi</h2><p>Theo dõi các tài liệu bạn đóng góp. Bản gửi chỉ bạn và Admin xem được cho đến khi được duyệt.</p></div><button type="button" className="submission-button is-primary" disabled={busy} aria-haspopup="dialog" onClick={event => openEditor(event)}><AnimatedIcon name="upload" size={18} />Gửi tài liệu mới</button></header>
       <div className="submission-process" aria-label="Quy trình gửi tài liệu"><span><b>1</b>Gửi tài liệu</span><span><b>2</b>Admin kiểm duyệt</span><span><b>3</b>Xử lý và tra cứu</span></div>
     </>}
     {!dialogOpen && error && <p role="alert" className="submission-notice is-error">{error}</p>}{message && <p role="status" className="submission-notice">{message}</p>}

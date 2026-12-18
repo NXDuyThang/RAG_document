@@ -5,6 +5,9 @@ info:
   description: >-
     Hợp đồng REST API cho Demo 1 của hệ thống quản lý tài liệu nội bộ,
     liên kết tài liệu cấp 1, tìm kiếm và RAG có trích dẫn.
+    Mọi endpoint có thể trả 429 khi một IP vượt API_RATE_LIMIT_PER_MINUTE.
+    JSON vượt giới hạn tuyến trả 413, còn JSON dùng nén hoặc encoding không hỗ trợ trả 415.
+    Giới hạn JSON mặc định là 1 MiB, với avatar và CCCD dùng giới hạn riêng theo cấu hình.
 servers:
   - url: /api/v1
 tags:

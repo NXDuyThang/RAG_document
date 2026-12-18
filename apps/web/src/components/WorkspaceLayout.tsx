@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import AnimatedIcon, { type AnimatedIconName } from "./AnimatedIcon";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
 import { clearQuestionDraft, expireSession } from "./sessionRecovery";
@@ -39,6 +39,21 @@ const adminNavigation: typeof userNavigation = [
 
 export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, pageActions, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuPanel = useRef<HTMLDivElement>(null);
+  const navigation = admin ? adminNavigation : userNavigation;
+  const shortcuts = admin ? [adminNavigation[0]!, adminNavigation[1]!, adminNavigation[3]!] : [userNavigation[0]!, userNavigation[2]!, userNavigation[3]!];
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuPanel.current?.focus();
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    }
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [menuOpen]);
   useEffect(() => {
     const originalFetch = window.fetch;
     window.fetch = async (...args) => {
@@ -58,14 +73,22 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
         <span className="workspace-brand-mark"><AnimatedIcon name="document" size={23} /></span>
         <span>Kho tri thức<small>TÀI LIỆU NỘI BỘ</small></span>
       </Link>
-      <button type="button" className="workspace-menu" aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen(!menuOpen)}>
-        <AnimatedIcon name={menuOpen ? "close" : "list"} size={20} />{menuOpen ? "Đóng menu" : "Mở menu"}
-      </button>
-      <div id="workspace-navigation" className={`workspace-navigation${menuOpen ? " is-open" : ""}`}>
+      <nav className="workspace-mobile-nav" aria-label="Truy cập nhanh">
+        {shortcuts.map(item => <Link key={item.href} href={item.href} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+          <AnimatedIcon name={item.icon} size={20} /><span>{item.href.endsWith("/documents") ? "Tài liệu" : item.href.endsWith("/shares") ? "Chia sẻ" : item.label}</span>
+        </Link>)}
+        <button ref={menuButton} type="button" aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen(open => !open)}>
+          <AnimatedIcon name={menuOpen ? "close" : "list"} size={20} /><span>{menuOpen ? "Đóng" : "Menu"}</span>
+        </button>
+      </nav>
+      {menuOpen && <div className="workspace-menu-backdrop" aria-hidden="true" onPointerDown={() => { setMenuOpen(false); menuButton.current?.focus(); }} />}
+      <div id="workspace-navigation" ref={menuPanel} tabIndex={-1} className={`workspace-navigation${menuOpen ? " is-open" : ""}`} onBlur={event => {
+        if (menuOpen && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== menuButton.current) setMenuOpen(false);
+      }}>
         {sidebarAction && <div className="workspace-sidebar-action">{sidebarAction}</div>}
         <p className="workspace-nav-label">{admin ? "KHÔNG GIAN QUẢN TRỊ" : "KHÔNG GIAN LÀM VIỆC"}</p>
         <nav aria-label={admin ? "Điều hướng quản trị" : "Điều hướng người dùng"}>
-          {(admin ? adminNavigation : userNavigation).map(item => <Link key={item.href} href={item.href} className={activePath === item.href ? "active" : ""} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+          {navigation.map(item => <Link key={item.href} href={item.href} className={activePath === item.href ? "active" : ""} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
             <AnimatedIcon name={item.icon} size={20} /><span>{item.label}</span>
           </Link>)}
         </nav>

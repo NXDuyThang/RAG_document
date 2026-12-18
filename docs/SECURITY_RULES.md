@@ -1,5 +1,11 @@
 # Quy tắc bảo mật
 
+## Bảo vệ lớp HTTP
+
+API giới hạn lưu lượng theo IP trước khi đọc JSON, đồng thời duy trì các hạn mức riêng của đăng nhập, tìm kiếm và hỏi đáp. Production chỉ tin header chuyển tiếp từ proxy loopback. Nginx ghi đè địa chỉ chuyển tiếp bằng IP kết nối và mẫu triển khai đặt giới hạn tốc độ, số kết nối cùng timeout. Giới hạn ở ứng dụng dùng bộ nhớ của từng process. Đặt biện pháp chống DDoS ở lớp mạng hoặc edge cho lưu lượng phân tán và giới hạn truy cập trực tiếp cổng nội bộ.
+
+CORS chỉ cho phép origin được cấu hình. Trình phân tích query chỉ đọc giá trị phẳng và danh sách tham số lặp. Schema tại tuyến xác nhận kiểu dữ liệu trước khi tạo truy vấn MongoDB. Các bộ lọc regex tiếp tục escape chuỗi đầu vào. JSON nén bị từ chối, giới hạn mặc định 1 MiB, với avatar và CCCD dùng giới hạn riêng. Web gửi CSP giới hạn nguồn URL cơ sở, đích form, nhúng frame và plugin.
+
 Hỏi đáp đính kèm xác thực trước khi đọc multipart và kiểm lại phiên trước khi gửi ngữ cảnh và trả kết quả. API giữ byte tạm trong bộ nhớ, gửi ảnh và đoạn trích đến nhà cung cấp Hỏi đáp đã cấu hình, giới hạn dung lượng, số tệp và số yêu cầu đồng thời. Với OpenAI, ảnh được gửi cùng yêu cầu Responses với `store: false`. Endpoint không nhận ID tài liệu kho. Tệp, văn bản và câu trả lời của lượt này không lưu vào lịch sử hay cơ sở dữ liệu của ứng dụng.
 
 ## Thùng rác, theo dõi, so sánh và phản hồi — 2026-12-14

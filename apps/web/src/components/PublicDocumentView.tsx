@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import AnimatedIcon from "./AnimatedIcon";
 
@@ -58,7 +59,7 @@ export default function PublicDocumentView({ shareToken }: { shareToken: string 
       <KnowledgeHubBrand />
       <div className="public-document-theme"><ThemeControl /></div>
     </header>
-    {error ? <section id="shared-document-content" tabIndex={-1} className="public-document-error" role="alert"><span className="public-document-state-icon"><AnimatedIcon name="lock" size={28} /></span><h1>Không thể mở tài liệu</h1><p>{error}</p><a className="btn-secondary" href="/">Về trang chủ</a></section>
+    {error ? <section id="shared-document-content" tabIndex={-1} className="public-document-error" role="alert"><span className="public-document-state-icon"><AnimatedIcon name="lock" size={28} /></span><h1>Không thể mở tài liệu</h1><p>{error}</p><Link className="btn-secondary" href="/">Về trang chủ</Link></section>
       : !document ? <p id="shared-document-content" tabIndex={-1} className="public-document-loading" role="status">Đang tải tài liệu…</p>
         : <article id="shared-document-content" tabIndex={-1} className="public-document-card">
           <header className="public-document-title">

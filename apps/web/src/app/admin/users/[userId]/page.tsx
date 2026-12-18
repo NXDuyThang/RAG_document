@@ -5,6 +5,7 @@ import AnimatedIcon from "../../../../components/AnimatedIcon";
 
 import type { RecentlyOpenedDocumentDto, UserDto } from "@document-rag/contracts";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import AdminLayout from "../../../../components/AdminLayout";
 import WorkspaceFormDialog from "../../../../components/WorkspaceFormDialog";
@@ -12,7 +13,8 @@ import WorkspaceFormDialog from "../../../../components/WorkspaceFormDialog";
 interface Department { id: string; name: string; status: "ACTIVE" | "INACTIVE" }
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
-export default function UserDetailPage({ params }: { params: { userId: string } }) {
+export default function UserDetailPage() {
+  const { userId } = useParams<{ userId: string }>();
   const [user, setUser] = useState<UserDto | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [recentDocuments, setRecentDocuments] = useState<RecentlyOpenedDocumentDto[]>([]);
@@ -22,14 +24,14 @@ export default function UserDetailPage({ params }: { params: { userId: string } 
   const [editRole, setEditRole] = useState<"ADMIN" | "USER">("USER");
   useEffect(() => {
     const headers = { authorization: `Bearer ${sessionStorage.getItem("access_token")}` };
-    void Promise.all([fetch(`${apiBase}/users/${params.userId}`, { headers }), fetch(`${apiBase}/departments`, { headers }), fetch(`${apiBase}/users/${params.userId}/recent-documents?limit=8`, { headers })])
+    void Promise.all([fetch(`${apiBase}/users/${userId}`, { headers }), fetch(`${apiBase}/departments`, { headers }), fetch(`${apiBase}/users/${userId}/recent-documents?limit=8`, { headers })])
       .then(async ([userResponse, departmentResponse, recentResponse]) => {
         if (!userResponse.ok) throw new Error(userResponse.status === 404 ? "Không tìm thấy người dùng." : "Không thể tải người dùng.");
         setUser((await userResponse.json() as { data: UserDto }).data);
         if (departmentResponse.ok) setDepartments((await departmentResponse.json() as { data: Department[] }).data);
         if (recentResponse.ok) setRecentDocuments((await recentResponse.json() as { data: RecentlyOpenedDocumentDto[] }).data); else setActivityError("Không thể tải hoạt động gần đây.");
       }).catch((reason) => setError(reason instanceof Error ? reason.message : "Không thể tải người dùng.")).finally(() => setActivityLoading(false));
-  }, [params.userId]);
+  }, [userId]);
   const department = departments.find((item) => item.id === user?.department_id);
 
   function openEdit() {

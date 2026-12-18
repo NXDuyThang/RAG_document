@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
 import { DocumentModes, DocumentToolbar } from "../../../components/DocumentControls";
 import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
 import { ValidityBadge } from "../../../components/DocumentValidity";
@@ -89,9 +91,11 @@ function safeExternalUrl(value: string | null) {
 const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeHtmlText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export default function DocumentDetailPage({ params, searchParams }: { params: { documentId: string }; searchParams?: { embedded?: string; focus?: string } }) {
-  const { documentId } = params;
-  const embedded = searchParams?.embedded === "viewer";
+export default function DocumentDetailPage() {
+  const { documentId } = useParams<{ documentId: string }>();
+  const searchParams = useSearchParams();
+  const embedded = searchParams.get("embedded") === "viewer";
+  const focusId = searchParams.get("focus");
   const [doc, setDoc] = useState<Document | null>(null);
   const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null, targetAccessDenied?: boolean }[]>([]);
   const [error, setError] = useState("");
@@ -170,14 +174,14 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
     return () => window.removeEventListener("document-audio-open", openAudio);
   }, [documentId]);
   useEffect(() => {
-    if (!structuredDoc || !searchParams?.focus) return;
-    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(searchParams.focus!));
+    if (!structuredDoc || !focusId) return;
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-source-element-ids]")).find((element) => element.dataset.sourceElementIds?.split(" ").includes(focusId));
     if (!target) return;
     target.classList.add("document-link-focus");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     const timeout = window.setTimeout(() => target.classList.remove("document-link-focus"), 4_000);
     return () => window.clearTimeout(timeout);
-  }, [searchParams?.focus, structuredDoc]);
+  }, [focusId, structuredDoc]);
 
   async function download(id: string, name: string) {
     downloadController.current?.abort();const controller=new AbortController();downloadController.current=controller;
@@ -396,7 +400,7 @@ export default function DocumentDetailPage({ params, searchParams }: { params: {
             )}
           </section>
         ) : error ? (
-          <section className="document-view-unavailable" role="alert"><h2>Không thể mở tài liệu</h2><p>{error}</p><button type="button" className="btn-secondary" onClick={()=>setReload(value=>value+1)}>Thử tải lại</button><a className="btn-secondary" href="/documents">Về danh sách tài liệu</a></section>
+          <section className="document-view-unavailable" role="alert"><h2>Không thể mở tài liệu</h2><p>{error}</p><button type="button" className="btn-secondary" onClick={()=>setReload(value=>value+1)}>Thử tải lại</button><Link className="btn-secondary" href="/documents">Về danh sách tài liệu</Link></section>
         ) : (
           <div style={{ color: "var(--ws-muted, #94a3b8)" }}>Đang tải dữ liệu tài liệu...</div>
         )}

@@ -51,7 +51,7 @@ Tài liệu SRS gốc vẫn là tài liệu nghiệp vụ tham chiếu. Khi có 
 
 ### Yêu cầu
 
-- Node.js 20.12 trở lên và npm.
+- Node.js 22 trở lên và npm.
 - Một MongoDB Atlas connection string; F01 kết nối khi API khởi động và tạo index `users`.
 - Ollama dùng cho các feature xử lý/RAG sau này. F00 chưa yêu cầu tải hoặc chạy model.
 

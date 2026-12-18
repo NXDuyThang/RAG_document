@@ -34,6 +34,8 @@ async function start(): Promise<void> {
     summary_provider: env.AI_SUMMARY_PROVIDER,
     revision: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "local",
   })));
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 180_000;
   const shutdown = () => { stopWorker(); stopSummaryWorker(); const questionsStopped = app.locals.stopDocumentQuestions(); server.close(() => { void Promise.allSettled([app.locals.stopDocumentAudio(), questionsStopped]).finally(() => closeDatabase()).finally(() => process.exit(0)); }); };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
