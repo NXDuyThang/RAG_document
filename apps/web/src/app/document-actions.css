@@ -1,4 +1,42 @@
 /* Shared document actions and saved-audio controls, in both viewing surfaces. */
+.document-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.dark-theme.workspace .card .document-card-header > .card-icon { flex-shrink: 0; margin: 0; }
+.document-list-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.workspace :is(.document-share-button, .document-bookmark-button, .document-file-action) {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-link);
+}
+.workspace :is(.document-share-button, .document-bookmark-button, .document-file-action):is(:hover, :focus-visible):not(:disabled) {
+  background: var(--ws-raised);
+}
+.workspace .document-bookmark-button[aria-pressed="true"] { color: #fbbf24; }
+html[data-theme="light"] .workspace .document-bookmark-button[aria-pressed="true"] { color: #92400e; }
+.workspace .document-file-action-danger:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--ws-danger-bg);
+  color: var(--ws-danger);
+}
+
 html[data-theme] .workspace .document-view-page > [role="tabpanel"],
 html[data-theme] .workspace .document-view-content { background:var(--ws-surface); color:var(--ws-text); }
 html[data-theme] .workspace .document-relations-empty { background:var(--ws-canvas); color:var(--ws-muted); border-color:var(--ws-line); }

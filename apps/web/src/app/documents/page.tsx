@@ -111,12 +111,14 @@ export default function DocumentsPage() {
           {documents.map((item) => {
             const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);
             return <div className="card" key={item.id}>
-              <div className="card-actions">
-                {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
-                <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
-                <button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button>
+              <div className="document-card-header">
+                <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
+                <div className="document-list-actions">
+                  {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
+                  <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
+                  <button type="button" className="document-file-action" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button>
+                </div>
               </div>
-              <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <ValidityBadge period={item.validity} />
               <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>Quyền: <span className="badge active">{item.access_level}</span></span><span>{formatDocumentFileSize(item.file_size)}</span></div>
@@ -137,7 +139,7 @@ export default function DocumentsPage() {
               <td><div className="document-list-actions">
                 {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
-                <button className="icon-btn" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button>
+                <button type="button" className="document-file-action" disabled={busy || item.status !== "READY"} onClick={() => void download(item.id, item.original_file_name)} title="Tải xuống" aria-label={`Tải ${item.title}`}><AnimatedIcon name="download" size={20} /></button>
               </div></td>
             </tr>)}</tbody>
           </table>

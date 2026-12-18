@@ -4,6 +4,8 @@
 
 Tài liệu READY có nút chia sẻ ở thẻ, dòng và kệ cá nhân. Hộp thoại dùng quyền chia sẻ hiện có. Nút đánh dấu hiển thị biểu tượng với màu trạng thái và giữ chỉ báo khi dùng bàn phím.
 
+Chia sẻ, đánh dấu và tải xuống hoặc chuyển vào thùng rác dùng cùng kích thước và nằm ngang trên thẻ lẫn dòng tài liệu. Nền tương tác lấy màu của giao diện sáng/tối. Các liên kết trình bày như nút được bỏ gạch chân. Đã kiểm tra nhóm nút trên Chromium ở 320 px và 1.280 px với hai vai trò và hai giao diện màu.
+
 Trang Tài khoản mở một hộp thoại cho thêm từng tài khoản hoặc thêm hàng loạt. Nhập CSV/TSV UTF-8 được xác thực và xem trước ở trình duyệt, rồi gửi dữ liệu qua API hiện có. Tệp nhập giới hạn 100 KiB và tối đa 50 tài khoản mỗi lần.
 
 Lint, typecheck, 1.499 unit test, 729 integration test và production build đã đạt. Kiểm tra trình duyệt với API mô phỏng bao gồm nút chia sẻ ở lưới và danh sách, quyền chia sẻ của User/Admin, tạo tài khoản đơn, nhập CSV và giữ dòng bị trùng.

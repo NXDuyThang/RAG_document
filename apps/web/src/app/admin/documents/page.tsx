@@ -243,14 +243,16 @@ export default function AdminDocumentsPage() {
           
           return (
             <div className="card" key={item.id}>
-              <div className="card-actions">
-                {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic accessLevel={item.access_level} listTitle={item.title} />}
-                <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
-                <button className="icon-btn" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}>
-                  <AnimatedIcon name="trash" size={20} />
-                </button>
+              <div className="document-card-header">
+                <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
+                <div className="document-list-actions">
+                  {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic accessLevel={item.access_level} listTitle={item.title} />}
+                  <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
+                  <button type="button" className="document-file-action document-file-action-danger" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}>
+                    <AnimatedIcon name="trash" size={20} />
+                  </button>
+                </div>
               </div>
-              <div className={`card-icon ${fileType.iconClass}`} aria-label={`Loại tệp ${fileType.label}`}>{fileType.label}</div>
               <a href={`/admin/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <ValidityBadge period={item.validity} />
               <div className="card-meta">
@@ -277,7 +279,7 @@ export default function AdminDocumentsPage() {
                 {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic accessLevel={item.access_level} listTitle={item.title} />}
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
                 {item.status === "FAILED" && <DocumentReloadButton onReload={() => retry(item.id)} label="Xử lý lại" busyLabel="Đang gửi…" ariaLabel={`Xử lý lại ${item.title}`} />}
-                <button className="icon-btn" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}><AnimatedIcon name="trash" size={20} /></button>
+                <button type="button" className="document-file-action document-file-action-danger" onClick={() => void remove(item.id)} title="Chuyển vào thùng rác" aria-label={`Chuyển ${item.title} vào thùng rác`} disabled={!(["READY", "FAILED"].includes(item.status))}><AnimatedIcon name="trash" size={20} /></button>
               </div></td>
             </tr>)}</tbody>
           </table>
