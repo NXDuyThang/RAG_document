@@ -1,5 +1,9 @@
 # F03 — Quản lý vòng đời tài liệu
 
+## Bản đọc của bộ Lam Hải
+
+Tab Nội dung của User và Admin dùng kiểu trình bày riêng cho mã `LH-01` đến `LH-26`. Bản đọc bỏ khối giới thiệu do giao diện tạo ở đầu và giữ các nút chọn sheet. Tiêu đề được in đậm, tiêu đề mục gạch chân nhẹ, đoạn có nhãn ghi chú hoặc lưu ý được in nghiêng, và bảng có tiêu đề rõ cùng vùng cuộn ngang trên màn hình hẹp. Văn bản trích xuất, trang nguồn, mã đối chiếu khi tìm kiếm và bản gốc giữ nguyên.
+
 ## Phông chữ trong tab Nội dung — 2026-12-14
 
 Admin và User mở PDF, DOC hoặc DOCX vẫn thấy trang gốc trước. Khi có văn bản đã trích xuất và bản trình bày khả dụng, hai nút Bản gốc và Bản đọc chuyển qua lại giữa hai cách xem. Bản đọc sử dụng phông không chân ưu tiên Segoe UI, cỡ chữ thân bài 16–18 px theo màn hình với thiết lập trình duyệt mặc định, giãn dòng 1,75 và tối đa 72ch. Tệp văn bản và nội dung dự phòng dùng cùng kiểu chữ. Không sửa tệp gốc, trình soạn thảo, bảng tính hay dữ liệu tìm kiếm.

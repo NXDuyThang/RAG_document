@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
-import { buildReadingElements, documentReaderBlockStyle } from "../../../components/documentReadingLayout";
+import { buildReadingElements, documentReaderBlockStyle, lamHaiReadingEmphasis } from "../../../components/documentReadingLayout";
 import StructuredDocumentSheetView from "../../../components/StructuredDocumentSheetView";
 import DocumentContentSearch from "../../../components/DocumentContentSearch";
 import { buildDocumentSearchSources } from "../../../components/documentSearchQuery";
@@ -279,7 +279,7 @@ export default function DocumentDetailPage() {
       boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
     };
 
-    const renderPages = (pages: any[]) => {
+    const renderPages = (pages: any[], lamHaiReading: boolean) => {
     const mergedElements = buildReadingElements(pages, doc?.file_type);
 
     const renderedElements: React.ReactNode[] = [];
@@ -297,7 +297,19 @@ export default function DocumentDetailPage() {
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} data-block-type={el.type} data-physical-line={el.line_id ? true : undefined} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           const emphasis = lamHaiReading ? lamHaiReadingEmphasis(el) : undefined;
+           const isHeading = emphasis === "title" || emphasis === "section";
+           renderedElements.push(<div
+             key={el.id}
+             role={isHeading ? "heading" : undefined}
+             aria-level={isHeading ? el.heading_level ?? 2 : undefined}
+             data-reading-emphasis={emphasis}
+             data-block-type={el.type}
+             data-physical-line={el.line_id ? true : undefined}
+             {...sourceProps}
+             style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)}
+             dangerouslySetInnerHTML={{ __html: escaped }}
+           />);
         }
       });
 
@@ -306,6 +318,7 @@ export default function DocumentDetailPage() {
 
     const extractedContent = <StructuredDocumentSheetView
       fileType={doc?.file_type}
+      documentCode={doc?.document_code}
       reflow
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}

@@ -14,7 +14,7 @@ import { useCallback, useEffect, useState, FormEvent, useMemo, useRef } from "re
 import AdminLayout from "../../../../components/AdminLayout";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../../components/StructuredDocumentPresentation";
-import { buildReadingElements, documentReaderBlockStyle } from "../../../../components/documentReadingLayout";
+import { buildReadingElements, documentReaderBlockStyle, lamHaiReadingEmphasis } from "../../../../components/documentReadingLayout";
 import StructuredDocumentSheetView from "../../../../components/StructuredDocumentSheetView";
 import StructuredDocumentEditor, { StructuredDocument } from "../../../../components/StructuredDocumentEditor";
 import DocumentContentSearch from "../../../../components/DocumentContentSearch";
@@ -396,7 +396,7 @@ export default function AdminDocumentDetailPage() {
     const escapeHtml = escapeHtmlText;
 
 
-    const renderPages = (pages: StructuredDocument["pages"]) => {
+    const renderPages = (pages: StructuredDocument["pages"], lamHaiReading: boolean) => {
     const mergedElements = buildReadingElements(pages, doc?.file_type);
 
     const renderedElements: React.ReactNode[] = [];
@@ -414,7 +414,19 @@ export default function AdminDocumentDetailPage() {
              ...sourceElementStyle(el.style),
              whiteSpace: "pre-wrap",
            };
-           renderedElements.push(<div key={el.id} data-block-type={el.type} data-physical-line={el.line_id ? true : undefined} {...sourceProps} style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)} dangerouslySetInnerHTML={{ __html: escaped }} />);
+           const emphasis = lamHaiReading ? lamHaiReadingEmphasis(el) : undefined;
+           const isHeading = emphasis === "title" || emphasis === "section";
+           renderedElements.push(<div
+             key={el.id}
+             role={isHeading ? "heading" : undefined}
+             aria-level={isHeading ? el.heading_level ?? 2 : undefined}
+             data-reading-emphasis={emphasis}
+             data-block-type={el.type}
+             data-physical-line={el.line_id ? true : undefined}
+             {...sourceProps}
+             style={forceLeftAlign ? { ...documentReaderBlockStyle(el), ...el.__readingStyle } : forceLeftAlignedStyle({ ...structuredBlockStyle(el.type, text, el.heading_level), ...savedStyle }, false)}
+             dangerouslySetInnerHTML={{ __html: escaped }}
+           />);
         }
       });
 
@@ -423,6 +435,7 @@ export default function AdminDocumentDetailPage() {
 
     const extractedContent = <StructuredDocumentSheetView
       fileType={doc?.file_type}
+      documentCode={doc?.document_code}
       reflow
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}

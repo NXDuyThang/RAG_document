@@ -23,6 +23,85 @@
   text-wrap: balance;
 }
 .document-continuous-content > [data-block-type="paragraph"]:not([data-physical-line]) { margin-block-end: .8em !important; }
+
+.document-reading-lamhai {
+  --reading-ink: #17283d;
+  --reading-accent: #20516b;
+  --reading-subtle-line: #b6cbd7;
+}
+.document-reading-lamhai > .document-reading-body {
+  color: var(--reading-ink);
+}
+.document-reading-lamhai .document-reading-body > :is([data-reading-emphasis="title"], [data-reading-emphasis="section"]) {
+  line-height: 1.4 !important;
+  color: var(--reading-ink) !important;
+  font-weight: 750 !important;
+  text-wrap: balance;
+}
+.document-reading-lamhai :is([data-reading-emphasis="title"], [data-reading-emphasis="section"]) > span {
+  font-weight: inherit !important; /* A source run may explicitly reset bold. */
+}
+.document-reading-lamhai .document-reading-body > [data-reading-emphasis="title"] {
+  padding-block-end: .45em;
+  border-block-end: 1px solid var(--reading-subtle-line);
+  font-size: clamp(1.35rem, 1.15rem + .8vw, 1.8rem) !important;
+}
+.document-reading-lamhai .document-reading-body > [data-reading-emphasis="section"] {
+  margin-block-start: 1.15em !important;
+  text-decoration-line: underline;
+  text-decoration-color: var(--reading-subtle-line);
+  text-underline-offset: .24em;
+  text-decoration-thickness: 1px;
+}
+.document-reading-lamhai .document-reading-body > [data-reading-emphasis="note"] {
+  padding: .55em .8em;
+  border-inline-start: 3px solid var(--reading-subtle-line);
+  background: #f3f7f9;
+  text-indent: 0 !important;
+  font-style: italic !important;
+}
+.document-reading-lamhai [data-reading-emphasis="note"] > span { font-style: inherit !important; }
+.document-reading-lamhai .document-reading-table[data-table-role="data"] {
+  border-color: var(--reading-subtle-line);
+}
+.document-reading-lamhai .document-reading-table[data-table-role="data"] th {
+  color: var(--reading-accent);
+  background: #eaf0f6 !important;
+  font-weight: 750 !important;
+}
+.document-reading-lamhai .structured-table-group-row > td {
+  background: #edf4f7;
+  font-weight: 700;
+}
+.document-reading-lamhai > .structured-sheet-tabs {
+  top: 0;
+  margin: 0 0 1rem;
+  padding: .4rem;
+  border: 1px solid var(--reading-subtle-line);
+  border-radius: 10px;
+  background: #f3f7f9;
+}
+.document-reading-lamhai .structured-sheet-tab {
+  min-height: 40px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--reading-ink);
+}
+.document-reading-lamhai .structured-sheet-tab[aria-selected="true"] {
+  border-color: var(--reading-subtle-line);
+  background: #fff;
+  color: var(--reading-accent);
+  box-shadow: none;
+}
+.document-reading-lamhai .structured-sheet-tab:hover:not(:disabled) { background: #e2edf3; }
+@media (max-width: 760px) {
+  .document-reading-lamhai .document-reading-table[data-table-role="data"] :is(th, td) {
+    min-width: 5.5rem;
+  }
+}
+
 .document-format-switch {
   display: inline-flex; gap: 3px; padding: 4px; margin-block: 12px;
   border-radius: 12px; background: var(--ws-canvas); border: 1px solid var(--ws-line);

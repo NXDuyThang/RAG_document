@@ -1,5 +1,25 @@
 import type { StructuredPageDto } from "@document-rag/contracts";
-import { documentReaderBlockStyle, buildReadingElements } from "../../../web/src/components/documentReadingLayout";
+import { documentReaderBlockStyle, buildReadingElements, isLamHaiReadingDocument, lamHaiReadingEmphasis } from "../../../web/src/components/documentReadingLayout";
+
+test("scopes the Lam Hai presentation to the 26 document codes", () => {
+  const codes = Array.from({ length: 26 }, (_, index) => `LH-${String(index + 1).padStart(2, "0")}`);
+  expect(codes.every(isLamHaiReadingDocument)).toBe(true);
+  expect(isLamHaiReadingDocument(" lh-26 ")).toBe(true);
+  for (const code of [null, undefined, "LH-00", "LH-27", "LH-1", "LH-01-A", "QT-01"]) {
+    expect(isLamHaiReadingDocument(code)).toBe(false);
+  }
+});
+
+test("adds emphasis to existing headings and explicit labels without modifying source text", () => {
+  expect(lamHaiReadingEmphasis({ type: "heading", heading_level: 1 })).toBe("title");
+  expect(lamHaiReadingEmphasis({ type: "heading", heading_level: 3 })).toBe("section");
+  expect(lamHaiReadingEmphasis({ type: "paragraph", text: "Mục 01 – Lập đơn và bàn giao" })).toBe("section");
+  const note = { type: "paragraph", text: "Ghi chú: Dùng biểu mẫu hiện hành.", style: { italic: false } } as const;
+  expect(lamHaiReadingEmphasis(note)).toBe("note");
+  expect(note).toMatchObject({ text: "Ghi chú: Dùng biểu mẫu hiện hành.", style: { italic: false } });
+  expect(lamHaiReadingEmphasis({ type: "paragraph", text: "1. Gửi đơn trước hai ngày." })).toBeUndefined();
+  expect(lamHaiReadingEmphasis({ type: "table", text: "Ghi chú: Nội dung ô" })).toBeUndefined();
+});
 
 test("keeps separate canonical tables and all normalized rows even when headers match", () => {
   const pages: StructuredPageDto[] = [{ pageNumber: 1, width: 100, height: 100, elements: [

@@ -8,6 +8,20 @@ export function buildReadingElements(pages: StructuredPageDto[], fileType?: stri
   return pages.flatMap(readingFlow);
 }
 
+export function isLamHaiReadingDocument(code?: string | null) {
+  return /^LH-(?:0[1-9]|1\d|2[0-6])$/iu.test(code?.trim() ?? "");
+}
+
+/** Adds presentation cues while leaving the original block, runs and provenance intact. */
+export function lamHaiReadingEmphasis(element: Pick<StructuredElementDto, "type" | "text" | "heading_level">) {
+  if (element.type === "heading") return element.heading_level === 1 ? "title" : "section";
+  if (element.type !== "paragraph") return undefined;
+  const text = element.text?.trim().normalize("NFC") ?? "";
+  if (/^(?:ghi chú|lưu ý|chú thích|ví dụ)\s*[:：]/iu.test(text)) return "note";
+  if (text.length <= 100 && /^(?:chương|phần|mục)\s+(?:\d+(?:\.\d+)*|[IVXLCDM]+)\s*(?:[.：:\-–—])\s+[^\r\n.!?]+$/iu.test(text)) return "section";
+  return undefined;
+}
+
 /** Content tab only. Keep trustworthy source formatting within readable responsive bounds. */
 export function documentReaderBlockStyle(element: Pick<StructuredElementDto, "type" | "heading_level" | "style" | "line_id" | "source_line_ids">): CSSProperties {
   const source = element.style;

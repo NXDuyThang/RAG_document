@@ -32,6 +32,12 @@ Lint, typecheck, 1.499 unit test, 732 integration test và production build đã
 
 Ô hỏi đáp nhận câu hỏi dài hơn 3.000 ký tự, giữ cả câu trong nháp và cho phép hỏi lại ngay sau khi lượt trước hoàn tất. Yêu cầu tóm tắt lại cùng nguồn được xử lý thành lượt mới. Model nhận lời người dùng cùng câu hỏi đã diễn giải để chọn độ chi tiết và cách diễn đạt. Phản hồi có thể trả lời từng phần theo bằng chứng và nêu rõ phần chưa có nguồn. Quyền truy cập, trạng thái READY, phạm vi tài liệu đang mở, trích dẫn và ngân sách vận hành vẫn áp dụng.
 
+## Hiển thị bộ tài liệu Lam Hải
+
+Bản đọc trên web của `LH-01`–`LH-26` bỏ khối giới thiệu gồm tiêu đề lặp, số trang nguồn và lời giải thích dàn trang khỏi đầu nội dung. Tiêu đề được in đậm, tiêu đề mục gạch chân nhẹ, ghi chú in nghiêng và bảng dữ liệu có hàng tiêu đề rõ hơn. Giữ tên sheet, khả năng đổi sheet, tìm kiếm trong nội dung và mã đối chiếu về trang nguồn cho cả User và Admin.
+
+Đã kiểm tra bằng Chrome với dữ liệu mẫu PDF, DOCX và XLSX ở 375 px và 1.440 px, gồm cuộn bảng, đổi sheet, tô từ khóa và một tài liệu ngoài dải mã Lam Hải. Lint, typecheck, 1.495 unit test, 742 integration test và build đạt.
+
 ## Chia sẻ từ kho tài liệu và thêm tài khoản
 
 Tài liệu READY có nút chia sẻ ở thẻ, dòng và kệ cá nhân. Hộp thoại dùng quyền chia sẻ hiện có. Nút đánh dấu hiển thị biểu tượng với màu trạng thái và giữ chỉ báo khi dùng bàn phím.

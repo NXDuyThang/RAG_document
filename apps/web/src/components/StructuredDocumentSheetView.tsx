@@ -4,22 +4,26 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import type { StructuredPageDto } from "@document-rag/contracts";
 import { getStructuredSpreadsheetSheets, selectStructuredPages } from "./structuredDocumentSheets";
 import { isSpreadsheetDocumentType } from "./documentPresentation";
+import { isLamHaiReadingDocument } from "./documentReadingLayout";
 
 interface StructuredDocumentSheetViewProps {
   fileType?: string;
+  documentCode?: string | null;
   reflow?: boolean;
   pages: StructuredPageDto[];
   activeElementIds?: string[];
   containerStyle: CSSProperties;
-  renderPages: (pages: StructuredPageDto[]) => ReactNode;
+  renderPages: (pages: StructuredPageDto[], lamHaiReading: boolean) => ReactNode;
 }
 
-export default function StructuredDocumentSheetView({ pages, activeElementIds = [], containerStyle, renderPages, reflow = false, fileType }: StructuredDocumentSheetViewProps) {
+export default function StructuredDocumentSheetView({ pages, activeElementIds = [], containerStyle, renderPages, reflow = false, fileType, documentCode }: StructuredDocumentSheetViewProps) {
   const sheets = useMemo(() => getStructuredSpreadsheetSheets(pages), [pages]);
   const [selectedPageNumber, setSelectedPageNumber] = useState<number | null>(sheets[0]?.pageNumber ?? null);
   const visiblePages = selectStructuredPages(pages, selectedPageNumber);
   const visiblePageNumber = visiblePages[0]?.pageNumber ?? null;
   const continuous = reflow && !isSpreadsheetDocumentType(fileType) && sheets.length === 0;
+  const lamHaiReading = reflow && isLamHaiReadingDocument(documentCode);
+  const readingClass = `document-reading-view${continuous ? " document-continuous-view" : ""}${lamHaiReading ? " document-reading-lamhai" : ""}`;
 
   useEffect(() => {
     if (sheets.length > 0 && !sheets.some((sheet) => sheet.pageNumber === selectedPageNumber)) {
@@ -34,8 +38,8 @@ export default function StructuredDocumentSheetView({ pages, activeElementIds = 
     if (matchingSheet) setSelectedPageNumber(matchingSheet.pageNumber);
   }, [activeElementIds, sheets]);
 
-  return <div data-search-document-content className={reflow ? `document-reading-view${continuous ? " document-continuous-view" : ""}` : undefined} style={containerStyle}>
-    {reflow && <><div className="document-reading-toolbar"><div><span className="document-reading-eyebrow">Nội dung đã xử lý</span><strong>{continuous ? "Nội dung tài liệu" : "Bản đọc có cấu trúc"}</strong></div><span>{pages.length} {sheets.length ? "sheet" : "trang nguồn"}</span></div>
+  return <div data-search-document-content className={reflow ? readingClass : undefined} style={containerStyle}>
+    {reflow && !lamHaiReading && <><div className="document-reading-toolbar"><div><span className="document-reading-eyebrow">Nội dung đã xử lý</span><strong>{continuous ? "Nội dung tài liệu" : "Bản đọc có cấu trúc"}</strong></div><span>{pages.length} {sheets.length ? "sheet" : "trang nguồn"}</span></div>
     <p className="document-reading-description">{continuous ? "Căn lề và giãn dòng để dễ đọc, giữ thứ tự đoạn văn, tiêu đề, danh sách và bảng của tài liệu." : "Tự dàn lại bố cục để dễ đọc, giữ nguyên nội dung và thứ tự từ tài liệu."}</p></>}
     {sheets.length > 1 && <div role="tablist" aria-label="Các sheet trong tài liệu" className="structured-sheet-tabs">
       {sheets.map((sheet) => {
@@ -50,8 +54,8 @@ export default function StructuredDocumentSheetView({ pages, activeElementIds = 
         >{sheet.name}</button>;
       })}
     </div>}
-    {!reflow ? renderPages(visiblePages) : <div className={`document-reading-body${continuous ? " document-continuous-content" : ""}`}>
-      {renderPages(visiblePages)}
+    {!reflow ? renderPages(visiblePages, false) : <div className={`document-reading-body${continuous ? " document-continuous-content" : ""}`}>
+      {renderPages(visiblePages, lamHaiReading)}
     </div>}
   </div>;
 }
