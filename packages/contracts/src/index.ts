@@ -16,6 +16,7 @@ export type MasterStatus = "ACTIVE" | "INACTIVE";
 export type AccessLevel = "PUBLIC" | "DEPARTMENT" | "RESTRICTED";
 export const INITIAL_DOCUMENT_VERSION = "v1";
 export const MAX_BULK_USERS = 50;
+export const SESSION_IDLE_TIMEOUT_MS = 5 * 60_000;
 export interface BulkUserResult { row: number; status: "CREATED" | "CONFLICT" | "INVALID" | "FAILED"; user?: UserDto; message?: string }
 export interface BulkUsersResponse { data: { created_count: number; failed_count: number; results: BulkUserResult[] } }
 export type DocumentStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED" | "PENDING_REVIEW" | "REJECTED" | "WITHDRAWN";

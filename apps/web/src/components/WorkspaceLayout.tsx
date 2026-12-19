@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import AnimatedIcon, { type AnimatedIconName } from "./AnimatedIcon";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
-import { clearQuestionDraft, expireSession } from "./sessionRecovery";
+import { clearQuestionDraft, clearSessionActivity, expireSession } from "./sessionRecovery";
 import ThemeControl from "./ThemeControl";
 import NotificationCenter from "./NotificationCenter";
 
@@ -60,7 +60,7 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
       const response = await originalFetch(...args);
       const url = args[0] instanceof Request ? args[0].url : String(args[0]);
       const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
-      if (response.status === 401 && url.startsWith(`${apiBase}/`)) expireSession();
+      if (response.status === 401 && url.startsWith(`${apiBase}/`) && !url.endsWith("/auth/session/activity")) expireSession();
       return response;
     };
     return () => { window.fetch = originalFetch; };
@@ -93,7 +93,7 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
           </Link>)}
         </nav>
         <div className="workspace-sidebar-footer">
-          <button type="button" className="workspace-logout" onClick={() => { clearQuestionDraft(sessionStorage); sessionStorage.removeItem("access_token"); clearAccountProfile(); window.location.href = "/"; }}><AnimatedIcon name="logout" size={18} />Đăng xuất</button>
+          <button type="button" className="workspace-logout" onClick={() => { clearQuestionDraft(sessionStorage); sessionStorage.removeItem("access_token"); clearSessionActivity(sessionStorage); clearAccountProfile(); window.location.href = "/"; }}><AnimatedIcon name="logout" size={18} />Đăng xuất</button>
         </div>
       </div>
     </aside>

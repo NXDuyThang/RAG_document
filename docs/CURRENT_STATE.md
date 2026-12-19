@@ -1,5 +1,13 @@
 # Current State
 
+## Đăng nhập, phiên hoạt động và câu hỏi gợi ý
+
+Trang đăng nhập dùng các ô nhãn nổi, nút hiện mật khẩu và trạng thái gửi của Lucian #403. Nút câu hỏi gợi ý giữ màu chữ rõ khi rê chuột hoặc nhận tiêu điểm bàn phím trong cả giao diện sáng và tối.
+
+Web tự đăng xuất sau 5 phút không hoạt động. API kiểm tra cùng ngưỡng trên JWT mới và nhận cập nhật khi có tương tác. `JWT_ACCESS_TTL=8h` là giới hạn tuyệt đối trong cấu hình mẫu. Đăng nhập lại sau cập nhật để nhận phiên mới. Khi hết phiên, nháp câu hỏi có thể khôi phục sau khi đăng nhập lại đúng tài khoản.
+
+Lint, typecheck, 1.499 unit test, 733 integration test và production build đã đạt. Chrome với API mô phỏng kiểm tra đăng nhập, hiển thị mật khẩu bằng bàn phím, giao diện 375 px, chế độ giảm chuyển động, câu hỏi sáng/tối và luồng vượt 15 phút khi có hoạt động rồi hết phiên sau 5 phút bất hoạt.
+
 ## Hiệu ứng phản hồi, đánh dấu và thông báo
 
 Nút đánh giá hữu ích dùng trái tim Lucian #022 và chạy hiệu ứng sau khi lưu thành công. Nút đánh dấu tài liệu dùng dải ruy băng #012 trên kho dạng lưới, danh sách, kệ cá nhân và trang chi tiết. Chuông #074 mở danh sách ngay dưới nút và rung khi số thông báo chưa đọc tăng. Nhấn lại chuông, nhấn Escape hoặc bấm ra ngoài để đóng.

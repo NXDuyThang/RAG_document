@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "crypto";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "../../common/errors/httpErrors";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { BulkUsersResponse, Role, UserStatus } from "@document-rag/contracts";
+import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import { toUserDto } from "./types";
 import type { AdminAuthProvider, AuditRepository, DepartmentRepository, ExternalAccountProfile, ExternalCccdUpdate, ExternalProfileUpdate, UserListFilter, UserRecord, UserRepository } from "./types";
 
@@ -14,6 +15,7 @@ export interface UpdateUserInput { display_name?: string; email?: string | null;
 export class AuthService {
   private readonly dummyHash: string;
   private readonly externalSessions = new Map<string, { accessToken: string; profile: ExternalAccountProfile; expiresAt: number }>();
+  private readonly sessionActivity = new Map<string, number>();
   constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig, private readonly adminAuthProvider?: AdminAuthProvider) {
     this.dummyHash = bcrypt.hashSync("timing-only-password", config.bcryptRounds);
   }
@@ -62,18 +64,34 @@ export class AuthService {
       this.externalSessions.set(current.id, { accessToken, profile: safeProfile, expiresAt: now.getTime() + this.config.jwtTtlSeconds * 1000 });
       externalProfile = safeProfile;
     }
-    const token = jwt.sign({ role: current.role, token_version: current.token_version, ...(current.department_id ? { department_id: current.department_id } : {}) }, this.config.jwtSecret, { subject: current.id, expiresIn: this.config.jwtTtl as jwt.SignOptions["expiresIn"], jwtid: randomUUID() });
+    const sessionId = randomUUID();
+    const token = jwt.sign({ role: current.role, token_version: current.token_version, idle_session: true, ...(current.department_id ? { department_id: current.department_id } : {}) }, this.config.jwtSecret, { subject: current.id, expiresIn: this.config.jwtTtl as jwt.SignOptions["expiresIn"], jwtid: sessionId });
     await this.audits.write({ actor_user_id: current.id, action: "LOGIN_SUCCESS", resource_type: "USER", resource_id: current.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
+    const issuedAt = Date.now();
+    this.sessionActivity.set(sessionId, issuedAt);
+    const absoluteDeadline = issuedAt + this.config.jwtTtlSeconds * 1000;
+    const prune = () => {
+      const remaining = Math.min(absoluteDeadline, (this.sessionActivity.get(sessionId) ?? 0) + SESSION_IDLE_TIMEOUT_MS) - Date.now();
+      if (remaining <= 0) this.sessionActivity.delete(sessionId);
+      else setTimeout(prune, remaining).unref();
+    };
+    prune();
     return { token, expiresIn: this.config.jwtTtlSeconds, user: current, externalProfile };
   }
 
-  async authenticate(token: string): Promise<UserRecord> {
+  async authenticate(token: string, activityAgeMs?: number): Promise<UserRecord> {
     let claims: JwtPayload;
     try { const decoded = jwt.verify(token, this.config.jwtSecret); if (typeof decoded === "string") throw new Error("invalid claims"); claims = decoded; }
     catch { throw new UnauthenticatedError(); }
     if (!claims.sub || typeof claims.token_version !== "number") throw new UnauthenticatedError();
     const user = await this.users.findById(claims.sub);
     if (!user || user.status !== "ACTIVE" || user.token_version !== claims.token_version) throw new UnauthenticatedError();
+    if (claims.idle_session === true) {
+      const now = Date.now();
+      const lastActivity = claims.jti ? this.sessionActivity.get(claims.jti) : undefined;
+      if (!claims.jti || lastActivity === undefined || now - lastActivity >= SESSION_IDLE_TIMEOUT_MS) throw new UnauthenticatedError();
+      if (activityAgeMs !== undefined) this.sessionActivity.set(claims.jti, Math.max(lastActivity, now - activityAgeMs));
+    }
     return user;
   }
 

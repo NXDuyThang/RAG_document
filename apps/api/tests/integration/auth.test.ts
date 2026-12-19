@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import request from "supertest";
+import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import { createApp } from "../../src/app";
 import { DependencyUnavailableError } from "../../src/common/errors/httpErrors";
 import type { AdminAuthProvider, UserRecord } from "../../src/domain/auth/types";
@@ -12,7 +13,7 @@ const departmentId = "64b000000000000000000001";
 const adminId = "64a000000000000000000001";
 const userId = "64a000000000000000000002";
 
-async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, defaultUserDepartmentName = "Tài chính") {
+async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, defaultUserDepartmentName = "Tài chính", ttl = { jwtTtl: "15m", jwtTtlSeconds: 900 }) {
   const now = new Date("2026-08-17T00:00:00.000Z");
   const records: UserRecord[] = [
     { id: adminId, username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
@@ -20,7 +21,7 @@ async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, d
     { id: "64a000000000000000000003", username: "locked", password_hash: await bcrypt.hash("LockedPass123!", 4), display_name: "Locked", role: "USER", department_id: departmentId, status: "LOCKED", token_version: 1, created_at: now, updated_at: now },
   ];
   const users = new InMemoryUsers(records); const audits = new InMemoryAudits();
-  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, jwtTtl: "15m", jwtTtlSeconds: 900, bcryptRounds: 4, defaultUserDepartmentName });
+  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, ...ttl, bcryptRounds: 4, defaultUserDepartmentName });
   return { app, users, audits };
 }
 
@@ -32,6 +33,38 @@ describe("F01 authentication and user management", () => {
   let logSpy: jest.SpyInstance;
   beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); });
   afterEach(() => logSpy.mockRestore());
+
+  it("keeps a genuinely active session past 15 minutes and rejects it after 5 idle minutes", async () => {
+    const { app } = await fixture(20, undefined, undefined, { jwtTtl: "8h", jwtTtlSeconds: 28_800 });
+    const startedAt = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(startedAt);
+    try {
+      const session = await login(app, "regular", "UserPass123!");
+      const otherSession = await login(app, "regular", "UserPass123!");
+      const authorization = `Bearer ${session.body.data.access_token}`;
+      const activity = (age: number) => request(app).post("/api/v1/auth/session/activity").set("authorization", authorization).send({ activity_age_ms: age });
+      const me = () => request(app).get("/api/v1/auth/me").set("authorization", authorization);
+
+      expect((await request(app).post("/api/v1/auth/session/activity").send({ activity_age_ms: 0 })).status).toBe(401);
+      expect((await activity(-1)).status).toBe(400);
+      expect((await activity(SESSION_IDLE_TIMEOUT_MS)).status).toBe(400);
+      for (const minutes of [4, 8, 12, 16]) {
+        clock.mockReturnValue(startedAt + minutes * 60_000);
+        expect((await activity(0)).status).toBe(204);
+      }
+      expect((await me()).status).toBe(200);
+      expect((await request(app).get("/api/v1/auth/me").set("authorization", `Bearer ${otherSession.body.data.access_token}`)).status).toBe(401);
+      clock.mockReturnValue(startedAt + 16 * 60_000 + 500);
+      expect((await activity(1000)).status).toBe(204);
+      clock.mockReturnValue(startedAt + 21 * 60_000 - 1);
+      expect((await me()).status).toBe(200);
+      clock.mockReturnValue(startedAt + 21 * 60_000);
+      expect((await me()).status).toBe(401);
+      expect((await activity(0)).status).toBe(401);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 
   it("logs in with normalized username, returns contract DTO and safe audit", async () => {
     const { app, audits } = await fixture(); const response = await login(app, "  ADMIN  ");

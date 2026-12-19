@@ -1,5 +1,9 @@
 # Mô hình dữ liệu MongoDB
 
+## Mốc hoạt động phiên
+
+Mốc hoạt động của JWT mới được lưu trong RAM của tiến trình API theo `jti`. Bản ghi hết hạn sau 5 phút không hoạt động hoặc khi chạm giới hạn tuyệt đối của JWT. Trình duyệt lưu mốc hoạt động gần nhất trong `sessionStorage` theo tab. Dữ liệu phiên không đi qua MongoDB.
+
 ## Thùng rác, theo dõi, phản hồi — 2026-12-14
 
 - documents.in_trash là boolean tùy chọn. Khi true phải có deleted_at và deleted_by, không có _active và không bật cleanup_pending. Index partial { in_trash: 1, deleted_at: -1 } dành cho in_trash=true. Khôi phục đặt lại _active=true, bỏ ba trường thùng rác và áp dụng lại unique index hiện có. Không tự chuyển dữ liệu xóa cũ.

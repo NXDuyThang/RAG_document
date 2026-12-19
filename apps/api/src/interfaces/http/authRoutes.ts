@@ -1,5 +1,7 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { z } from "zod";
+import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import type { LoginResponse } from "@document-rag/contracts";
 import { AuthService, CreateUserInput, UpdateUserInput } from "../../domain/auth/AuthService";
 import { toAccountProfile, toUserDto, UserListFilter } from "../../domain/auth/types";
@@ -22,6 +24,16 @@ export function createAuthRouter(service: AuthService, loginLimit: number): Rout
     } catch (error) { next(error); }
   });
   router.get("/auth/me", authenticate(service), (req, res, next) => { if (!req.currentUser) return next(new UnauthenticatedError()); res.json({ data: toUserDto(req.currentUser) }); });
+  const sessionActivity = z.strictObject({ activity_age_ms: z.number().int().min(0).max(SESSION_IDLE_TIMEOUT_MS - 1) });
+  router.post("/auth/session/activity", validate("query", schemas.emptyQuery), validate("body", sessionActivity), async (req, res, next) => {
+    try {
+      const authorization = req.header("authorization");
+      if (!authorization?.startsWith("Bearer ")) throw new UnauthenticatedError();
+      const { activity_age_ms } = req.validated as z.infer<typeof sessionActivity>;
+      await service.authenticate(authorization.slice(7), activity_age_ms);
+      res.setHeader("Cache-Control", "no-store").status(204).send();
+    } catch (error) { next(error); }
+  });
   router.get("/auth/profile", authenticate(service), async (req, res, next) => {
     try { const profile = await service.getNksProfile(req.currentUser!); res.json({ data: toAccountProfile(profile, req.currentUser!, true) }); } catch (error) { next(error); }
   });

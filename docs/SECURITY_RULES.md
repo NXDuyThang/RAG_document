@@ -1,5 +1,9 @@
 # Quy tắc bảo mật
 
+## Thời hạn phiên
+
+API kiểm tra chữ ký, hạn JWT, trạng thái tài khoản và `token_version` trước khi ghi nhận hoạt động. JWT mới gắn với một mốc hoạt động riêng ở API và không thể gia hạn sau 5 phút bất hoạt. Request chỉ ghi nhận độ trễ tính từ thao tác gần nhất, không ghi nội dung tương tác hoặc JWT vào log. Giới hạn tuyệt đối lấy từ `JWT_ACCESS_TTL`.
+
 ## Bảo vệ lớp HTTP
 
 API giới hạn lưu lượng theo IP trước khi đọc JSON, đồng thời duy trì các hạn mức riêng của đăng nhập, tìm kiếm và hỏi đáp. Production chỉ tin header chuyển tiếp từ proxy loopback. Nginx ghi đè địa chỉ chuyển tiếp bằng IP kết nối và mẫu triển khai đặt giới hạn tốc độ, số kết nối cùng timeout. Giới hạn ở ứng dụng dùng bộ nhớ của từng process. Đặt biện pháp chống DDoS ở lớp mạng hoặc edge cho lưu lượng phân tán và giới hạn truy cập trực tiếp cổng nội bộ.

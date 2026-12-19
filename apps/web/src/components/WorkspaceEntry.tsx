@@ -2,8 +2,10 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import { buildLoginUrl, currentProtectedDestination, workspaceDestination } from "./authNavigation";
-import { tokenNavigationRole } from "./sessionRecovery";
+import { expireSession, readSessionActivity, tokenNavigationRole } from "./sessionRecovery";
+import { watchSessionActivity } from "./watchSessionActivity";
 
 // These pages redirect on the server. Their destination performs the session check.
 const redirectOnlyPaths = new Set(["/search", "/history", "/admin/search", "/admin/history"]);
@@ -27,6 +29,11 @@ export default function WorkspaceEntry({ children }: { children: ReactNode }) {
       location.replace(buildLoginUrl(location));
       return;
     }
+    const lastActivity = readSessionActivity(sessionStorage);
+    if (lastActivity !== null && Date.now() - lastActivity >= SESSION_IDLE_TIMEOUT_MS) {
+      expireSession("idle");
+      return;
+    }
 
     const current = currentProtectedDestination(location);
     if (current) {
@@ -38,6 +45,7 @@ export default function WorkspaceEntry({ children }: { children: ReactNode }) {
     }
     setReadyPath(protectedPath);
   }, [protectedPath]);
+  useEffect(watchSessionActivity, []);
 
   return !protectedPath || readyPath === protectedPath ? children : null;
 }

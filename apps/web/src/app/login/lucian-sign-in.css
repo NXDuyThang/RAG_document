@@ -1,0 +1,67 @@
+/* Lucian UX/UI Prompt #403 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#403 */
+.u403 {
+  --ux-surface: var(--ws-canvas);
+  --ux-surface-2: var(--ws-raised);
+  --ux-ink: var(--ws-text);
+  --ux-ink-2: var(--ws-muted);
+  --ux-ink-3: var(--ws-muted);
+  --ux-line-2: color-mix(in srgb, var(--ws-muted) 65%, var(--ws-surface));
+  --ux-accent: var(--ws-accent);
+  --ux-accent-soft: color-mix(in srgb, var(--ws-accent) 16%, transparent);
+  --ux-danger: var(--ws-danger);
+  --ux-ease: cubic-bezier(.2,.8,.2,1);
+  --ux-spring: cubic-bezier(.34,1.45,.64,1);
+  font-family: inherit;
+  color: var(--ux-ink);
+  overflow-wrap: break-word;
+}
+
+.u403, .u403 *, .u403 *::before, .u403 *::after { box-sizing: border-box; }
+.u403 :focus-visible { outline: 2px solid var(--ux-accent); outline-offset: 3px; }
+.u403 [hidden] { display: none !important; }
+
+.u403-f{position:relative;height:52px;border-radius:12px;background:var(--ux-surface);box-shadow:inset 0 0 0 1px var(--ux-line-2);transition:box-shadow .2s}
+.u403-f+.u403-f{margin-top:10px}
+.u403-f:hover{box-shadow:inset 0 0 0 1px var(--ux-ink-3)}
+.u403-f:focus-within{box-shadow:inset 0 0 0 1.5px var(--ux-accent),0 0 0 4px var(--ux-accent-soft)}
+.u403-f.is-err{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ux-danger) 55%,transparent)}
+.u403-f::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--ux-danger);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ux-ease)}
+.u403-f.is-err::after{transform:scaleX(1)}
+.u403-f.is-shake{animation:u403-shake .45s cubic-bezier(.36,.07,.19,.97)}
+@keyframes u403-shake{15%{transform:translateX(-7px)}35%{transform:translateX(6px)}55%{transform:translateX(-4px)}75%{transform:translateX(2px)}}
+.u403-f label{position:absolute;left:15px;top:17px;font-size:14px;margin:0;color:var(--ux-ink-3);transform-origin:left top;transition:transform .4s var(--ux-spring),color .2s;pointer-events:none}
+.u403-f:focus-within label,.u403-in:not(:placeholder-shown)+label{transform:translateY(-10px) scale(.76);color:var(--ux-ink-2)}
+.u403-f:focus-within label{color:var(--ux-accent)}
+.u403-f.is-err label{color:var(--ux-danger)}
+.u403-in{position:absolute;inset:0;width:100%;padding:21px 15px 6px;border:0;border-radius:12px;background:none;outline:none;font-size:14px;color:var(--ux-ink)}
+.u403 .u403-in:focus-visible{outline:none}
+.u403-in[type="password"]{letter-spacing:.14em}
+.u403-pw .u403-in{padding-right:48px}
+.u403-eye{position:absolute;right:8px;top:9px;width:34px;height:34px;margin:0;padding:0;display:grid;place-items:center;border:0;border-radius:9px;background:none;color:var(--ux-ink-3);transition:color .2s,background .2s}
+.u403 .u403-eye:hover:not(:disabled){color:var(--ux-ink);background:var(--ux-surface-2)}
+.u403 .u403-eye:focus-visible{outline:2px solid var(--ux-accent);outline-offset:-2px}
+.u403-eye svg{width:20px;height:20px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.u403-eye .lid{transform-origin:10px 10px;transform:scaleY(.1);transition:transform .45s var(--ux-spring)}
+.u403-eye .lash{opacity:1;transition:opacity .2s,transform .4s var(--ux-spring);transform-origin:10px 10px}
+.u403-eye[aria-pressed="true"] .lid{transform:none}
+.u403-eye[aria-pressed="true"] .lash{opacity:0;transform:translateY(-3px)}
+.u403-go{position:relative;display:grid;place-items:center;width:100%;height:48px;margin:6px auto 0;padding:0;border:0;border-radius:14px;background:var(--ws-action);color:var(--ws-on-action);font-size:14.5px;font-weight:600;overflow:hidden;transition:width .55s var(--ux-spring),border-radius .45s var(--ux-ease),background .35s,color .35s,transform .4s var(--ux-spring)}
+.u403 .u403-go:hover:not(:disabled){background:var(--ws-action);filter:brightness(1.08);transform:translateY(-1px)}
+.u403-go:active{transform:scale(.97,.94);transition-duration:.55s,.45s,.35s,.35s,.1s}
+.u403 .u403-go:focus-visible{outline:2px solid var(--ux-accent);outline-offset:3px}
+.u403-go>*{grid-area:1/1;transition:opacity .2s,transform .4s var(--ux-spring)}
+.u403-go i{width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;opacity:0;transform:scale(.5)}
+@keyframes u403-spin{to{rotate:360deg}}
+.u403-go.is-busy i{opacity:1;transform:none;animation:u403-spin .7s linear infinite}
+.u403-go.is-busy { width: 48px; border-radius: 24px; cursor: progress; opacity: 1; }
+.u403-go.is-busy span { opacity: 0; transform: scale(.8); }
+.u403 .login-options { margin-top: 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .u403, .u403 *, .u403 *::before, .u403 *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

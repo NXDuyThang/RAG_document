@@ -483,6 +483,36 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
 
+  /auth/session/activity:
+    post:
+      tags: [Auth]
+      operationId: recordSessionActivity
+      summary: Cập nhật hoạt động gần nhất của phiên hiện tại
+      description: Gọi khi có tương tác người dùng. Phiên đã bất hoạt 5 phút hoặc có JWT hết hạn trả 401. Các request nền thông thường không gia hạn phiên. Gửi lại hoạt động cũ không lùi mốc hoạt động của phiên.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [activity_age_ms]
+              properties:
+                activity_age_ms:
+                  type: integer
+                  minimum: 0
+                  maximum: 299999
+                  description: Thời gian từ tương tác gần nhất tới lúc gửi request, tính bằng mili giây.
+      responses:
+        '204':
+          description: Đã ghi nhận hoạt động
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /auth/profile:
     get:
       tags: [Auth]

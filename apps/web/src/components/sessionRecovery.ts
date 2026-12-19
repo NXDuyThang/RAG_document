@@ -3,6 +3,7 @@ export const ACCOUNT_PROFILE_STORAGE_KEY = "account_profile";
 
 export const SESSION_EXPIRING_EVENT = "document-session-expiring";
 const noticeKey = "document.session.notice";
+const activityKey = "document.session.activity";
 const draftKey = "document.qa.draft";
 const draftTtlMs = 15 * 60 * 1000;
 let redirecting = false;
@@ -44,20 +45,39 @@ export function restoreQuestionDraft(storage: Storage, path: string, owner: stri
 
 export function clearQuestionDraft(storage: Storage) { try { storage.removeItem(draftKey); } catch { /* Best effort. */ } }
 
-export function expireSession(): void {
+export function startSessionActivity(storage: Storage, now = Date.now()): number {
+  storage.setItem(activityKey, String(now));
+  return now;
+}
+
+export function readSessionActivity(storage: Storage): number | null {
+  const value = storage.getItem(activityKey);
+  const timestamp = Number(value);
+  return value !== null && Number.isFinite(timestamp) ? timestamp : null;
+}
+
+export function clearSessionActivity(storage: Storage): void {
+  storage.removeItem(activityKey);
+}
+
+export function expireSession(reason: "expired" | "idle" = "expired"): void {
   if (redirecting) return;
   redirecting = true;
   // Synchronous: editors save the latest in-memory draft before the token disappears.
   window.dispatchEvent(new Event(SESSION_EXPIRING_EVENT));
   try {
-    sessionStorage.setItem(noticeKey, "expired");
+    sessionStorage.setItem(noticeKey, reason);
     sessionStorage.removeItem("access_token");
     sessionStorage.removeItem(ACCOUNT_PROFILE_STORAGE_KEY);
+    clearSessionActivity(sessionStorage);
   } catch { /* Navigation still works without storage. */ }
   window.location.replace(buildLoginUrl(window.location));
 }
 
-export function takeSessionNotice(storage: Storage): boolean {
-  try { const expired = storage.getItem(noticeKey) === "expired"; storage.removeItem(noticeKey); return expired; }
-  catch { return false; }
+export function takeSessionNotice(storage: Storage): "expired" | "idle" | null {
+  try {
+    const reason = storage.getItem(noticeKey);
+    storage.removeItem(noticeKey);
+    return reason === "expired" || reason === "idle" ? reason : null;
+  } catch { return null; }
 }

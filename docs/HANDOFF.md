@@ -1,5 +1,11 @@
 # Handoff
 
+## Phiên đăng nhập theo hoạt động
+
+Đặt `JWT_ACCESS_TTL=8h` ở môi trường triển khai thay cho `15m`, rồi triển khai đồng thời API và Web. Đây là giới hạn tuyệt đối của JWT. Web và API dùng ngưỡng 5 phút không hoạt động. Sau triển khai, đăng nhập lại để nhận JWT có quản lý thời gian không hoạt động. JWT cấp trước cập nhật tiếp tục hết hạn theo thời điểm đã ký.
+
+Mốc hoạt động phía API nằm trong RAM theo mã phiên JWT. Khởi động lại API yêu cầu đăng nhập lại đối với phiên đã quản lý. Nếu triển khai nhiều instance, định tuyến request của phiên tới cùng instance. Client API dùng phiên đăng nhập cần gửi `POST /auth/session/activity` khi có thao tác người dùng.
+
 ## Hỏi đáp tự nhiên
 
 Build lại web và API để áp dụng thay đổi ô nhập, hợp đồng xác thực và prompt. Giới hạn truyền tải hiện hành là 1 MiB cho body JSON và 16 KiB cho trường câu hỏi multipart. API trả 413 khi vượt kích thước truyền tải. Ngân sách model, timeout và rate limit vẫn lấy từ cấu hình hiện có.

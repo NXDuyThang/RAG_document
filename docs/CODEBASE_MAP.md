@@ -1,5 +1,11 @@
 # Codebase Map
 
+## Đăng nhập và hoạt động phiên
+
+- `apps/web/src/app/login/lucian-sign-in.css` chứa ô nhập, nút hiện mật khẩu và trạng thái gửi theo Lucian #403.
+- `apps/web/src/components/watchSessionActivity.ts` theo dõi tương tác và báo hoạt động qua `POST /auth/session/activity`. `WorkspaceEntry` gắn bộ theo dõi, `sessionRecovery` xử lý nháp và chuyển về đăng nhập.
+- `apps/api/src/domain/auth/AuthService.ts` kiểm tra thời hạn bất hoạt theo mã phiên ở mỗi lần xác thực. `authRoutes.ts` tiếp nhận cập nhật hoạt động.
+
 ## Giao diện điện thoại và bảo vệ HTTP
 
 - `apps/web/src/app/mobile-workspace.css` điều chỉnh điều hướng, menu và trang hỏi đáp trên điện thoại. `WorkspaceLayout.tsx` dùng chung dữ liệu điều hướng với sidebar.

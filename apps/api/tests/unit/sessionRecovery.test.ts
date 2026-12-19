@@ -1,4 +1,4 @@
-import { clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, takeSessionNotice, tokenNavigationRole, tokenOwner, SESSION_EXPIRING_EVENT } from "../../../web/src/components/sessionRecovery";
+import { clearQuestionDraft, expireSession, readSessionActivity, restoreQuestionDraft, saveQuestionDraft, startSessionActivity, takeSessionNotice, tokenNavigationRole, tokenOwner, SESSION_EXPIRING_EVENT } from "../../../web/src/components/sessionRecovery";
 
 const owner = "64a000000000000000000001";
 const other = "64a000000000000000000002";
@@ -25,7 +25,7 @@ test("tolerates unavailable/malformed storage and extracts only a UI partition f
   const broken = { getItem: () => { throw new Error("disabled"); }, setItem: () => { throw new Error("disabled"); }, removeItem: () => { throw new Error("disabled"); } } as unknown as Storage;
   expect(() => saveQuestionDraft(broken, "/ask", owner, "draft")).not.toThrow();
   expect(restoreQuestionDraft(broken, "/ask", owner)).toBe("");
-  expect(takeSessionNotice(broken)).toBe(false);
+  expect(takeSessionNotice(broken)).toBeNull();
   expect(tokenOwner(`header.${btoa(JSON.stringify({ sub: owner }))}.signature`)).toBe(owner);
   expect(tokenOwner("bad")).toBeNull();
 });
@@ -55,6 +55,8 @@ test("restores a draft for the same account when the general Ask route moves to 
 
 test("deduplicates expiry redirects, saves draft before clearing token and consumes one notice", () => {
   const saved = storage(); saved.setItem("access_token", "original");
+  startSessionActivity(saved, 1000);
+  expect(readSessionActivity(saved)).toBe(1000);
   const target = new EventTarget(); const replace = jest.fn();
   target.addEventListener(SESSION_EXPIRING_EVENT, () => {
     expect(saved.getItem("access_token")).toBe("original");
@@ -65,10 +67,11 @@ test("deduplicates expiry redirects, saves draft before clearing token and consu
   Object.defineProperty(globalThis, "window", { configurable: true, value: { dispatchEvent: (event: Event) => target.dispatchEvent(event), location: { pathname: "/ask", search: "", hash: "", replace } } });
   Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: saved });
   try {
-    expireSession(); expireSession();
+    expireSession("idle"); expireSession();
     expect(replace).toHaveBeenCalledTimes(1); expect(replace).toHaveBeenCalledWith("/login?returnTo=%2Fask");
     expect(saved.getItem("access_token")).toBeNull();
-    expect(takeSessionNotice(saved)).toBe(true); expect(takeSessionNotice(saved)).toBe(false);
+    expect(readSessionActivity(saved)).toBeNull();
+    expect(takeSessionNotice(saved)).toBe("idle"); expect(takeSessionNotice(saved)).toBeNull();
     expect(restoreQuestionDraft(saved, "/ask", owner)).toBe("Bản nháp mới nhất");
   } finally {
     if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor); else Reflect.deleteProperty(globalThis, "window");

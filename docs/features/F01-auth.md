@@ -1,5 +1,11 @@
 # F01 — Xác thực và quản lý người dùng
 
+## Đăng nhập và thời gian không hoạt động
+
+- Form đăng nhập dùng Lucian #403 cho ô nhập, nút hiển thị mật khẩu và trạng thái chờ/xác thực sai. Tài khoản đã ghi nhớ vẫn dùng luồng chọn tài khoản trên cùng form.
+- Web tự đăng xuất sau 5 phút kể từ thao tác gần nhất bằng chuột, bàn phím, cuộn hoặc chạm. Lưu mốc theo tab để tải lại trang không kéo dài phiên. Request nền không được tính là hoạt động. Luồng hết phiên giữ đường dẫn quay lại và nháp hỏi đáp theo quy tắc F07.
+- `POST /auth/session/activity` ghi nhận thao tác gần nhất bằng JWT của phiên. API từ chối phiên mới đã bất hoạt 5 phút dù JWT vẫn còn hạn. `JWT_ACCESS_TTL` là giới hạn tuyệt đối, mẫu triển khai dùng 8 giờ.
+
 ### Cập nhật giao diện — 2026-12-05
 
 Ẩn toàn bộ thẻ căn cước trong Hồ sơ NKS (USER/ADMIN), gồm ảnh và thông tin chỉ đọc; bỏ nhận các trường CCCD vào state hồ sơ frontend. Không xóa dữ liệu MongoDB/NKS hoặc thay hợp đồng/phân quyền backend. Nút Tạo tài khoản hàng loạt chuyển vào pageActions ở bên phải tiêu đề Tài khoản, mobile xuống hàng trong main, giữ modal native/ESC/focus và API tạo batch hiện có.
@@ -39,6 +45,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 
 - `POST /auth/login`
 - `GET /auth/me`
+- `POST /auth/session/activity`
 - `GET|PATCH /auth/profile`
 - `PATCH /auth/profile/password`
 - `PATCH /auth/profile/avatar`
