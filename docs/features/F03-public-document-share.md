@@ -1,5 +1,11 @@
 # F03.2 — Chia sẻ tài liệu
 
+## Chỉnh sửa liên kết đang hoạt động trong màn quản lý Admin
+
+Mỗi hàng **Đang hoạt động** tại `/admin/shares` có nút **Chỉnh sửa**. Hộp thoại tải cấu hình hiện tại, cho Admin đổi quyền tải bản gốc, quyền nghe và tải bản âm thanh khi khả dụng, và thời hạn. Lưu yêu cầu xác nhận công khai và giữ URL của liên kết. Nếu không chọn thời hạn khác, giữ nguyên mốc hết hạn đang có.
+
+Yêu cầu cập nhật từ danh sách gửi `expected_share_id` cùng `expected_updated_at`. Backend chỉ cập nhật liên kết đã mở khi nó còn hiệu lực. Liên kết đã hết hạn, bị thu hồi, bị thay thế hoặc cần duyệt lại trả 409 để Admin kiểm tra lại danh sách.
+
 ## Chính sách hiện hành — ADR-060, 2026-12-06
 
 **Thay các mô tả cho User tạo/quản lý/copy public URL ở phần lịch sử bên dưới.** USER chỉ link nội bộ cần đăng nhập/quyền; API public-share và document-shares chỉ ADMIN. Admin chọn Người có liên kết, xem cảnh báo tài liệu hạn chế/phòng ban và tick xác nhận công khai trước mỗi lần publish/update. POST strict approve_publication=true; không nhận publication stamp từ client.

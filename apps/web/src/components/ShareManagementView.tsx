@@ -8,6 +8,7 @@ import UserLayout from "./UserLayout";
 import { buildLoginUrl } from "./authNavigation";
 import { canRevokePublicShare, type ShareState } from "./shareManagement";
 import { ControlIcon } from "./ControlIcon";
+import DocumentShareDialog from "./DocumentShareDialog";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 type ShareSort = "created_desc" | "created_asc" | "title_asc" | "title_desc" | "state" | "expires_asc";
@@ -116,6 +117,8 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
                 <td><span>{share.expires_at ? <time dateTime={share.expires_at}>{date(share.expires_at)}</time> : "Không hết hạn"}</span><small className="share-detail">Tạo <time dateTime={share.created_at}>{date(share.created_at)}</time></small></td>
                 <td className="share-management-actions-cell"><div className="share-management-actions">
                   {share.state === "ACTIVE" && share.short_code && <button className="btn-secondary share-copy-button" type="button" title="Sao chép liên kết" aria-label={`Sao chép liên kết: ${share.document_title}`} onClick={() => void copy(share)}><AnimatedIcon name="copy" size={18} /></button>}
+                  {admin && share.state === "ACTIVE" && <DocumentShareDialog apiBase={apiBase} documentId={share.document_id} token={token} canCreatePublic
+                    editShare={{ id: share.id, title: share.document_title, disabled: busyId === share.id, onSaved: settings => setShares(current => current.map(row => row.id === share.id ? { ...row, ...settings } : row)) }} />}
                   {admin && canRevokePublicShare(share.state) && <button className="danger-btn" type="button" disabled={busyId === share.id} onClick={() => void revoke(share)}><AnimatedIcon name="lock" size={15} />{busyId === share.id ? "Đang xử lý…" : "Ngừng chia sẻ"}</button>}
                 </div></td>
               </tr>)}

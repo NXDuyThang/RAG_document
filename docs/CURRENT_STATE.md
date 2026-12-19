@@ -1,5 +1,11 @@
 # Current State
 
+## Chỉnh sửa chia sẻ đang hoạt động trong Admin
+
+Trang **Quản lý chia sẻ** có nút **Chỉnh sửa** trên các hàng **Đang hoạt động**. Admin có thể cập nhật quyền tải bản gốc, quyền âm thanh và thời hạn trong hộp thoại dùng lại cấu hình đã lưu. Cập nhật giữ URL, giữ mốc hết hạn khi không sửa thời hạn và yêu cầu xác nhận công khai. Backend cập nhật đúng ID liên kết, từ chối liên kết đã hết hiệu lực hoặc bị thay thế trong lúc chỉnh sửa.
+
+Lint, typecheck, production build, 1.501 unit test và 751 integration test đã đạt. Chrome với API mô phỏng kiểm tra nút theo trạng thái, đổi quyền, giữ URL và thời hạn, từ chối chỉnh sửa liên kết đã thay thế, trả tiêu điểm khi đóng và hộp thoại ở chiều rộng 375 px.
+
 ## Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
 
 Tab Hỏi đáp dùng tối đa 10 lượt và 12.000 ký tự để hiểu câu hỏi tiếp nối trong tài liệu đang mở. Trình duyệt lưu mã phiên theo tài khoản và tài liệu, rồi tải lại lịch sử từ API khi mở lại tab. Nút **Hỏi mới** bắt đầu phiên mới. Hỏi đáp chung có giới hạn riêng.

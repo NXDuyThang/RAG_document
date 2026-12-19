@@ -17,6 +17,9 @@ test("Mongo publication approval is persisted server-side and update/revoke use 
   const created=await repo.createActive(document.id,"hash","code",actor,at,false,undefined,false,false,false,publication);
   expect(created?.publication).toEqual(publication);expect(collection.insertOne).toHaveBeenCalledWith(expect.objectContaining({publication}));
   await repo.updateActive(document.id,false,undefined,false,false,false,publication,shareId);
-  expect(collection.findOneAndUpdate).toHaveBeenCalledWith({_id:new ObjectId(shareId),document_id:new ObjectId(document.id),active:true},expect.objectContaining({$set:expect.objectContaining({publication})}),{returnDocument:"after"});
+  expect(collection.findOneAndUpdate).toHaveBeenCalledWith({
+    _id: new ObjectId(shareId), document_id: new ObjectId(document.id), active: true,
+    $or: [{ expires_at: { $exists: false } }, { expires_at: { $type: "null" } }, { expires_at: { $gt: expect.any(Date) } }],
+  }, expect.objectContaining({ $set: expect.objectContaining({ publication }) }), { returnDocument: "after" });
   await repo.revokeActive(document.id,actor,at,shareId);expect(collection.updateOne).toHaveBeenCalledWith({_id:new ObjectId(shareId),document_id:new ObjectId(document.id),active:true},expect.anything());
 });

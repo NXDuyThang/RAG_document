@@ -328,7 +328,7 @@ html[data-theme] .workspace .share-register .share-management-toolbar select {
   background: var(--ws-raised);
 }
 
-.dark-theme .share-register .share-management-actions :is(.share-copy-button, .danger-btn) {
+.dark-theme .share-register .share-management-actions :is(.share-copy-button, .share-edit-button, .danger-btn) {
   display: inline-flex;
   align-items: center;
   gap: 6px;

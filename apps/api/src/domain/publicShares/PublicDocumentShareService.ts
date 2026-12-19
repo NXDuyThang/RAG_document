@@ -13,6 +13,8 @@ import type { DocumentAudioService } from "../documentAudio/DocumentAudioService
 import type { MasterDataRepository } from "../masterData/types";
 import type { PdfRenditionConverter } from "../documents/DocumentPreviewService";
 
+const shareChanged = () => new AppError(409, "SHARE_CONFLICT", "Liên kết đã thay đổi hoặc không còn hoạt động; hãy tải lại danh sách");
+
 export class PublicDocumentShareService {
   constructor(
     private readonly shares: PublicDocumentShareRepository,
@@ -35,7 +37,7 @@ export class PublicDocumentShareService {
     const document = await this.assertReadableDocument(documentId, actor);
     const approvalRequired = Boolean(share) && (!await this.isApproved(share!, document) || Boolean(share!.expires_at && share!.expires_at.getTime() <= Date.now()));
     await this.currentAdmin(actor);
-    return { active: Boolean(share), can_manage: true, approval_required: approvalRequired, document_updated_at: document.updated_at.toISOString(), document_access_level: document.access_level, short_code: approvalRequired ? null : share?.short_code ?? null, allow_download: share?.allow_download ?? false, allow_original_view: false, allow_audio: share?.allow_audio ?? false, allow_audio_download: share?.allow_audio_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
+    return { active: Boolean(share), share_id: share?.id ?? null, can_manage: true, approval_required: approvalRequired, document_updated_at: document.updated_at.toISOString(), document_access_level: document.access_level, short_code: approvalRequired ? null : share?.short_code ?? null, allow_download: share?.allow_download ?? false, allow_original_view: false, allow_audio: share?.allow_audio ?? false, allow_audio_download: share?.allow_audio_download ?? false, expires_at: share?.expires_at?.toISOString() ?? null, created_at: share?.created_at.toISOString() ?? null };
   }
 
   async list(actor: UserRecord) {
@@ -63,19 +65,21 @@ export class PublicDocumentShareService {
     return result;
   }
 
-  async create(documentId: string, actor: UserRecord, options: { allow_download: boolean; approve_publication?: boolean; expected_updated_at?: string; allow_original_view?: boolean; expires_at?: Date; allow_audio?: boolean; allow_audio_download?: boolean }) {
+  async create(documentId: string, actor: UserRecord, options: { allow_download: boolean; approve_publication?: boolean; expected_updated_at?: string; expected_share_id?: string; allow_original_view?: boolean; expires_at?: Date; allow_audio?: boolean; allow_audio_download?: boolean }) {
     actor = await this.currentAdmin({ ...actor });
     if (options.approve_publication !== true) throw new AppError(400, "PUBLICATION_APPROVAL_REQUIRED", "Admin cần xác nhận cho phép công khai tài liệu ra bên ngoài");
     const document = await this.assertReadableDocument(documentId, actor);
     if (document.updated_at.toISOString() !== options.expected_updated_at) throw new AppError(409, "SOURCE_CHANGED", "Tài liệu đã thay đổi; hãy kiểm tra và xác nhận chia sẻ lại");
     if (!this.access.canShareDocument(actor, document)) throw new AppError(409, "DOCUMENT_NOT_READY", "Chỉ tài liệu READY mới có thể được chia sẻ");
     let existing = await this.shares.findActiveByDocumentId(documentId);
+    if (options.expected_share_id && existing?.id !== options.expected_share_id.toLowerCase()) throw shareChanged();
     if (existing) this.assertCanManageShare(existing, actor);
     if (options.allow_audio_download && !options.allow_audio) throw new AppError(400, "INVALID_SHARE_OPTIONS", "Quyền tải âm thanh yêu cầu quyền nghe");
     if (options.allow_audio && !await this.audio?.sharedAudio(documentId, document.content_revision ?? 0, document.title)) throw new AppError(409, "AUDIO_NOT_READY", "Hãy tạo phiên bản âm thanh hiện tại trước khi chia sẻ");
     const current = await this.assertReadableDocument(documentId, await this.currentAdmin(actor));
     if (publicationFingerprint(current) !== publicationFingerprint(document) || current.status !== "READY") throw new AppError(409, "SOURCE_CHANGED", "Tài liệu đã thay đổi; hãy mở lại để duyệt chia sẻ");
     if (existing && (!await this.isApproved(existing, current) || Boolean(existing.expires_at && existing.expires_at.getTime() <= Date.now()) || !existing.short_code)) {
+      if (options.expected_share_id) throw shareChanged();
       if (!await this.shares.revokeActive(documentId, actor.id, new Date(), existing.id)) throw new AppError(409, "SHARE_CONFLICT", "Liên kết đã thay đổi; hãy tải lại");
       await this.audit("DOCUMENT_PUBLIC_SHARE_REVOKED", actor.id, documentId);
       existing = null;
@@ -84,7 +88,7 @@ export class PublicDocumentShareService {
     const publication: PublicShareApproval = { policy_version: 1, approved_by: actor.id, approved_at: new Date(), approver_token_version: actor.token_version, document_fingerprint: publicationFingerprint(current) };
     if (existing) {
       const updated = await this.shares.updateActive(documentId, options.allow_download, options.expires_at, options.allow_audio ?? false, options.allow_audio_download ?? false, false, publication, existing.id);
-      if (!updated?.short_code) throw new AppError(409, "LEGACY_SHARE_RECREATE_REQUIRED", "Hãy thu hồi liên kết cũ trước khi tạo liên kết có thể hiển thị lại");
+      if (!updated) throw shareChanged();
       await this.currentAdmin(actor);
       if (publicationFingerprint(await this.assertReadableDocument(documentId, actor)) !== publication.document_fingerprint) throw new AppError(409, "SOURCE_CHANGED", "Tài liệu đã thay đổi; cần duyệt lại");
       await this.audit("DOCUMENT_PUBLIC_SHARE_UPDATED", actor.id, documentId);

@@ -1684,7 +1684,7 @@ paths:
     post:
       tags: [Documents]
       operationId: createPublicDocumentShare
-      summary: Phát hành liên kết công khai read-only cho tài liệu READY
+      summary: Phát hành hoặc cập nhật liên kết công khai chỉ đọc cho tài liệu READY
       description: >-
         Chỉ Admin ACTIVE/current token_version, bắt buộc approve_publication=true.
         Cấp quyền cho đúng fingerprint ACL/phiên bản/checksum/updated_at/title nguồn READY;
@@ -1705,6 +1705,7 @@ paths:
               properties:
                 approve_publication: { type: boolean, enum: [true], description: Admin xác nhận cho phép người ngoài có liên kết xem nội dung nguồn hiện tại }
                 expected_updated_at: { type: string, format: date-time, description: document_updated_at từ GET trạng thái; nguồn đổi sau lúc Admin xem trả409 }
+                expected_share_id: { type: string, pattern: '^[a-fA-F0-9]{24}$', description: ID liên kết Admin đang chỉnh sửa. Khi truyền trường này, chỉ cập nhật đúng liên kết còn hiệu lực; nếu khác hoặc không còn hiệu lực trả 409. }
                 allow_download: { type: boolean }
                 allow_original_view: { type: boolean, deprecated: true, description: Legacy field; always false; public original viewing is disabled }
                 allow_audio: { type: boolean, default: false, description: Chỉ ADMIN thay đổi; cần Audio Version READY và đúng revision/nguồn hiện tại }
@@ -1712,7 +1713,7 @@ paths:
                 expires_at: { type: string, format: date-time }
       responses:
         '201':
-          description: Đã tạo liên kết
+          description: Đã phát hành hoặc cập nhật liên kết
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicDocumentShareCreatedResponse' }
@@ -3220,9 +3221,10 @@ components:
       properties:
         data:
           type: object
-          required: [active, can_manage, approval_required, document_updated_at, document_access_level, short_code, allow_download, allow_original_view, allow_audio, allow_audio_download, expires_at, created_at]
+          required: [active, share_id, can_manage, approval_required, document_updated_at, document_access_level, short_code, allow_download, allow_original_view, allow_audio, allow_audio_download, expires_at, created_at]
           properties:
             active: { type: boolean }
+            share_id: { type: string, nullable: true, pattern: '^[a-fA-F0-9]{24}$', description: ID dùng để cập nhật đúng liên kết qua form quản lý Admin. }
             can_manage: { type: boolean, description: Chỉ Admin hiện hành quản lý public share. }
             approval_required: { type: boolean, description: Link cần Admin duyệt lại và cấp URL mới trước khi dùng }
             document_updated_at: { type: string, format: date-time }

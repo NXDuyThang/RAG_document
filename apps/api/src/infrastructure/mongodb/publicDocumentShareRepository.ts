@@ -73,7 +73,10 @@ export class MongoPublicDocumentShareRepository implements PublicDocumentShareRe
     const document_id = oid(documentId); if (!document_id) return null;
     const grants = { allow_download: allowDownload, allow_original_view: allowOriginalView, allow_audio: allowAudio, allow_audio_download: allowAudioDownload, ...(publication ? { publication } : {}) };
     const update = expiresAt ? { $set: { ...grants, expires_at: expiresAt } } : { $set: grants, $unset: { expires_at: "" as const } };
-    const share = await this.shares.findOneAndUpdate({ document_id, active: true, ...(expectedShareId ? { _id: new ObjectId(expectedShareId) } : {}) }, update, { returnDocument: "after" });
+    const share = await this.shares.findOneAndUpdate({
+      document_id, active: true, ...(expectedShareId ? { _id: new ObjectId(expectedShareId) } : {}),
+      $or: [{ expires_at: { $exists: false } }, { expires_at: { $type: "null" } }, { expires_at: { $gt: new Date() } }],
+    }, update, { returnDocument: "after" });
     return share ? from(share) : null;
   }
   async revokeActive(documentId: string, actorId: string, revokedAt: Date, expectedShareId?: string) { const document_id = oid(documentId); const revoked_by = oid(actorId); if (!document_id || !revoked_by) return false; const result = await this.shares.updateOne({ document_id, active: true, ...(expectedShareId ? { _id: new ObjectId(expectedShareId) } : {}) }, { $set: { active: false, revoked_by, revoked_at: revokedAt } }); return result.modifiedCount === 1; }

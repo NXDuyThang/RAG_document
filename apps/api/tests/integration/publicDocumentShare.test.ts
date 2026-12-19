@@ -89,6 +89,49 @@ async function fixture(withAudio = false, multiEngine = false, speechOverride?: 
 }
 
 describe("public document share", () => {
+  it("edits the selected active share in place while keeping explicit approval and Admin authorization", async () => {
+    const f = await fixture();
+    const path = `/api/v1/documents/${f.ready.id}/public-share`;
+    const headers = { Authorization: `Bearer ${f.adminToken}` };
+    const publication = { approve_publication: true, expected_updated_at: f.ready.updated_at.toISOString() };
+    const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+    const created = await request(f.app).post(path).set(headers).send({ ...publication, expires_at: expiresAt });
+    expect(created.status).toBe(201);
+    const status = await request(f.app).get(path).set(headers);
+    const id = f.shares.records[0]!.id;
+    expect(status.body.data).toMatchObject({ share_id: id, active: true, expires_at: expiresAt });
+    const edit = { ...publication, expected_share_id: id, allow_download: true, expires_at: expiresAt };
+    expect((await request(f.app).post(path).send(edit)).status).toBe(401);
+    expect((await request(f.app).post(path).set("Authorization", `Bearer ${f.userToken}`).send(edit)).status).toBe(403);
+    expect((await request(f.app).post(path).set(headers).send({ ...edit, expected_share_id: "invalid" })).status).toBe(400);
+    expect((await request(f.app).post(path).set(headers).send({ ...edit, approve_publication: false })).status).toBe(400);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const saved = await request(f.app).post(path).set(headers).send(edit);
+      expect(saved.status).toBe(201);
+      expect(saved.body.data).toMatchObject({ short_code: created.body.data.short_code, allow_download: true, expires_at: expiresAt });
+    }
+    expect(f.shares.records).toHaveLength(1);
+    expect((await request(f.app).get(`/api/v1/public/documents/${created.body.data.short_code}/download`)).status).toBe(200);
+  });
+
+  it.each(["revoked", "replaced", "expired", "needs approval"])("refuses to edit a share that is %s without issuing a new URL", async (change) => {
+    const f = await fixture();
+    const path = `/api/v1/documents/${f.ready.id}/public-share`;
+    const headers = { Authorization: `Bearer ${f.adminToken}` };
+    const publish = () => request(f.app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: f.ready.updated_at.toISOString() });
+    expect((await publish()).status).toBe(201);
+    const old = f.shares.records[0]!;
+    if (change === "revoked" || change === "replaced") expect((await request(f.app).delete(path).set(headers)).status).toBe(204);
+    if (change === "replaced") expect((await publish()).status).toBe(201);
+    if (change === "expired") old.expires_at = new Date(Date.now() - 1000);
+    if (change === "needs approval") old.publication = undefined;
+    const snapshot = f.shares.records.map(record => ({ ...record }));
+    const denied = await request(f.app).post(path).set(headers).send({ approve_publication: true, expected_updated_at: f.ready.updated_at.toISOString(), expected_share_id: old.id, allow_download: true });
+    expect(denied.status).toBe(409);
+    expect(denied.body.error.code).toBe("SHARE_CONFLICT");
+    expect(f.shares.records).toEqual(snapshot);
+  });
+
   it.each([adminId, userId])("blocks every anonymous route for unapproved legacy links, including ones created by %s", async creator => {
     const f = await fixture(), code = "legacy-unapproved-code-1234";
     const read = jest.spyOn(f.storage, "read");
