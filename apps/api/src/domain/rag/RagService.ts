@@ -43,6 +43,8 @@ interface RagConfig {
   maxOutputTokens?: number;
   historyMaxTurns?: number;
   historyMaxChars?: number;
+  documentHistoryMaxTurns?: number;
+  documentHistoryMaxChars?: number;
   keywordCandidates: number;
   vectorCandidates: number;
   rrfK: number;
@@ -117,6 +119,9 @@ export class RagService {
     const startedAt = Date.now();
     const sessionId = input.session_id ?? crypto.randomUUID();
     const retrievalConfig = this.retrievalConfig();
+    const historyLimits = input.filters?.document_ids?.length === 1
+      ? { turns: this.config.documentHistoryMaxTurns ?? 10, chars: this.config.documentHistoryMaxChars ?? 12000 }
+      : { turns: this.config.historyMaxTurns ?? 5, chars: this.config.historyMaxChars ?? 6000 };
     const anchor = input.context_chat_id ? await this.chats.findById?.(input.context_chat_id) : null;
     if (input.context_chat_id && (!anchor || anchor.user_id !== user.id || anchor.session_id !== input.session_id || (anchor.expires_at && anchor.expires_at.getTime() <= Date.now()))) throw new NotFoundError("Không tìm thấy lượt hỏi đáp tham chiếu");
     const actor = await this.currentActor(user);
@@ -128,7 +133,7 @@ export class RagService {
     let databasePlan = databaseQuestion(input);
     if (databasePlan && databasePlan.understood?.reference && !input.filters?.document_ids?.length) {
       const source = await trace.measure("conversation_ms", () => resolveConversation(input, actor, anchor ?? null, this.chats, this.repository, this.llm, {
-        turns: this.config.historyMaxTurns ?? 5, chars: this.config.historyMaxChars ?? 6000,
+        ...historyLimits,
         timeoutMs: this.config.plannerTimeoutMs ?? this.config.llmTimeoutMs, allowModelRewrite: false,
       }));
       const filters = { ...source.context?.filters, ...(source.context?.document_ids ? { document_ids: source.context.document_ids } : {}), ...input.filters };
@@ -147,15 +152,14 @@ export class RagService {
       if (databasePlan) databasePlan.historySourceIds = scoped.map((document) => document.id);
     }
     const planned: PlannedQuery | undefined = databasePlan ?? (this.config.semanticPlannerEnabled ? await trace.measure("interpretation_ms", () => new SemanticConversationPlanner(this.plannerLlm ?? this.llm, this.repository, this.chats, {
-      turns: this.config.historyMaxTurns ?? 5, chars: this.config.historyMaxChars ?? 6000,
+      ...historyLimits,
       timeoutMs: this.config.plannerTimeoutMs ?? Math.min(this.config.llmTimeoutMs, PLANNER_TIMEOUT_CAP_MS), maxSources: this.config.keywordCandidates, maxOutputTokens: this.config.plannerMaxOutputTokens, onMetrics: trace.plannerMetrics,
       includeHistoryAnswers: this.config.plannerIncludeHistoryAnswers, onModelCall: () => trace.selectPlanner(this.config.plannerProvider ?? "ollama", this.config.plannerModel ?? this.config.llmModel),
     }, this.metadataSources, () => this.currentActor(user)).resolve(input, actor, anchor ?? null)) : undefined);
     if (planned?.interpretationRoute) trace.selectInterpretationRoute(planned.interpretationRoute);
     await this.currentActor(user);
     const resolved = planned ?? await trace.measure("conversation_ms", () => resolveConversation(input, actor, anchor ?? null, this.chats, this.repository, this.llm, {
-      turns: this.config.historyMaxTurns ?? 5,
-      chars: this.config.historyMaxChars ?? 6000,
+      ...historyLimits,
       timeoutMs: Math.min(this.config.llmTimeoutMs, PLANNER_TIMEOUT_CAP_MS),
       maxOutputTokens: this.config.plannerMaxOutputTokens, onMetrics: trace.plannerMetrics, includeHistoryAnswers: this.config.plannerIncludeHistoryAnswers, refreshActor: () => this.currentActor(user),
     }));

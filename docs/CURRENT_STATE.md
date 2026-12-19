@@ -1,5 +1,11 @@
 # Current State
 
+## Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
+
+Tab Hỏi đáp dùng tối đa 10 lượt và 12.000 ký tự để hiểu câu hỏi tiếp nối trong tài liệu đang mở. Trình duyệt lưu mã phiên theo tài khoản và tài liệu, rồi tải lại lịch sử từ API khi mở lại tab. Nút **Hỏi mới** bắt đầu phiên mới. Hỏi đáp chung có giới hạn riêng.
+
+Lint, typecheck, production build, 1.501 unit test và 746 integration test đã đạt. Chrome với API mô phỏng kiểm tra tải lại trang, đổi mục, mở tab mới, thử lại khi tải lịch sử lỗi, tách phiên giữa hai tài liệu và hai tài khoản, và **Hỏi mới**.
+
 ## Thông tin bắt buộc khi tải tài liệu
 
 Tên, mã, danh mục và phòng ban phụ trách là bắt buộc khi tải trực tiếp, gửi mới hoặc gửi lại để duyệt. Cả form và API chặn tên hoặc mã chỉ gồm khoảng trắng. Hộp thoại mở với phòng ban đang hoạt động của User hoặc phòng Tài chính cho Admin. Có thể đổi phòng ban trước khi gửi. Nếu phòng mặc định không khả dụng, hộp thoại để trống để chọn.

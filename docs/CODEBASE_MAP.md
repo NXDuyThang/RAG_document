@@ -211,6 +211,7 @@ apps/api/src/domain/rag/elaborationFollowup.ts: grammar hẹp cho yêu cầu m�
 - `apps/api/src/domain/rag/documentSummaryScope.ts`: đối chiếu tên/mã của một hoặc nhiều tài liệu cần tóm tắt với danh mục đã lọc quyền; hỗ trợ khác biệt dấu và khoảng trắng, yêu cầu làm rõ khi trùng tên hoặc thiếu nguồn. Chọn prose/table theo số nguồn thật và làm sạch nhãn trích dẫn nội bộ trong answer, giữ mã/thuật ngữ nguồn thật.
 
 - `GET /api/v1/chat-sessions` trong `historyRoutes.ts` và `MongoChatRepository.listSessions`: gom lịch sử theo phiên của owner trước phân trang. `QuestionAnswerView` mở transcript qua GET `/chats?session_id=...`.
+- `apps/web/src/components/documentChatSession.ts` lưu mã phiên theo tài khoản và tài liệu. Tab Hỏi đáp dùng API `/chats` để khôi phục lượt khi mở lại. `RagService` chọn giới hạn lịch sử riêng khi đầu vào có đúng một ID tài liệu.
 
 - `apps/api/src/domain/rag/conversationContext.ts`: diễn giải câu hỏi tiếp nối từ bộ lọc, danh sách có thứ tự và lịch sử giới hạn theo owner/session. Kiểm tra lại nguồn trước khi tham chiếu hoặc đưa lịch sử vào model.
 

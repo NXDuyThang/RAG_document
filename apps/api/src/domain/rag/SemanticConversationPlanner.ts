@@ -1,5 +1,5 @@
 import { hasStaleFileSources } from "./sourceVersions";
-import { fitHistoryEntry } from "./conversationHistory";
+import { packHistoryEntries } from "./conversationHistory";
 import { answerFollowup, followupQuestion } from "./elaborationFollowup";
 import { z } from "zod";
 import type { LlmMetrics, LlmProvider } from "../../infrastructure/ollama/LlmProvider";
@@ -112,7 +112,6 @@ export class SemanticConversationPlanner {
     const historySources = new Set<string>();
     const usedTurns = new Set<Turn>();
     const seen = new Set<string>();
-    let remaining = this.limits.chars;
     let state: ConversationContext | undefined;
     let followupSource: { question: string; context: ConversationContext } | undefined;
     let bindings: { sources?: unknown; listed?: unknown } = {};
@@ -133,13 +132,10 @@ export class SemanticConversationPlanner {
         query: context?.query, sources: allowed.filter((doc) => (context?.document_ids ?? ids).includes(doc.id)).map((doc) => ({ title: doc.title, code: doc.document_code })),
         listed: context?.listed_document_ids?.map((id) => { const doc = allowed.find((item) => item.id === id)!; return { title: doc.title, code: doc.document_code }; }) };
       if (row === latest || row === anchor) { state = context; bindings = { sources: entry.sources, listed: entry.listed }; if (state) for (const id of ids) historySources.add(id); }
-      const fitted = fitHistoryEntry(entry, remaining, Math.floor(this.limits.chars / Math.max(1, this.limits.turns)));
-      if (fitted) {
-        history.push(fitted); usedTurns.add(row); remaining -= JSON.stringify(fitted).length; for (const id of ids) historySources.add(id);
-        if ((row === latest || row === anchor) && row.status === "COMPLETED" && provenance.length) {
-          const documentIds = context?.document_ids ?? context?.filters?.document_ids ?? provenance;
-          followupSource = { question: context?.query ?? row.question, context: { query: context?.query ?? row.question, document_ids: documentIds, filters: { ...context?.filters, document_ids: documentIds } } };
-        }
+      history.push(entry); usedTurns.add(row); for (const id of ids) historySources.add(id);
+      if ((row === latest || row === anchor) && row.status === "COMPLETED" && provenance.length) {
+        const documentIds = context?.document_ids ?? context?.filters?.document_ids ?? provenance;
+        followupSource = { question: context?.query ?? row.question, context: { query: context?.query ?? row.question, document_ids: documentIds, filters: { ...context?.filters, document_ids: documentIds } } };
       }
     }
     // Current references may follow a brief social exchange; never resurrect a pending action after a new topic.
@@ -173,12 +169,7 @@ export class SemanticConversationPlanner {
     const promptState = state ? { query: state.query, pending_action: state.pending_action, shared_only: state.shared_only, ...bindings } : undefined;
     const stateSize = JSON.stringify({ state: promptState, selected_documents: selectedBindings }).length;
     if (stateSize > this.limits.chars) return this.clarify(input, undefined, undefined);
-    const packed: Array<Record<string, unknown>> = [];
-    let promptBudget = this.limits.chars - stateSize - 2;
-    for (const entry of history) {
-      const fitted = fitHistoryEntry(entry, promptBudget - (packed.length ? 1 : 0), Math.floor(this.limits.chars / Math.max(1, this.limits.turns)));
-      if (fitted) { packed.push(fitted); promptBudget -= JSON.stringify(fitted).length + (packed.length > 1 ? 1 : 0); }
-    }
+    const packed = packHistoryEntries(history, this.limits.chars - stateSize, Math.floor(this.limits.chars / this.limits.turns));
     history.splice(0, history.length, ...packed);
     if (historySources.size) {
       const allowed = await this.repository.findAuthorizedDocuments(current, { document_ids: [...historySources] });

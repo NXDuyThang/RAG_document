@@ -1,5 +1,9 @@
 # Phạm vi Demo 1
 
+### Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
+
+Tab Hỏi đáp của từng tài liệu khôi phục cuộc trò chuyện đang dùng khi tải lại trang, chuyển mục hoặc mở lại tài liệu trong cùng trình duyệt và tài khoản. Bước diễn giải truy vấn có bộ lọc một tài liệu dùng tối đa 10 lượt và 12.000 ký tự lịch sử theo mặc định. Hỏi đáp chung dùng giới hạn riêng. Xem F07.
+
 ### Hỏi đáp theo phạm vi tài liệu nội bộ — 2026-12-19
 
 Hỏi đáp xử lý xã giao, hỏi chức năng, tra cứu, hỏi tiếp và yêu cầu làm rõ. Dùng semantic planner khi được bật. Câu có nhiều ý chỉ tra phần nội bộ có thể tách và giữ ngữ cảnh đúng người dùng, cuộc trò chuyện và quyền hiện tại. Quy tắc này thay nhánh hỏi đáp kiến thức phổ thông ngày 2026-11-23. Chatbot từ chối yêu cầu tạo hoặc xuất mã, mã giả, script và lệnh thực thi. RAG, Agent chỉ đọc và hỏi đáp tệp đính kèm áp dụng cùng chính sách trả lời. SSE chỉ gửi tiến độ và kết quả đã kiểm tra. Xem F07.

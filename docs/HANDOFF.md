@@ -1,5 +1,9 @@
 # Handoff
 
+## Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
+
+Triển khai lại API và Web để áp dụng cửa sổ diễn giải riêng cho một tài liệu và khôi phục phiên. Hai biến tùy chọn `RAG_DOCUMENT_HISTORY_MAX_TURNS` và `RAG_DOCUMENT_HISTORY_MAX_CHARS` mặc định lần lượt là 10 và 12000. Thử hỏi một câu trong tab, tải lại, mở **Hỏi đáp** và gửi câu hỏi tiếp nối. Dùng **Hỏi mới** để bắt đầu phiên mới trong tài liệu.
+
 ## Phiên đăng nhập theo hoạt động
 
 Đặt `JWT_ACCESS_TTL=8h` ở môi trường triển khai thay cho `15m`, rồi triển khai đồng thời API và Web. Đây là giới hạn tuyệt đối của JWT. Web và API dùng ngưỡng 5 phút không hoạt động. Sau triển khai, đăng nhập lại để nhận JWT có quản lý thời gian không hoạt động. JWT cấp trước cập nhật tiếp tục hết hạn theo thời điểm đã ký.

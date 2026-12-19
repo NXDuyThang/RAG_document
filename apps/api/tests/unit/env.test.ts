@@ -452,3 +452,10 @@ test('recent answer context defaults on with a five-turn window and supports exp
  expect(validateEnv({...validEnvironment(),RAG_PLANNER_INCLUDE_HISTORY_ANSWERS:'false'}).RAG_PLANNER_INCLUDE_HISTORY_ANSWERS).toBe(false);
  expect(()=>validateEnv({...validEnvironment(),RAG_PLANNER_INCLUDE_HISTORY_ANSWERS:'invalid'})).toThrow();
 });
+
+test("sets separate, validated history limits for document chat", () => {
+  const source = validEnvironment();
+  expect(validateEnv(source)).toMatchObject({ RAG_DOCUMENT_HISTORY_MAX_TURNS: 10, RAG_DOCUMENT_HISTORY_MAX_CHARS: 12000 });
+  expect(validateEnv({ ...source, RAG_DOCUMENT_HISTORY_MAX_TURNS: "12" }).RAG_DOCUMENT_HISTORY_MAX_TURNS).toBe(12);
+  expect(() => validateEnv({ ...source, RAG_DOCUMENT_HISTORY_MAX_CHARS: "0" })).toThrow("Invalid environment variables: RAG_DOCUMENT_HISTORY_MAX_CHARS");
+});

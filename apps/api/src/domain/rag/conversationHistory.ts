@@ -22,3 +22,22 @@ export function fitHistoryEntry(entry: Record<string, unknown>, budget: number, 
   }
   return { ...base, answer: capped.slice(0, low).replace(/[\uD800-\uDBFF]$/u, "") };
 }
+
+/** Reserve space for each available turn before using the remaining budget for answer prefixes. */
+export function packHistoryEntries(entries: Record<string, unknown>[], maxChars: number, answerLimit: number): Record<string, unknown>[] {
+  const packed: Record<string, unknown>[] = [];
+  let remaining = maxChars - 2;
+  for (const [index, entry] of entries.entries()) {
+    const separator = packed.length ? 1 : 0;
+    const available = remaining - separator;
+    const share = Math.floor(available / (entries.length - index));
+    const metadata = { ...entry, answer: undefined, ...(typeof entry.answer === "string" ? { answer_truncated: true } : {}) };
+    const budget = Math.min(available, Math.max(share, JSON.stringify(metadata).length));
+    const fitted = fitHistoryEntry(entry, budget, answerLimit);
+    if (fitted) {
+      packed.push(fitted);
+      remaining -= JSON.stringify(fitted).length + separator;
+    }
+  }
+  return packed;
+}

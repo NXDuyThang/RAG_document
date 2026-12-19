@@ -1,5 +1,5 @@
 import { hasStaleFileSources } from "./sourceVersions";
-import { fitHistoryEntry } from "./conversationHistory";
+import { packHistoryEntries } from "./conversationHistory";
 import { answerFollowup, followupQuestion } from "./elaborationFollowup";
 import { answerDocumentIds } from "./answerSources";
 import { normalizeMetadata, isDocumentReference, documentSubjects } from "./metadataQuestions";
@@ -102,10 +102,9 @@ export async function resolveConversation(
   if (documentReference) return { question: input.question, clarification };
 
   if (limits.allowModelRewrite === false) return { question: input.question, clarification };
-  const history: Array<Record<string, unknown>> = [];
+  const entries: Array<Record<string, unknown>> = [];
   const historySources = new Set<string>();
   const usedTurns: Turn[] = [];
-  let remaining = limits.chars - 2;
   for (const row of recent) {
     const sourceIds = await answerDocumentIds(row, repository);
     if (sourceIds === null) continue;
@@ -115,11 +114,9 @@ export async function resolveConversation(
     if (historyDocuments.length !== historyIds.length || hasStaleFileSources(row, historyDocuments, historyIds)) continue;
     // Catalog history deliberately contains no persisted statistics or private titles.
     const entry = { question: row.question, ...(limits.includeHistoryAnswers !== false && row.status === "COMPLETED" ? { answer: row.answer } : {}) };
-    const fitted = fitHistoryEntry(entry, remaining - (history.length ? 1 : 0), Math.floor(limits.chars / Math.max(1, limits.turns)));
-    if (!fitted) continue;
-    history.push(fitted); usedTurns.push(row); historyIds.forEach(id => historySources.add(id));
-    remaining -= JSON.stringify(fitted).length + (history.length > 1 ? 1 : 0);
+    entries.push(entry); usedTurns.push(row); historyIds.forEach(id => historySources.add(id));
   }
+  const history = packHistoryEntries(entries, limits.chars, Math.floor(limits.chars / limits.turns));
   if (!history.length) return { question: input.question, clarification };
   const current = limits.refreshActor ? await limits.refreshActor() : user;
   if (historySources.size) {

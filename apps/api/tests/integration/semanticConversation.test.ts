@@ -18,6 +18,34 @@ async function fixture(plans: unknown[], plannerEnabled = true) {
   return { ...f, ask };
 }
 
+test("reads ten recent turns in the open document and five in general Q&A", async () => {
+  const f = await fixture([]);
+  const documentId = f.repository.documents[0]!.id;
+  const longAnswer = "Nhân viên nộp hồ sơ đúng hạn. ".repeat(45).trim();
+  const questions = Array.from({ length: 11 }, (_, index) => `Quy định về hồ sơ mẫu ${index + 1} là gì?`);
+  f.llm.complete.mockImplementation(async (input) => {
+    if (input.systemPrompt.startsWith("Bạn diễn giải")) {
+      const prompt = JSON.parse(input.userPrompt);
+      return JSON.stringify(plan("query_documents", { question: prompt.current_question, scope: prompt.scoped ? "current" : "all" }));
+    }
+    return JSON.stringify({ status: "COMPLETED", answer: longAnswer, citation_keys: ["C1"] });
+  });
+  for (const question of questions) {
+    const response = await f.ask(question, f.userAToken, { document_ids: [documentId] });
+    expect(response.body.data.status).toBe("COMPLETED");
+  }
+  const history = () => {
+    const request = f.llm.complete.mock.calls.filter(([input]) => input.systemPrompt.startsWith("Bạn diễn giải")).at(-1)![0];
+    return JSON.parse(request.userPrompt).history as { question: string; answer?: string }[];
+  };
+  expect(history().map((turn) => turn.question)).toEqual(questions.slice(0, 10));
+  expect(JSON.stringify(history()).length).toBeGreaterThan(6000);
+  expect(JSON.stringify(history()).length).toBeLessThanOrEqual(12000);
+  expect((await f.ask("Quy định chung về hồ sơ?", f.userAToken)).body.data.status).toBe("COMPLETED");
+  expect(history().map((turn) => turn.question)).toEqual(questions.slice(-5));
+  expect(JSON.stringify(history()).length).toBeLessThanOrEqual(6000);
+});
+
 test("handles natural social turns and repeats of out-of-scope requests without retrieval or generation", async () => {
   const f = await fixture([plan("social", { social_intent: "GREETING" }), plan("creative_request"), plan("out_of_scope"), plan("code_request"), plan("code_request")]);
   const replies = [];

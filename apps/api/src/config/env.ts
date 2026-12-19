@@ -175,6 +175,8 @@ const environmentSchema = {
   RAG_HISTORY_MAX_TURNS: positiveInteger({ default: 5 }),
   RAG_PLANNER_INCLUDE_HISTORY_ANSWERS: booleanFlag({ default: true }),
   RAG_HISTORY_MAX_CHARS: positiveInteger({ default: 6000 }),
+  RAG_DOCUMENT_HISTORY_MAX_TURNS: positiveInteger({ default: 10 }),
+  RAG_DOCUMENT_HISTORY_MAX_CHARS: positiveInteger({ default: 12000 }),
   RAG_SEMANTIC_PLANNER_ENABLED: booleanFlag({ default: true }),
   RAG_PLANNER_PROVIDER: str({ choices: ["ollama", "openai", "auto"], default: "ollama" }),
   OPENAI_API_KEY: str({ default: "" }),

@@ -1,5 +1,10 @@
 # F07 — RAG, trích dẫn và LLM provider
 
+## Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
+
+- Phạm vi một tài liệu dùng `RAG_DOCUMENT_HISTORY_MAX_TURNS=10` và `RAG_DOCUMENT_HISTORY_MAX_CHARS=12000` mặc định để diễn giải câu hỏi tiếp nối. Hỏi đáp chung dùng `RAG_HISTORY_MAX_TURNS` và `RAG_HISTORY_MAX_CHARS` với mặc định 5 và 6000. Mỗi lượt kiểm tra người dùng, phiên, hạn lưu và quyền nguồn như hiện có.
+- Trình duyệt chỉ lưu mã phiên ngẫu nhiên theo tài khoản và tài liệu. Khi quay lại, tab tải các lượt qua API lịch sử có xác thực và giữ `filters.document_ids` khi hỏi tiếp. **Hỏi mới** bắt đầu phiên mới. Lịch sử đã lưu vẫn tuân theo `CHAT_RETENTION_DAYS`. Khôi phục phiên khả dụng trên cùng trình duyệt khi bộ nhớ trang được bật.
+
 ## Hỏi đáp theo phạm vi tài liệu nội bộ — 2026-12-19
 
 - Semantic planner phân loại theo cả lượt và viết truy vấn độc lập cho phần nội bộ. Xã giao rõ ràng đi theo mẫu có sẵn. Bộ diễn giải có thể nhận diện cách chào khác, phân biệt yêu cầu sáng tác, kiến thức phổ thông, tạo mã hoặc vượt quyền và hỏi một câu làm rõ khi cần. Khi tắt planner, nhánh dự phòng chỉ trả lời từ nguồn truy xuất. Khi JSON kế hoạch lỗi, hệ thống yêu cầu làm rõ. Lỗi truy xuất hoặc provider là lỗi kỹ thuật riêng.
@@ -171,7 +176,7 @@ User và Admin dùng cùng component, với mỗi tài liệu nguồn hiển th�
 
 Khi người dùng nhập lại câu đã có câu trả lời trong cuộc trò chuyện hiện tại, giao diện hỏi xác nhận trước khi gửi yêu cầu mới. So khớp bỏ qua hoa/thường và khác biệt khoảng trắng hoặc biểu diễn Unicode. Lượt lỗi hoặc không đủ nguồn vẫn có thể gửi lại theo luồng thông thường.
 
-Trang chi tiết tài liệu User/Admin có thêm tab `Hỏi đáp` khi tài liệu ở trạng thái `READY`. Chế độ nhúng không tải danh sách lịch sử, dùng câu hỏi mẫu theo tài liệu và luôn gửi `filters.document_ids` chứa đúng ID tài liệu đang mở ở cả câu hỏi đầu tiên lẫn câu hỏi tiếp theo. Backend vẫn kiểm tra JWT, `READY` và ACL trước retrieval, trước context và trước khi trả citation; tab không cấp thêm quyền và không tự mở rộng sang tài liệu khác.
+Trang chi tiết tài liệu User/Admin có thêm tab `Hỏi đáp` khi tài liệu ở trạng thái `READY`. Chế độ nhúng dùng câu hỏi mẫu theo tài liệu và luôn gửi `filters.document_ids` chứa đúng ID tài liệu đang mở ở cả câu hỏi đầu tiên lẫn câu hỏi tiếp theo. Backend vẫn kiểm tra JWT, `READY` và ACL trước retrieval, trước context và trước khi trả citation; tab không cấp thêm quyền và không tự mở rộng sang tài liệu khác.
 
 ## 4. Luồng xử lý
 

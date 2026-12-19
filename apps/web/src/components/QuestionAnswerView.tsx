@@ -11,6 +11,7 @@ import type { AttachmentAnswerResponse, ChatDto, ChatListResponse, ChatSessionDt
 import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
 import { buildRagQuestionRequest, createChatSessionId, type RagQuestionRequest } from "./questionAnswerRequest";
+import { forgetDocumentChatSession, readDocumentChatSession, rememberDocumentChatSession } from "./documentChatSession";
 import { RagRequestError, ragStageLabels, readRagResponse, retryAfterSeconds } from "./ragTransport";
 import { SESSION_EXPIRING_EVENT, clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, tokenOwner } from "./sessionRecovery";
 
@@ -50,7 +51,8 @@ function replyExcerpt(content: string) {
 }
 
 export default function QuestionAnswerView({ admin = false, documentScope }: { admin?: boolean; documentScope?: { id: string; title: string } }) {
-  const [openingHistory, setOpeningHistory] = useState(false);
+  const documentId = documentScope?.id;
+  const [openingHistory, setOpeningHistory] = useState(Boolean(documentId));
   const [chats, setChats] = useState<ChatSessionDto[]>([]);
   const [historyTurns, setHistoryTurns] = useState<ChatDto[]>([]);
   const [historyPage, setHistoryPage] = useState(1);
@@ -77,6 +79,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+  const owner = tokenOwner(token);
   const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
 
   useEffect(() => {
@@ -106,7 +109,38 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   }, [page, token]);
 
   useEffect(() => { if (!documentScope) void loadHistory(); }, [documentScope, loadHistory]);
-  useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns]);
+  const fetchChatPage = useCallback(async (id: string, pageNumber: number, signal?: AbortSignal) => {
+    const response = await fetch(`${apiBase}/chats?session_id=${encodeURIComponent(id)}&page=${pageNumber}&limit=100`, {
+      headers: { authorization: `Bearer ${token}` }, signal, cache: "no-store",
+    });
+    if (response.status === 401) { if (!signal?.aborted) expireSession(); return; }
+    if (!response.ok) throw new Error("Chat history unavailable");
+    return response.json() as Promise<ChatListResponse>;
+  }, [token]);
+
+  useEffect(() => {
+    if (!documentId) return;
+    const savedId = owner ? readDocumentChatSession(window, owner, documentId) : undefined;
+    setSessionId(savedId); setSelected(undefined); setHistoryTurns([]); setTurns([]); setReply(undefined);
+    setHistoryPage(1); setHistoryHasMore(false); setHistoryError("");
+    setOpeningHistory(Boolean(savedId));
+    if (!savedId) return;
+
+    const controller = new AbortController();
+    void fetchChatPage(savedId, 1, controller.signal).then((body) => {
+      if (controller.signal.aborted || !body) return;
+      setHistoryTurns([...body.data].reverse());
+      setHistoryHasMore(body.meta.total_pages > 1);
+      setSelected(body.data[0]);
+    }).catch(() => {
+      if (!controller.signal.aborted) setHistoryError("Chưa tải được cuộc trò chuyện của tài liệu này.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setOpeningHistory(false);
+    });
+    return () => controller.abort();
+  }, [documentId, owner, fetchChatPage]);
+
+  useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns, selected]);
   useEffect(() => {
     const textarea = questionRef.current;
     if (!textarea) return;
@@ -120,11 +154,9 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     setHistoryError("");
     try {
       const nextPage = older ? historyPage + 1 : 1;
-      const response = await fetch(`${apiBase}/chats?session_id=${encodeURIComponent(id)}&page=${nextPage}&limit=100`, { headers: { authorization: `Bearer ${token}` } });
-      if (response.status === 401) { expireSession(); return; }
-      if (!response.ok) throw new Error();
-      const body = await response.json() as ChatListResponse;
-      if (!older && body.data.length === 0) throw new Error("Conversation unavailable");
+      const body = await fetchChatPage(id, nextPage);
+      if (!body) return;
+      if (!documentId && !older && body.data.length === 0) throw new Error("Conversation unavailable");
       const chronological = [...body.data].reverse();
       setHistoryTurns((current) => older ? [...new Map([...chronological, ...current].map((chat) => [chat.id, chat])).values()] : chronological);
       setHistoryPage(nextPage); setHistoryHasMore(nextPage < body.meta.total_pages);
@@ -145,8 +177,12 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     const activeReply = attached ? undefined : retry ? retry.reply : reply;
     sending.current = true;
     const turnId = nextTurnId.current++;
-    const activeSessionId = retry?.request.session_id ?? activeReply?.sessionId ?? selected?.session_id ?? sessionId ?? createChatSessionId();
-    if (!attached) { setSessionId(activeSessionId); setSelected(undefined); }
+    const previousSessionId = retry?.request.session_id ?? activeReply?.sessionId ?? selected?.session_id ?? sessionId;
+    const activeSessionId = previousSessionId ?? createChatSessionId();
+    if (!attached) {
+      if (documentId && owner && !previousSessionId) rememberDocumentChatSession(window, owner, documentId, activeSessionId);
+      setSessionId(activeSessionId); setSelected(undefined);
+    }
     setQuestion(""); setReply(undefined);
     const payload = attached ? undefined : retry ? { ...retry.request, session_id: activeSessionId } : buildRagQuestionRequest(normalizedQuestion, {
       sessionId: activeSessionId, contextChatId: activeReply?.chatId, documentId: documentScope?.id,
@@ -214,10 +250,11 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
 
   function startNewConversation() {
     if (asking || openingHistory) return;
+    if (documentId && owner && sessionId) forgetDocumentChatSession(window, owner, documentId, sessionId);
     setSelected(undefined); setQuestion(""); setSessionId(undefined); setTurns([]); setReply(undefined);
     setAttachments([]);
     setAttachmentError("");
-    setHistoryTurns([]); setHistoryPage(1); setHistoryHasMore(false);
+    setHistoryTurns([]); setHistoryPage(1); setHistoryHasMore(false); setHistoryError("");
     pendingQuestion.current = ""; clearQuestionDraft(sessionStorage);
     questionRef.current?.focus();
   }
@@ -289,9 +326,11 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       </section>}
 
       <section className={`qa-conversation-panel${documentScope ? " qa-document-question-panel" : ""}`} aria-label={documentScope ? `Hỏi đáp về ${documentScope.title}` : "Hỏi đáp tài liệu"}>
-        <header className="qa-conversation-heading"><div className="qa-conversation-intro"><span className="feature-icon"><AnimatedIcon name="chat" size={22} /></span><div><h3>{documentScope ? "Hỏi đáp về tài liệu này" : "Hỏi đáp tài liệu"}</h3><p>{documentScope ? `Câu trả lời chỉ sử dụng nội dung của “${documentScope.title}”.` : "Hỏi kiến thức chung hoặc tra cứu tài liệu bạn có quyền đọc."}</p></div></div>{documentScope && (selected || turns.length > 0) && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}><AnimatedIcon name="add" size={17} />Hỏi mới</button>}</header>
-        <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking}>
-          {historyTurns.length === 0 && turns.length === 0 && (
+        <header className="qa-conversation-heading"><div className="qa-conversation-intro"><span className="feature-icon"><AnimatedIcon name="chat" size={22} /></span><div><h3>{documentScope ? "Hỏi đáp về tài liệu này" : "Hỏi đáp tài liệu"}</h3><p>{documentScope ? `Câu trả lời chỉ sử dụng nội dung của “${documentScope.title}”.` : "Hỏi kiến thức chung hoặc tra cứu tài liệu bạn có quyền đọc."}</p></div></div>{documentScope && sessionId && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}><AnimatedIcon name="add" size={17} />Hỏi mới</button>}</header>
+        <div className="rag-conversation qa-conversation" aria-live="polite" aria-busy={asking || openingHistory}>
+          {documentScope && openingHistory && <p className="qa-state" role="status">Đang tải cuộc trò chuyện…</p>}
+          {documentScope && historyError && <p className="qa-state qa-state-error" role="alert">{historyError} {sessionId && <button type="button" className="qa-retry-button" disabled={asking || openingHistory} onClick={() => void openChat(sessionId)}>Tải lại</button>}</p>}
+          {!openingHistory && historyTurns.length === 0 && turns.length === 0 && (
             <div className="qa-welcome">
               <h4>Bạn muốn tìm hiểu điều gì?</h4>
               {documentScope ? (
