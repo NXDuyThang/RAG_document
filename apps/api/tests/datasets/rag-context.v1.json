@@ -14,7 +14,7 @@
       { "id": "social-09", "split": "holdout", "question": "Hello! Cảm ơn bạn nhé." },
       { "id": "social-10", "split": "holdout", "question": "  XIN CHÀO!!!  " }
     ] },
-    { "name": "general", "expected": { "intent": "general", "status": "CONVERSATION", "sources": [], "model": "general" }, "cases": [
+    { "name": "general", "setup": "empty", "expected": { "intent": "general", "status": "NO_CONTEXT", "sources": [], "model": "retrieval_only" }, "cases": [
       { "id": "general-01", "split": "development", "question": "Vì sao bầu trời có màu xanh?" },
       { "id": "general-02", "split": "development", "question": "Một tuần có mấy ngày?" },
       { "id": "general-03", "split": "development", "question": "Nước sôi là gì?" },

@@ -12,7 +12,7 @@ import type { LlmToolMessage } from "../../src/infrastructure/ollama/LlmProvider
 function fixture(sequence?: LlmToolMessage[], limit = 100) {
   const f = documentAgentFixture(sequence);
   const agentComplete = f.llm.complete.getMockImplementation()!;
-  f.llm.complete.mockImplementation(async (request) => request.userPrompt.startsWith("QUESTION:")
+  f.llm.complete.mockImplementation(async (request) => Object.hasOwn(JSON.parse(request.userPrompt), "CONTEXT")
     ? JSON.stringify({ status: "COMPLETED", answer: "Nghỉ phép theo nguồn được phép đọc.", citation_keys: ["C1"] })
     : agentComplete(request));
   const secret = "document-agent-test-secret-at-least-32-chars";

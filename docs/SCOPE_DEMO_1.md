@@ -1,5 +1,9 @@
 # Phạm vi Demo 1
 
+### Hỏi đáp theo phạm vi tài liệu nội bộ — 2026-12-19
+
+Hỏi đáp xử lý xã giao, hỏi chức năng, tra cứu, hỏi tiếp và yêu cầu làm rõ. Dùng semantic planner khi được bật. Câu có nhiều ý chỉ tra phần nội bộ có thể tách và giữ ngữ cảnh đúng người dùng, cuộc trò chuyện và quyền hiện tại. Quy tắc này thay nhánh hỏi đáp kiến thức phổ thông ngày 2026-11-23. Chatbot từ chối yêu cầu tạo hoặc xuất mã, mã giả, script và lệnh thực thi. RAG, Agent chỉ đọc và hỏi đáp tệp đính kèm áp dụng cùng chính sách trả lời. SSE chỉ gửi tiến độ và kết quả đã kiểm tra. Xem F07.
+
 ### Hỏi đáp tự nhiên — 2026-12-18
 
 Hỏi đáp chấp nhận câu hỏi diễn đạt tự do, giữ nguyên yêu cầu dài trong ô nhập và cho gửi lại cùng câu hỏi hoặc tác vụ tóm tắt. Model chọn độ chi tiết theo ngữ cảnh và trả lời phần có bằng chứng. Nội dung nội bộ vẫn dựa trên nguồn READY được cấp quyền trong phạm vi hiện tại. Giới hạn truyền tải và tài nguyên của dịch vụ tiếp tục áp dụng. Xem F07.

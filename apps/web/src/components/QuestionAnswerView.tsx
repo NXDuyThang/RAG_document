@@ -197,7 +197,8 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       setNow(timestamp);
       const missingReply = status === 404 && Boolean(payload?.context_chat_id);
       if (status === 429 || wait) setCooldownUntil(retryAt);
-      const error = attached ? uploadError ?? "Chưa nhận được câu trả lời cho tệp đính kèm. Bạn có thể gửi lại từ ô soạn thảo."
+      const error = status >= 500 ? "Mình tạm thời chưa tra cứu được. Câu hỏi đã được giữ lại, bạn có thể thử lại sau."
+        : attached ? uploadError ?? "Chưa nhận được câu trả lời cho tệp đính kèm. Bạn có thể gửi lại từ ô soạn thảo."
         : status === 403 ? "Tài khoản không còn quyền thực hiện yêu cầu. Vui lòng kiểm tra lại quyền truy cập."
         : status === 429 ? "Hệ thống đang bận hoặc bạn đã đạt giới hạn lượt hỏi. Câu hỏi đã được giữ lại."
           : status === 413 ? "Nội dung câu hỏi vượt kích thước yêu cầu. Bạn có thể chia thành nhiều tin nhắn."
@@ -373,7 +374,7 @@ function CitationList({ citations, documentBasePath }: { citations: RagCitationD
   const documents = new Map(citations.map(({ document_id, document_title }) => [document_id, document_title]));
   return <details className="rag-citations">
     <summary><span className="feature-inline"><AnimatedIcon name="document" size={16} />Nguồn trích dẫn ({documents.size})</span></summary>
-    {Array.from(documents, ([id, title]) => <article key={id}><a href={`${documentBasePath}/${id}`}>{title}</a></article>)}
+    {Array.from(documents, ([id, title], index) => <article key={id}><a href={`${documentBasePath}/${id}`}>[{index + 1}] {title}</a></article>)}
   </details>;
 }
 

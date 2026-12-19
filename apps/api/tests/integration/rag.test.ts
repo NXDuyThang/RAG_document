@@ -64,7 +64,7 @@ test.each(["userBToken", "adminToken"] as const)("the first embedded question us
   expect(result.body.data.status).toBe("COMPLETED");
   expect(result.body.data.citations.map((citation: { document_id: string }) => citation.document_id)).toEqual([document.id]);
   expect(f.llm.complete).toHaveBeenCalledTimes(1);
-  expect(f.llm.complete.mock.calls[0]![0].userPrompt).toContain("CONTEXT:");
+  expect(f.llm.complete.mock.calls[0]![0].userPrompt).toContain('"CONTEXT":');
   expect(f.llm.complete.mock.calls[0]![0].userPrompt).not.toContain('"current_question"');
 });
 
@@ -248,7 +248,7 @@ test("keeps known metadata and explicitly refuses the unsupported content of a m
   const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Tài liệu PUB.01 do ai đăng lên và mức tiền phạt khi nộp hồ sơ muộn?" });
   expect(response.body.data.status).toBe("CATALOG");
   expect(response.body.data.answer).toContain("Người đăng: User A");
-  expect(response.body.data.answer).toContain("Không tìm thấy đủ thông tin");
+  expect(response.body.data.answer).toContain("chưa có đủ căn cứ");
   expect(response.body.data.citations).toEqual([]);
 });
 
@@ -580,28 +580,16 @@ test("counts documents assigned to Biểu mẫu by name or code without reading 
   expect(chats.records.every((record) => !record.answer?.includes("Biểu mẫu"))).toBe(true);
 });
 
-test("answers a general question without retrieving documents and requires authentication", async () => {
+test("requires authentication and never calls the model without evidence", async () => {
   const { app, repository, llm, embeddings, userAToken } = await fixture();
-  const question = "Vì sao bầu trời có màu xanh?";
-  expect((await request(app).post("/api/v1/rag/query").send({ question })).status).toBe(401);
-  expect(llm.complete).not.toHaveBeenCalled();
-  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "ANSWERED", answer: "Do tán xạ ánh sáng trong khí quyển." }));
-  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question });
-  expect(response.body.data).toMatchObject({ status: "CONVERSATION", answer: "Do tán xạ ánh sáng trong khí quyển.", citations: [] });
-  expect(repository.candidateCalls).toHaveLength(0);
-  expect(embeddings.embedBatch).not.toHaveBeenCalled();
-  expect(llm.complete).toHaveBeenCalledTimes(1);
-});
-
-test("falls back to permitted documents after a general refusal and returns no context without evidence", async () => {
-  const { app, repository, llm, embeddings, userAToken } = await fixture();
+  const question = "Thời tiết hôm nay thế nào?";
   repository.chunks.length = 0;
-  llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "NEEDS_RAG" }));
-  const response = await request(app).post("/api/v1/rag/query").set("authorization", `Bearer ${userAToken}`).send({ question: "Thời tiết hôm nay thế nào?" });
+  expect((await request(app).post("/api/v1/rag/query").send({ question })).status).toBe(401);
+  const response = await request(app).post("/api/v1/rag/query").set("authorization", "Bearer " + userAToken).send({ question });
   expect(response.body.data).toMatchObject({ status: "NO_CONTEXT", citations: [] });
-  expect(repository.candidateCalls).toEqual([["64c000000000000000000001"], ["64c000000000000000000001"]]);
+  expect(repository.candidateCalls).toHaveLength(2);
   expect(embeddings.embedBatch).toHaveBeenCalledTimes(1);
-  expect(llm.complete).toHaveBeenCalledTimes(1);
+  expect(llm.complete).not.toHaveBeenCalled();
 });
 
 test("routes a workplace question to RAG even when it follows a conversation reply", async () => {

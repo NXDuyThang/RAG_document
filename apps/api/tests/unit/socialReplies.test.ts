@@ -1,14 +1,14 @@
 import { socialReply } from "../../src/domain/rag/socialReplies";
 
 test.each(["Xin chào", "chào bạn", "CHÀO BẠN ƠI!!!", "chao buoi sang", "Hello!", "hi bot", "Alo", "hello there", "Xin chào 👋", "👋"])("greets and offers help without document sources: %s", (question) => {
-  expect(socialReply(question)).toContain("Tôi có thể giúp gì cho bạn?");
+  expect(socialReply(question)).toContain("Bạn muốn tra cứu gì");
 });
 
 test.each([
-  ["Cảm ơn bạn nhé!", "Rất vui"], ["thanks", "Rất vui"], ["Tạm biệt", "Tạm biệt"], ["bye bye", "Tạm biệt"],
-  ["Bạn có thể làm gì?", "so sánh"], ["Bạn là ai?", "tài liệu"], ["Bạn có thể giúp tôi không?", "tài liệu"],
-  ["Xin chào, bạn có thể giúp gì cho tôi?", "Xin chào!"], ["hello what can you do?", "so sánh"],
-  ["Bạn khỏe không?", "sẵn sàng"], ["okay", "cần tôi giúp gì"], ["xin lỗi", "Không sao"],
+  ["Cảm ơn bạn nhé!", "Rất vui"], ["thanks", "Rất vui"], ["Tạm biệt", "Hẹn gặp lại"], ["bye bye", "Hẹn gặp lại"],
+  ["Bạn có thể làm gì?", "tóm tắt"], ["Bạn là ai?", "tài liệu"], ["Bạn có thể giúp tôi không?", "tài liệu"],
+  ["Xin chào, bạn có thể giúp gì cho tôi?", "Xin chào!"], ["hello what can you do?", "tóm tắt"],
+  ["Bạn khỏe không?", "sẵn sàng"], ["okay", "cần mình giúp gì"], ["xin lỗi", "Không sao"],
 ])("handles a complete social request: %s", (question, responsePart) => {
   expect(socialReply(question)).toContain(responsePart);
 });

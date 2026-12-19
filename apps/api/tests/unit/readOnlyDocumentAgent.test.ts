@@ -98,6 +98,12 @@ test("bounds evidence and context, and rejects invented citation keys", async ()
   expect(evidence).toHaveLength(1);
 });
 
+test("rejects generated code in an Agent answer with an authorized citation", async () => {
+  const f = documentAgentFixture([toolMessage(["read_document", { document_id: agentDocA }]), stopMessage]);
+  f.llm.complete.mockResolvedValue(JSON.stringify({ status: "COMPLETED", answer: "```python\nprint('demo')\n```", citation_keys: ["C1"] }));
+  await expect(f.agent.run("Đọc nội dung", f.actor)).rejects.toThrow("Invalid Agent answer");
+});
+
 test("reads the next content page and handles invalid offsets without expanding document scope", async () => {
   const f = documentAgentFixture([toolMessage(["read_document", { document_id: agentDocA }]), toolMessage(["read_document", { document_id: agentDocA, offset: 1 }]), stopMessage], { topK: 1 });
   f.search.chunks.push({ ...f.search.chunks[0]!, key: "64e000000000000000000005", chunk_index: 1, content: "Phần tiếp theo: gửi đơn trước 3 ngày." });

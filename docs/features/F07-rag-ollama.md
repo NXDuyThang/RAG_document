@@ -1,5 +1,12 @@
 # F07 — RAG, trích dẫn và LLM provider
 
+## Hỏi đáp theo phạm vi tài liệu nội bộ — 2026-12-19
+
+- Semantic planner phân loại theo cả lượt và viết truy vấn độc lập cho phần nội bộ. Xã giao rõ ràng đi theo mẫu có sẵn. Bộ diễn giải có thể nhận diện cách chào khác, phân biệt yêu cầu sáng tác, kiến thức phổ thông, tạo mã hoặc vượt quyền và hỏi một câu làm rõ khi cần. Khi tắt planner, nhánh dự phòng chỉ trả lời từ nguồn truy xuất. Khi JSON kế hoạch lỗi, hệ thống yêu cầu làm rõ. Lỗi truy xuất hoặc provider là lỗi kỹ thuật riêng.
+- Tách câu hỏi gốc, truy vấn và CONTEXT do backend tạo thành các trường JSON. Lịch sử chỉ dùng giải tham chiếu và được kiểm lại quyền, phiên, TTL và phiên bản nguồn. Chỉ đưa câu trả lời COMPLETED vào prompt lịch sử, kể cả với dữ liệu lưu theo chính sách trò chuyện cũ. Hybrid/RRF tiếp tục áp dụng cho truy vấn nội dung.
+- Câu trả lời chỉ dựa trên nguồn hợp lệ của lượt, phân biệt hồ sơ cá nhân với quy định chung, nêu phần chưa xác định hoặc mâu thuẫn chưa có căn cứ về hiệu lực. Mã trích dẫn trong văn bản được đối chiếu với danh sách nguồn của lượt và chuyển thành số thứ tự nguồn ở cấp tài liệu.
+- Prompt và bước kiểm tra đầu ra áp dụng cho RAG trực tiếp, Agent chỉ đọc và tệp đính kèm. Chatbot từ chối sinh mã, mã giả, script và lệnh. Bước kiểm tra chặn các dạng mã nhận diện được và phản hồi chứa nguồn giả trước khi phát kết quả. Trình duyệt phân biệt lỗi kỹ thuật tạm thời với kết quả thiếu bằng chứng. API, cấu hình provider và cơ chế SSE giữ nguyên.
+
 ## Hỏi đáp tự nhiên — 2026-12-18
 
 Ô nhập và nháp giữ nguyên câu hỏi dài. API xác thực câu hỏi có nội dung sau khi trim và dùng giới hạn kích thước truyền tải hiện có (JSON 1 MiB, trường câu hỏi multipart 16 KiB). Sau khi lượt trước hoàn tất, cùng câu hỏi hoặc cùng yêu cầu tóm tắt được xử lý lại ngay trong phiên, không cần xác nhận hoặc thêm từ khóa.

@@ -19,8 +19,8 @@ async function fixture() {
   f.llm.complete.mockImplementation(async (input) => {
     if (input.systemPrompt.startsWith("Bạn diễn giải")) return JSON.stringify({ action: "clarify", question: "Chưa rõ", scope: "none" });
     if (failAnswer) { failAnswer = false; throw new Error("Model failure"); }
-    const chunks = [...input.userPrompt.matchAll(/\[(C\d+)\]\nDOCUMENT_ID: [^\n]+\nCODE: [^\n]*\nTITLE: ([^\n]+)/gu)];
-    return JSON.stringify({ status: "COMPLETED", answer: `| Tài liệu | Tóm tắt |\n| --- | --- |\n${chunks.map((chunk) => `| ${chunk[2]} | Nội dung mẫu |`).join("\n")}`, citation_keys: chunks.map((chunk) => chunk[1]) });
+    const chunks = JSON.parse(input.userPrompt).CONTEXT as { citation_key: string; title: string }[];
+    return JSON.stringify({ status: "COMPLETED", answer: `| Tài liệu | Tóm tắt |\n| --- | --- |\n${chunks.map((chunk) => `| ${chunk.title} | Nội dung mẫu |`).join("\n")}`, citation_keys: chunks.map((chunk) => chunk.citation_key) });
   });
   const ask = (question: string) => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${f.userBToken}`).send({ question, session_id: "nine-documents" });
   const plannerCalls = () => f.llm.complete.mock.calls.filter(([input]) => input.systemPrompt.startsWith("Bạn diễn giải"));

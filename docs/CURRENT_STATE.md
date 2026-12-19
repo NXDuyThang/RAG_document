@@ -1,5 +1,11 @@
 # Current State
 
+## Hỏi đáp theo phạm vi tài liệu nội bộ
+
+Chatbot nhận diện cả lượt hỏi để xử lý lời chào, tra cứu, hỏi tiếp, làm rõ và từ chối yêu cầu ngoài phạm vi. Lượt hỏi tiếp dùng lịch sử cùng tài khoản và phiên để diễn giải, rồi truy xuất bằng chứng theo quyền hiện tại. Chatbot từ chối tạo mã, mã giả, script và lệnh thực thi. Chính sách dùng chung cho RAG trực tiếp, Agent chỉ đọc và tệp đính kèm. SSE gửi tiến độ và kết quả đã kiểm tra. Giao diện hiển thị số nguồn theo tài liệu và báo riêng khi dịch vụ tạm thời không tra cứu được.
+
+Lint, typecheck, production build, 1.495 unit test và bộ integration 742 ca đã đạt. Suite hội thoại chạy lại đạt 42 ca, gồm hai ca bổ sung kiểm tra nguồn mâu thuẫn và câu hỏi trùng từ khóa nhưng thiếu chứng cứ. Các ca RAG dùng provider và truy xuất giả lập. Chưa đánh giá chất lượng trả lời trên OpenAI hoặc Ollama thật.
+
 ## Đăng nhập, phiên hoạt động và câu hỏi gợi ý
 
 Nút Chuyển tài khoản dùng Lucian #037, hiển thị avatar và tên đang chọn. Menu hỗ trợ chọn hoặc xóa tài khoản đã ghi nhớ, mở lại ô tên đăng nhập và thao tác bằng bàn phím. Thông báo hết phiên, sai thông tin đăng nhập và phản hồi chậm dùng Lucian #072. Đóng thông báo đưa tiêu điểm về ô cần thao tác.

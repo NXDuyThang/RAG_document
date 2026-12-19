@@ -10,11 +10,11 @@ async function fixture() {
   f.repository.documents.push({ ...f.repository.documents[0]!, id: "64c000000000000000000003", title: "Trò chơi lật thẻ bài", document_code: "TCTTB" });
   f.repository.chunks.push({ ...f.repository.chunks[0]!, key: "64e000000000000000000003", document_id: f.repository.documents[2]!.id, content: "Trò chơi lật thẻ bài có các cặp hình và luật tìm cặp trùng nhau." });
   f.llm.complete.mockImplementation(async (input) => {
-    const sources = [...input.userPrompt.matchAll(/\[(C\d+)\]\nDOCUMENT_ID: [^\n]+\nCODE: [^\n]*\nTITLE: ([^\n]+)/gu)];
+    const sources = JSON.parse(input.userPrompt).CONTEXT as { citation_key: string; title: string }[];
     const answer = input.systemPrompt.includes("Bắt buộc trình bày bảng Markdown")
-      ? `| Tài liệu | Tóm tắt |\n| --- | --- |\n${sources.map((match) => `| ${match[2]} | Nội dung kiểm thử. |`).join("\n")}`
-      : sources.map((match) => `${match[2]}: Nội dung kiểm thử.`).join("\n");
-    return JSON.stringify({ status: "COMPLETED", answer, citation_keys: sources.map((match) => match[1]) });
+      ? `| Tài liệu | Tóm tắt |\n| --- | --- |\n${sources.map((match) => `| ${match.title} | Nội dung kiểm thử. |`).join("\n")}`
+      : sources.map((match) => `${match.title}: Nội dung kiểm thử.`).join("\n");
+    return JSON.stringify({ status: "COMPLETED", answer, citation_keys: sources.map((match) => match.citation_key) });
   });
   const ask = (question: string, token = f.userBToken, session = "source-clarification") => request(f.app).post("/api/v1/rag/query").set("authorization", `Bearer ${token}`).send({ question, session_id: session });
   return { ...f, ask };
@@ -80,8 +80,8 @@ test("does not reuse another owner's pending task or expose a code outside permi
 test("a self-contained new topic ends the pending task instead of resuming it later", async () => {
   const f = await fixture();
   await f.ask(ambiguousRequest);
-  f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "ANSWERED", answer: "Do tán xạ ánh sáng." }));
-  expect((await f.ask("Vì sao bầu trời có màu xanh?")).body.data.status).toBe("CONVERSATION");
+  f.llm.complete.mockResolvedValueOnce(JSON.stringify({ status: "NO_CONTEXT" }));
+  expect((await f.ask("Vì sao bầu trời có màu xanh?")).body.data.status).toBe("NO_CONTEXT");
   f.llm.complete.mockClear();
   expect((await f.ask(codes)).body.data.status).toBe("NO_CONTEXT");
   expect(f.llm.complete).not.toHaveBeenCalled();

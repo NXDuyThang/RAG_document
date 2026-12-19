@@ -10,12 +10,14 @@ import type { ChatRecordInput, ChatRepository, ConversationContext, RagInput } f
 import type { SearchRepository } from "../search/types";
 import type { UserRecord } from "../auth/types";
 import type { LlmProvider } from "../../infrastructure/ollama/LlmProvider";
+import { DependencyUnavailableError } from "../../common/errors/httpErrors";
 
 type Turn = ChatRecordInput & { expires_at?: Date };
 export interface ConversationResolution {
   question: string;
   context?: ConversationContext;
   clarification?: string;
+  historySourceIds?: string[];
 }
 
 const clarification = "Bạn vui lòng nêu tên hoặc mã tài liệu, hoặc nhóm tài liệu muốn hỏi tiếp.";
@@ -80,23 +82,23 @@ export async function resolveConversation(
     const sources = await repository.findAuthorizedDocuments(user, { document_ids: provenance });
     if (provenance.some(id => !sources.some(doc => doc.id === id)) || hasStaleFileSources(base, sources, provenance)) return { question: input.question, clarification };
     const question = followupQuestion(context?.query ?? base.question, followup);
-    if (question.length <= limits.chars) return { question, context: { ...context, query: question, document_ids: context?.document_ids ?? ids, filters: { ...context?.filters, document_ids: context?.document_ids ?? ids } } };
+    if (question.length <= limits.chars) return { question, historySourceIds: [...new Set([...ids, ...provenance])], context: { ...context, query: question, document_ids: context?.document_ids ?? ids, filters: { ...context?.filters, document_ids: context?.document_ids ?? ids } } };
   }
   if (ordinal) {
     const words = ["nhat", "hai", "ba", "tu", "nam", "sau", "bay", "tam", "chin", "muoi"];
     const position = /^\d+$/u.test(ordinal[1]!) ? Number(ordinal[1]) : words.indexOf(ordinal[1]!) + 1;
     const id = context?.listed_document_ids?.[position - 1];
     if (!id) return { question: input.question, clarification };
-    return { question: plain.replace(ordinal[0], "tài liệu này"), context: { query: input.question, filters: { ...context?.filters, document_ids: [id] }, document_ids: [id], listed_document_ids: context?.listed_document_ids } };
+    return { question: plain.replace(ordinal[0], "tài liệu này"), historySourceIds: ids, context: { query: input.question, filters: { ...context?.filters, document_ids: [id] }, document_ids: [id], listed_document_ids: context?.listed_document_ids } };
   }
   if (list && context) {
     const question = context.filters?.category_id || context.filters?.document_ids !== undefined || context.document_ids?.length || context.shared_only
       ? "Liệt kê danh sách tài liệu"
       : normalizeMetadata(context.query).replace(/(?:co )?(?:bao nhieu|may|tong so|so luong|dem)(?: cac)? (?:tai lieu|van ban|ho so)/u, "liet ke danh sach tai lieu");
-    return { question, context };
+    return { question, context, historySourceIds: ids };
   }
   const focusedIds = context?.document_ids ?? context?.filters?.document_ids;
-  if (context && focusedIds?.length === 1 && documentReference) return { question: input.question, context: { ...context, document_ids: focusedIds, filters: { ...context.filters, document_ids: focusedIds } } };
+  if (context && focusedIds?.length === 1 && documentReference) return { question: input.question, historySourceIds: ids, context: { ...context, document_ids: focusedIds, filters: { ...context.filters, document_ids: focusedIds } } };
   if (documentReference) return { question: input.question, clarification };
 
   if (limits.allowModelRewrite === false) return { question: input.question, clarification };
@@ -108,10 +110,11 @@ export async function resolveConversation(
     const sourceIds = await answerDocumentIds(row, repository);
     if (sourceIds === null) continue;
     const historyIds = [...new Set([...sourceIds, ...(row.conversation_context?.document_ids ?? []), ...(row.conversation_context?.listed_document_ids ?? []), ...(row.conversation_context?.filters?.document_ids ?? [])])];
+    if (input.filters?.document_ids && historyIds.some((id) => !input.filters!.document_ids!.includes(id))) continue;
     const historyDocuments = historyIds.length ? await repository.findAuthorizedDocuments(user, { document_ids: historyIds }) : [];
     if (historyDocuments.length !== historyIds.length || hasStaleFileSources(row, historyDocuments, historyIds)) continue;
     // Catalog history deliberately contains no persisted statistics or private titles.
-    const entry = { question: row.question, ...(limits.includeHistoryAnswers !== false && row.status !== "CATALOG" ? { answer: row.answer } : {}) };
+    const entry = { question: row.question, ...(limits.includeHistoryAnswers !== false && row.status === "COMPLETED" ? { answer: row.answer } : {}) };
     const fitted = fitHistoryEntry(entry, remaining - (history.length ? 1 : 0), Math.floor(limits.chars / Math.max(1, limits.turns)));
     if (!fitted) continue;
     history.push(fitted); usedTurns.push(row); historyIds.forEach(id => historySources.add(id));
@@ -123,8 +126,13 @@ export async function resolveConversation(
     const allowed = await repository.findAuthorizedDocuments(current, { document_ids: [...historySources] });
     if ([...historySources].some(id => !allowed.some(doc => doc.id === id)) || usedTurns.some(row => hasStaleFileSources(row, allowed))) return { question: input.question, clarification };
   }
+  let output: string;
   try {
-    const output = await llm.complete({ systemPrompt: rewritePrompt, userPrompt: JSON.stringify({ history: history.reverse(), question: input.question }), timeoutMs: limits.timeoutMs, maxOutputTokens: limits.maxOutputTokens, onMetrics: limits.onMetrics, signal: AbortSignal.timeout(limits.timeoutMs), responseFormat: "json" });
+    output = await llm.complete({ systemPrompt: rewritePrompt, userPrompt: JSON.stringify({ history: history.reverse(), question: input.question }), timeoutMs: limits.timeoutMs, maxOutputTokens: limits.maxOutputTokens, onMetrics: limits.onMetrics, signal: AbortSignal.timeout(limits.timeoutMs), responseFormat: "json" });
+  } catch {
+    throw new DependencyUnavailableError("Tạm thời chưa xử lý được câu hỏi tiếp nối. Bạn vui lòng thử lại.");
+  }
+  try {
     const parsed = JSON.parse(output) as { question?: unknown; clarify?: boolean };
     if (!parsed.clarify && typeof parsed.question === "string" && parsed.question.trim() && parsed.question.length <= input.question.length + limits.chars) {
       const named = documentSubjects(parsed.question);
@@ -132,7 +140,7 @@ export async function resolveConversation(
         const letters = Array.from(summaryName(subject));
         return letters.length > 0 && new RegExp(`\\b${letters.join("\\s*")}\\b`, "u").test(plain);
       });
-      return { question: parsed.question.trim(), context: explicitlyChanged ? undefined : context };
+      return { question: parsed.question.trim(), context: explicitlyChanged ? undefined : context, historySourceIds: [...historySources] };
     }
   } catch { /* Ask for clarification when resolution fails, without guessing a source. */ }
   return { question: input.question, clarification };

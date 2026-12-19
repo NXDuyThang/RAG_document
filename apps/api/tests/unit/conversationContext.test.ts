@@ -28,14 +28,15 @@ test("bounds history and ignores other owners, sessions and expired turns before
     { ...base, user_id: "another-user", answer: "OTHER OWNER" },
     { ...base, session_id: "other-session", answer: "OTHER SESSION" },
     { ...base, expires_at: new Date(0), answer: "EXPIRED" },
-    { ...base, answer: "TOO LARGE".repeat(100) },
+    { ...base, status: "COMPLETED", answer_document_ids: [documentId], answer: "TOO LARGE".repeat(100) },
     base,
   ]);
-  expect((await f.run()).question).toBe("Giải thích vì sao bầu trời xanh.");
+  jest.spyOn(f.repository, "findAuthorizedDocuments").mockResolvedValue([{ id: documentId, title: "Quy trình" }]);
+  expect((await f.run("Ý thứ hai là gì?")).question).toBe("Giải thích vì sao bầu trời xanh.");
   const prompt = f.llm.complete.mock.calls[0]![0].userPrompt;
   expect(JSON.parse(prompt).history.some((entry: { answer_truncated?: boolean }) => entry.answer_truncated)).toBe(true);
   expect(prompt).toContain("TOO LARGE");
-  expect(prompt).not.toMatch(/OTHER OWNER|OTHER SESSION|EXPIRED/u);
+  expect(prompt).not.toMatch(/OTHER OWNER|OTHER SESSION|EXPIRED|Do tán xạ ánh sáng/u);
   expect(f.chats.findRecentBySession).toHaveBeenCalledWith(user.id, "session", 2);
 });
 
@@ -53,7 +54,7 @@ test.each(['{"clarify":true}', "invalid-json", '{"question":""}'])("asks for cla
 test("releases the old source filter when a follow-up explicitly names a new document", async () => {
   const f = fixture([{ ...base, status: "COMPLETED", answer_document_ids: [documentId], conversation_context: { query: "Tóm tắt A", document_ids: [documentId] } }], '{"question":"Tóm tắt tài liệu baocao"}');
   jest.spyOn(f.repository, "findAuthorizedDocuments").mockResolvedValue([{ id: documentId, title: "A" }]);
-  expect(await f.run("Còn báo cáo thì sao?")).toEqual({ question: "Tóm tắt tài liệu baocao", context: undefined });
+  expect(await f.run("Còn báo cáo thì sao?")).toEqual({ question: "Tóm tắt tài liệu baocao", context: undefined, historySourceIds: [documentId] });
 });
 
 test("does not interpret nằm in a category count as the fifth document", async () => {

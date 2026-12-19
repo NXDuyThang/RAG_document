@@ -55,6 +55,15 @@ test("extracts DOCX text with a decompression limit", async () => {
   expect((await f.query().attach("files", await docx("x".repeat(10000)), { filename: "lon.docx", contentType: mime })).status).toBe(413);
 });
 
+test("withholds code from an attachment answer even when the model supplies a real source", async () => {
+  const f = fixture();
+  f.complete.mockResolvedValueOnce(JSON.stringify({ answer: "print('generated code')", source_ids: [1] }));
+  const result = await f.text();
+  expect(result.status).toBe(503);
+  expect(JSON.stringify(result.body)).not.toContain("generated code");
+  expect(f.complete.mock.calls[0]![0].systemPrompt).toContain("Không tạo, viết lại");
+});
+
 test("accepts long questions for an attachment up to the multipart field size limit", async () => {
   const f = fixture();
   const query = (question: string) => request(f.app).post(endpoint).set("Authorization", "Bearer valid")

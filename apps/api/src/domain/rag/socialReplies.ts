@@ -1,16 +1,21 @@
 import { normalizeMetadata } from "./metadataQuestions";
 
-type SocialIntent = "GREETING" | "THANKS" | "GOODBYE" | "HELP" | "WELLBEING" | "ACKNOWLEDGEMENT" | "APOLOGY";
+export const socialIntents = ["GREETING", "THANKS", "GOODBYE", "HELP", "WELLBEING", "ACKNOWLEDGEMENT", "APOLOGY"] as const;
+export type SocialIntent = typeof socialIntents[number];
 
 const replies: Record<SocialIntent, string> = {
-  GREETING: "Xin chào! Tôi là trợ lý tra cứu tài liệu nội bộ. Tôi có thể giúp gì cho bạn?",
-  THANKS: "Rất vui được hỗ trợ bạn! Bạn còn cần tôi giúp gì về tài liệu không?",
-  GOODBYE: "Tạm biệt bạn! Khi cần tra cứu tài liệu, bạn cứ quay lại nhé.",
-  HELP: "Tôi có thể giúp bạn tìm tài liệu, đọc và tóm tắt nội dung, so sánh nhiều tài liệu và xem các quan hệ đã được xác nhận trong phạm vi bạn được phép truy cập. Bạn muốn tôi giúp gì?",
-  WELLBEING: "Cảm ơn bạn đã hỏi thăm! Tôi luôn sẵn sàng hỗ trợ. Tôi có thể giúp gì cho bạn?",
-  ACKNOWLEDGEMENT: "Bạn còn cần tôi giúp gì về tài liệu không?",
-  APOLOGY: "Không sao bạn nhé! Tôi có thể giúp gì cho bạn?",
+  GREETING: "Mình đây! Bạn muốn tra cứu gì trong tài liệu nội bộ?",
+  THANKS: "Rất vui được hỗ trợ bạn!",
+  GOODBYE: "Hẹn gặp lại bạn!",
+  HELP: "Mình có thể giúp bạn tìm, giải thích và tóm tắt tài liệu nội bộ bạn được phép xem.",
+  WELLBEING: "Cảm ơn bạn đã hỏi thăm! Mình sẵn sàng giúp bạn tra cứu.",
+  ACKNOWLEDGEMENT: "Bạn còn cần mình giúp gì về tài liệu không?",
+  APOLOGY: "Không sao bạn nhé! Mình có thể giúp gì?",
 };
+
+export function socialResponse(intent: SocialIntent): string {
+  return replies[intent];
+}
 
 const patterns: Array<[SocialIntent, RegExp]> = [
   ["GREETING", /^(?:(?:xin )?chao(?: buoi (?:sang|trua|chieu|toi))?|hi|hello|hey|alo|good (?:morning|afternoon|evening))(?: (?:ban|anh chi|anh|chi|em|bot|ai|tro ly|there))?(?: (?:oi|nhe|a|nha))?$/u],

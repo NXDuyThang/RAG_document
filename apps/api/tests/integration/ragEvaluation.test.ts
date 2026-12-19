@@ -7,7 +7,7 @@ import type { RagFilters } from "../../src/domain/rag/types";
 type Alias = "A" | "B" | "C" | "missing";
 interface Expected {
   intent?: QueryIntent; status: string; sources: Alias[];
-  model: "none" | "general" | "rag" | "summary" | "retrieval_only";
+  model: "none" | "rag" | "summary" | "retrieval_only";
   http?: number; total?: number; listed?: Alias[]; table?: boolean; clarify?: boolean; answerContains?: string;
 }
 interface Scenario {
@@ -17,9 +17,9 @@ interface Scenario {
   revokeAfterHistory?: boolean; newSession?: boolean; rewriteQuestion?: string; expected?: Partial<Expected>;
   titles?: { A: string; B: string; C?: string }; codes?: { A: string; B: string; C?: string }; failHistory?: boolean;
 }
-interface Group { name: string; scope?: Alias; titles?: { A: string; B: string; C?: string }; codes?: { A: string; B: string; C?: string }; expected: Expected; cases: Scenario[] }
+interface Group { name: string; scope?: Alias; setup?: Scenario["setup"]; titles?: { A: string; B: string; C?: string }; codes?: { A: string; B: string; C?: string }; expected: Expected; cases: Scenario[] }
 const groups = dataset.groups as Group[];
-const cases = groups.flatMap((group) => group.cases.map((row) => ({ ...row, group: group.name, titles: row.titles ?? group.titles, codes: row.codes ?? group.codes, scope: row.scope ?? group.scope, expected: { ...group.expected, ...row.expected } })));
+const cases = groups.flatMap((group) => group.cases.map((row) => ({ ...row, group: group.name, titles: row.titles ?? group.titles, codes: row.codes ?? group.codes, scope: row.scope ?? group.scope, setup: row.setup ?? group.setup, expected: { ...group.expected, ...row.expected } })));
 
 describe("RAG context dataset v1", () => {
   let log: jest.SpyInstance;
@@ -51,12 +51,11 @@ describe("RAG context dataset v1", () => {
     let readingHistory = true;
     f.llm.complete.mockImplementation(async (input) => {
       if (readingHistory && row.failHistory) return JSON.stringify({ status: "NO_CONTEXT" });
-      if (input.systemPrompt.startsWith("Trả lời tự nhiên")) return JSON.stringify({ status: "ANSWERED", answer: "Câu trả lời kiến thức phổ thông giả lập." });
       if (input.systemPrompt.startsWith("Diễn giải")) return JSON.stringify(row.rewriteQuestion ? { question: row.rewriteQuestion } : { clarify: true });
-      const titles = [...input.userPrompt.matchAll(/\[(C\d+)\]\nDOCUMENT_ID: ([^\n]+)\nCODE: [^\n]*\nTITLE: ([^\n]+)/gu)];
+      const titles = JSON.parse(input.userPrompt).CONTEXT as { citation_key: string; title: string }[];
       const table = input.systemPrompt.includes("Bắt buộc trình bày bảng Markdown");
-      const answer = table ? `| Tài liệu | Nội dung |\n| --- | --- |\n${titles.map((match) => `| ${match[3]} | Nội dung kiểm thử |`).join("\n")}` : titles.map((match) => `${match[3]}: Nội dung kiểm thử.`).join("\n");
-      return JSON.stringify({ status: "COMPLETED", answer, citation_keys: titles.map((match) => match[1]) });
+      const answer = table ? `| Tài liệu | Nội dung |\n| --- | --- |\n${titles.map((match) => `| ${match.title} | Nội dung kiểm thử |`).join("\n")}` : titles.map((match) => `${match.title}: Nội dung kiểm thử.`).join("\n");
+      return JSON.stringify({ status: "COMPLETED", answer, citation_keys: titles.map((match) => match.citation_key) });
     });
     const actor = row.actor ?? "userb";
     const token = actor === "admin" ? f.adminToken : actor === "usera" ? f.userAToken : f.userBToken;
@@ -102,19 +101,15 @@ describe("RAG context dataset v1", () => {
         expect(JSON.parse(rewrite.userPrompt).history).toHaveLength(row.history!.length);
       }
       const input = f.llm.complete.mock.calls.at(-1)![0];
-      if (row.expected.model === "general") {
-        expect(input.systemPrompt).toContain("kiến thức phổ thông");
-        expect(input.userPrompt).not.toMatch(/DOCUMENT_ID|CONTENT:|baocao|Nhân viên nộp/u);
-      } else {
-        expect(input.systemPrompt.includes("Tóm tắt riêng từng tài liệu")).toBe(row.expected.model === "summary");
-        for (const [alias, id] of Object.entries(ids)) expect(input.userPrompt.includes(`DOCUMENT_ID: ${id}\n`)).toBe(row.expected.sources.includes(alias as Alias));
-        if (row.expected.table !== undefined) expect(input.systemPrompt.includes("Bắt buộc trình bày bảng Markdown")).toBe(row.expected.table);
-      }
+      expect(input.systemPrompt.includes("Tóm tắt riêng từng tài liệu")).toBe(row.expected.model === "summary");
+      const supplied = (JSON.parse(input.userPrompt).CONTEXT as { title: string }[]).map((source) => source.title);
+      for (const alias of Object.keys(ids) as Alias[]) expect(supplied.includes(f.repository.documents.find((doc) => doc.id === ids[alias])?.title ?? "")).toBe(row.expected.sources.includes(alias));
+      if (row.expected.table !== undefined) expect(input.systemPrompt.includes("Bắt buộc trình bày bảng Markdown")).toBe(row.expected.table);
     }
     if (row.expected.model === "rag" || row.expected.model === "retrieval_only") expect(f.embeddings.embedBatch).toHaveBeenCalledTimes(1);
     else expect(f.embeddings.embedBatch).not.toHaveBeenCalled();
     if (row.expected.model === "summary") expect(read).toHaveBeenCalled();
-    if (row.expected.model === "none" || row.expected.model === "general") {
+    if (row.expected.model === "none") {
       expect(f.repository.candidateCalls).toHaveLength(0);
       expect(read).not.toHaveBeenCalled();
     }

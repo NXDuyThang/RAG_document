@@ -233,6 +233,7 @@ apps/api/src/domain/rag/elaborationFollowup.ts: grammar hẹp cho yêu cầu m�
 ## F07 — Trạng thái/timing/khôi phục phiên (2026-11-11)
 
 - `apps/api/src/domain/rag/RagTrace.ts`: duration theo request/route và callback stage, không nội dung; RagService/ReadOnlyDocumentAgent đo retrieval/context/model/planner/tools.
+- `apps/api/src/domain/rag/answerPolicy.ts` chứa system prompt dùng chung, kiểm tra mã sinh ra và mã trích dẫn, cùng ánh xạ trích dẫn trong câu sang thứ tự tài liệu nguồn của frontend.
 - `apps/api/src/interfaces/http/ragRoutes.ts`: JSON hoặc SSE theo Accept trên cùng POST có auth/schema/limit; stage/result/failure/heartbeat. `LlmProvider.ts`: allowlist native Ollama timing; `errorHandler.ts`: Retry-After cho concurrency 429; app.ts expose header qua CORS.
 - `apps/web/src/components/ragTransport.ts`: parser fetch SSE/JSON, stage label, terminal/error/Retry-After. `sessionRecovery.ts`: expiry redirect một lần, notice login, question draft owner/path/TTL. QuestionAnswerView/WorkspaceLayout/login/AccountIdentity dùng chung helper.
 - Tests mới `apps/api/tests/unit/{ragTrace,ragTransport,sessionRecovery}.test.ts`; mở rộng Ollama provider và integration documentAgent cho stage trước model, result sau ACL, revocation và busy/retry/auth/schema/anchor.
