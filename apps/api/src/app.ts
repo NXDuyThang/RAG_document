@@ -10,6 +10,8 @@ import { errorHandler } from "./common/middleware/errorHandler";
 import { AppError, NotFoundError } from "./common/errors/AppError";
 import { TooManyRequestsError } from "./common/errors/httpErrors";
 import { AuthService } from "./domain/auth/AuthService";
+import type { AuthSessionRepository } from "./domain/auth/authSessions";
+import { MongoAuthSessionRepository } from "./infrastructure/mongodb/authSessionRepository";
 import type { AdminAuthProvider, AuditRepository, DepartmentRepository, UserRepository } from "./domain/auth/types";
 import { createAuthRouter } from "./interfaces/http/authRoutes";
 import { getDatabase } from "./infrastructure/mongodb/connection";
@@ -79,7 +81,7 @@ import { createAuditRouter } from "./interfaces/http/auditRoutes";
 import { DocumentQuestionSuggestions } from "./domain/rag/DocumentQuestionSuggestions";
 import { createDocumentQuestionRouter } from "./interfaces/http/documentQuestionRoutes";
 
-export interface AppDependencies { users: UserRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; planner?: PlannerProviderSelection; generation?: GenerationProviderSelection; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; speechProvider?: SpeechProvider; loginLimit?: number; searchLimit?: number; ragLimit?: number; ttsLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number; defaultUserDepartmentName?: string }
+export interface AppDependencies { users: UserRepository; authSessions?: AuthSessionRepository; departments: DepartmentRepository; audits: AuditRepository; masterData: MasterDataRepository; documents?: DocumentRepository; recentlyOpened?: RecentlyOpenedRepository; bookmarks?: DocumentBookmarkRepository; publicDocumentShares?: PublicDocumentShareRepository; storage?: StorageService; processingQueue?: ProcessingQueue; processingService?: ProcessingService; processingRepository?: import("./domain/processing/types").ProcessingRepository; relations?: RelationRepository; searchRepository?: SearchRepository; embeddingProvider?: import("./infrastructure/ollama/EmbeddingProvider").EmbeddingProvider; chatRepository?: ChatRepository; ragLlmProvider?: LlmProvider; planner?: PlannerProviderSelection; generation?: GenerationProviderSelection; historyRepository?: ChatHistoryRepository; feedbackRepository?: FeedbackRepository; metricsRepository?: MetricsRepository; adminAuthProvider?: AdminAuthProvider; previewConverter?: PdfRenditionConverter; speechProvider?: SpeechProvider; loginLimit?: number; searchLimit?: number; ragLimit?: number; ttsLimit?: number; jwtSecret?: string; jwtTtl?: string; jwtTtlSeconds?: number; bcryptRounds?: number; defaultUserDepartmentName?: string }
 
 export function createApp(dependencies: AppDependencies, plannerEnabled = env.RAG_SEMANTIC_PLANNER_ENABLED, apiRateLimit = env.API_RATE_LIMIT_PER_MINUTE): Express {
   const app = express();
@@ -124,7 +126,7 @@ export function createApp(dependencies: AppDependencies, plannerEnabled = env.RA
     jwtTtlSeconds: dependencies.jwtTtlSeconds ?? parseDurationSeconds(env.JWT_ACCESS_TTL),
     bcryptRounds: dependencies.bcryptRounds ?? env.BCRYPT_ROUNDS,
     defaultUserDepartmentName: dependencies.defaultUserDepartmentName ?? env.NKS_DEFAULT_USER_DEPARTMENT_NAME,
-  }, dependencies.adminAuthProvider);
+  }, dependencies.adminAuthProvider, dependencies.authSessions);
   app.get("/api/v1/health", (_req, res) => { const body: HealthResponse = { status: "ok", timestamp: new Date().toISOString() }; res.json(body); });
   app.use("/api/v1", createAuditRouter(service, dependencies.audits, dependencies.users));
   app.locals.stopDocumentQuestions = async () => {};
@@ -211,6 +213,7 @@ summaryQueue.registerHandler((job) => summaryService.process(job.documentId));
 const speechProvider = createDocumentAudioProvider(env);
 export const defaultRepositories = {
   users: new MongoUserRepository(db),
+  authSessions: new MongoAuthSessionRepository(db),
   departments: new MongoDepartmentRepository(db.collection("departments")),
   audits: new MongoAuditRepository(db.collection("audit_logs")),
   masterData,

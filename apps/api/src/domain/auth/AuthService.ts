@@ -6,18 +6,22 @@ import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { BulkUsersResponse, Role, UserStatus } from "@document-rag/contracts";
 import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import { toUserDto } from "./types";
+import { InMemoryAuthSessions, type AuthSessionRepository } from "./authSessions";
 import type { AdminAuthProvider, AuditRepository, DepartmentRepository, ExternalAccountProfile, ExternalCccdUpdate, ExternalProfileUpdate, UserListFilter, UserRecord, UserRepository } from "./types";
 
 export interface AuthConfig { jwtSecret: string; jwtTtl: string; jwtTtlSeconds: number; bcryptRounds: number; defaultUserDepartmentName?: string }
 export interface CreateUserInput { username: string; password: string; display_name: string; email?: string; role: Role; department_id?: string }
 export interface UpdateUserInput { display_name?: string; email?: string | null; role?: Role; department_id?: string | null; password?: string }
 
+const renewWithinMs = SESSION_IDLE_TIMEOUT_MS + 30_000;
+
 export class AuthService {
   private readonly dummyHash: string;
   private readonly externalSessions = new Map<string, { accessToken: string; profile: ExternalAccountProfile; expiresAt: number }>();
-  private readonly sessionActivity = new Map<string, number>();
-  constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig, private readonly adminAuthProvider?: AdminAuthProvider) {
+  private readonly accessTokenSeconds: number;
+  constructor(private readonly users: UserRepository, private readonly departments: DepartmentRepository, private readonly audits: AuditRepository, private readonly config: AuthConfig, private readonly adminAuthProvider?: AdminAuthProvider, private readonly sessions: AuthSessionRepository = new InMemoryAuthSessions()) {
     this.dummyHash = bcrypt.hashSync("timing-only-password", config.bcryptRounds);
+    this.accessTokenSeconds = Math.max(config.jwtTtlSeconds, Math.ceil((SESSION_IDLE_TIMEOUT_MS + 60_000) / 1000));
   }
 
   async login(username: string, password: string, requestId: string): Promise<{ token: string; expiresIn: number; user: UserRecord; externalProfile?: ExternalAccountProfile }> {
@@ -65,34 +69,46 @@ export class AuthService {
       externalProfile = safeProfile;
     }
     const sessionId = randomUUID();
-    const token = jwt.sign({ role: current.role, token_version: current.token_version, idle_session: true, ...(current.department_id ? { department_id: current.department_id } : {}) }, this.config.jwtSecret, { subject: current.id, expiresIn: this.config.jwtTtl as jwt.SignOptions["expiresIn"], jwtid: sessionId });
     await this.audits.write({ actor_user_id: current.id, action: "LOGIN_SUCCESS", resource_type: "USER", resource_id: current.id, request_id: requestId, outcome: "SUCCESS", created_at: now });
-    const issuedAt = Date.now();
-    this.sessionActivity.set(sessionId, issuedAt);
-    const absoluteDeadline = issuedAt + this.config.jwtTtlSeconds * 1000;
-    const prune = () => {
-      const remaining = Math.min(absoluteDeadline, (this.sessionActivity.get(sessionId) ?? 0) + SESSION_IDLE_TIMEOUT_MS) - Date.now();
-      if (remaining <= 0) this.sessionActivity.delete(sessionId);
-      else setTimeout(prune, remaining).unref();
-    };
-    prune();
-    return { token, expiresIn: this.config.jwtTtlSeconds, user: current, externalProfile };
+    await this.sessions.create(sessionId, new Date(Date.now() + SESSION_IDLE_TIMEOUT_MS));
+    return { token: this.issueAccessToken(current, sessionId), expiresIn: this.accessTokenSeconds, user: current, externalProfile };
   }
 
-  async authenticate(token: string, activityAgeMs?: number): Promise<UserRecord> {
+  private issueAccessToken(user: UserRecord, sessionId: string): string {
+    return jwt.sign({ role: user.role, token_version: user.token_version, idle_session: true, ...(user.department_id ? { department_id: user.department_id } : {}) },
+      this.config.jwtSecret, { subject: user.id, expiresIn: this.accessTokenSeconds, jwtid: sessionId });
+  }
+
+  private async readAccessToken(token: string): Promise<{ user: UserRecord; claims: JwtPayload }> {
     let claims: JwtPayload;
     try { const decoded = jwt.verify(token, this.config.jwtSecret); if (typeof decoded === "string") throw new Error("invalid claims"); claims = decoded; }
     catch { throw new UnauthenticatedError(); }
     if (!claims.sub || typeof claims.token_version !== "number") throw new UnauthenticatedError();
     const user = await this.users.findById(claims.sub);
     if (!user || user.status !== "ACTIVE" || user.token_version !== claims.token_version) throw new UnauthenticatedError();
-    if (claims.idle_session === true) {
-      const now = Date.now();
-      const lastActivity = claims.jti ? this.sessionActivity.get(claims.jti) : undefined;
-      if (!claims.jti || lastActivity === undefined || now - lastActivity >= SESSION_IDLE_TIMEOUT_MS) throw new UnauthenticatedError();
-      if (activityAgeMs !== undefined) this.sessionActivity.set(claims.jti, Math.max(lastActivity, now - activityAgeMs));
-    }
+    return { user, claims };
+  }
+
+  async authenticate(token: string): Promise<UserRecord> {
+    const { user, claims } = await this.readAccessToken(token);
+    if (claims.idle_session === true && (!claims.jti || !await this.sessions.isActive(claims.jti, new Date(Date.now())))) throw new UnauthenticatedError();
     return user;
+  }
+
+  async recordActivity(token: string, activityAgeMs: number) {
+    const { user, claims } = await this.readAccessToken(token);
+    if (claims.idle_session !== true) return;
+    const now = Date.now();
+    const expiresAt = new Date(now + SESSION_IDLE_TIMEOUT_MS - activityAgeMs);
+    if (!claims.jti || !await this.sessions.extend(claims.jti, new Date(now), expiresAt)) throw new UnauthenticatedError();
+    if (typeof claims.exp === "number" && claims.exp * 1000 - now <= renewWithinMs) {
+      return { access_token: this.issueAccessToken(user, claims.jti), token_type: "Bearer" as const, expires_in: this.accessTokenSeconds };
+    }
+  }
+
+  async logout(token: string): Promise<void> {
+    const { claims } = await this.readAccessToken(token);
+    if (claims.idle_session === true && claims.jti) await this.sessions.revoke(claims.jti);
   }
 
   requireAdmin(user: UserRecord): void { if (user.role !== "ADMIN") throw new ForbiddenError(); }

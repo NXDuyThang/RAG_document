@@ -6,9 +6,9 @@ Triển khai lại API và Web để áp dụng cửa sổ diễn giải riêng 
 
 ## Phiên đăng nhập theo hoạt động
 
-Đặt `JWT_ACCESS_TTL=8h` ở môi trường triển khai thay cho `15m`, rồi triển khai đồng thời API và Web. Đây là giới hạn tuyệt đối của JWT. Web và API dùng ngưỡng 5 phút không hoạt động. Sau triển khai, đăng nhập lại để nhận JWT có quản lý thời gian không hoạt động. JWT cấp trước cập nhật tiếp tục hết hạn theo thời điểm đã ký.
+Triển khai API và Web cùng phiên bản. API tự tạo TTL index cho collection `auth_sessions` khi chạy. Các phiên cũ dùng bộ nhớ có thể cần đăng nhập lại một lần sau triển khai. Các phiên tạo sau cập nhật dùng chung hạn bất hoạt trong MongoDB qua các tiến trình API.
 
-Mốc hoạt động phía API nằm trong RAM theo mã phiên JWT. Khởi động lại API yêu cầu đăng nhập lại đối với phiên đã quản lý. Nếu triển khai nhiều instance, định tuyến request của phiên tới cùng instance. Client API dùng phiên đăng nhập cần gửi `POST /auth/session/activity` khi có thao tác người dùng.
+`JWT_ACCESS_TTL=8h` trong cấu hình mẫu là thời hạn từng JWT, với mức tối thiểu 6 phút. Client gửi `POST /auth/session/activity` khi người dùng thao tác và dùng JWT mới nếu nhận `200`. Nhận `204` khi phiên còn hạn và JWT chưa cần thay. Sau 5 phút bất hoạt, phiên trả `401`. Nút Đăng xuất gửi `POST /auth/session/logout` để thu hồi phiên hiện tại.
 
 ## Hỏi đáp tự nhiên
 

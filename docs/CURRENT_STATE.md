@@ -1,5 +1,11 @@
 # Current State
 
+## Gia hạn phiên theo hoạt động
+
+Khi người dùng đang thao tác, API gia hạn mốc bất hoạt và cấp JWT mới trước khi JWT hiện tại hết hạn. Mốc bất hoạt vẫn là 5 phút. `JWT_ACCESS_TTL` là thời hạn của từng JWT trong phiên. MongoDB giữ hạn bất hoạt qua các tiến trình API. Nút **Đăng xuất** thu hồi phiên hiện tại và Web vẫn giữ nháp hỏi đáp trong luồng hết phiên như trước.
+
+Lint, typecheck, production build, 1.505 unit test và 753 integration test đã đạt. Chrome với API mô phỏng xác nhận phiên hoạt động vượt hạn JWT ban đầu, dùng JWT mới khi hỏi đáp, tự hết phiên sau 5 phút bất hoạt và gửi thu hồi khi người dùng bấm **Đăng xuất**.
+
 ## Chỉnh sửa chia sẻ đang hoạt động trong Admin
 
 Trang **Quản lý chia sẻ** có nút **Chỉnh sửa** trên các hàng **Đang hoạt động**. Admin có thể cập nhật quyền tải bản gốc, quyền âm thanh và thời hạn trong hộp thoại dùng lại cấu hình đã lưu. Cập nhật giữ URL, giữ mốc hết hạn khi không sửa thời hạn và yêu cầu xác nhận công khai. Backend cập nhật đúng ID liên kết, từ chối liên kết đã hết hiệu lực hoặc bị thay thế trong lúc chỉnh sửa.
@@ -32,7 +38,7 @@ Nút Chuyển tài khoản dùng Lucian #037, hiển thị avatar và tên đang
 
 Trang đăng nhập dùng các ô nhãn nổi, nút hiện mật khẩu và trạng thái gửi của Lucian #403. Nút câu hỏi gợi ý giữ màu chữ rõ khi rê chuột hoặc nhận tiêu điểm bàn phím trong cả giao diện sáng và tối.
 
-Web tự đăng xuất sau 5 phút không hoạt động. API kiểm tra cùng ngưỡng trên JWT mới và nhận cập nhật khi có tương tác. `JWT_ACCESS_TTL=8h` là giới hạn tuyệt đối trong cấu hình mẫu. Đăng nhập lại sau cập nhật để nhận phiên mới. Khi hết phiên, nháp câu hỏi có thể khôi phục sau khi đăng nhập lại đúng tài khoản.
+Web tự đăng xuất sau 5 phút không hoạt động. Khi hết phiên, nháp câu hỏi có thể khôi phục sau khi đăng nhập lại đúng tài khoản. Xem mục **Gia hạn phiên theo hoạt động** về cách JWT được cấp lại hiện nay.
 
 Lint, typecheck, 1.499 unit test, 733 integration test và production build đã đạt. Chrome với API mô phỏng kiểm tra đăng nhập, hiển thị mật khẩu bằng bàn phím, giao diện 375 px, chế độ giảm chuyển động, câu hỏi sáng/tối và luồng vượt 15 phút khi có hoạt động rồi hết phiên sau 5 phút bất hoạt.
 

@@ -488,7 +488,7 @@ paths:
       tags: [Auth]
       operationId: recordSessionActivity
       summary: Cập nhật hoạt động gần nhất của phiên hiện tại
-      description: Gọi khi có tương tác người dùng. Phiên đã bất hoạt 5 phút hoặc có JWT hết hạn trả 401. Các request nền thông thường không gia hạn phiên. Gửi lại hoạt động cũ không lùi mốc hoạt động của phiên.
+      description: Gọi khi có tương tác người dùng. Phiên đang hoạt động nhận JWT mới khi JWT hiện tại gần hết hạn. Phiên bất hoạt 5 phút, đã bị thu hồi hoặc có JWT hết hạn trả 401. Request nền không gia hạn phiên.
       requestBody:
         required: true
         content:
@@ -504,6 +504,21 @@ paths:
                   maximum: 299999
                   description: Thời gian từ tương tác gần nhất tới lúc gửi request, tính bằng mili giây.
       responses:
+        '200':
+          description: Đã ghi nhận hoạt động và cấp JWT mới cho cùng phiên.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [access_token, token_type, expires_in]
+                    properties:
+                      access_token: { type: string }
+                      token_type: { type: string, enum: [Bearer] }
+                      expires_in: { type: integer, minimum: 360 }
         '204':
           description: Đã ghi nhận hoạt động
         '400':
@@ -513,12 +528,22 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /auth/session/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutSession
+      summary: Thu hồi phiên hiện tại theo mã phiên của JWT
+      responses:
+        '204': { description: Đã thu hồi phiên hiện tại }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
   /auth/profile:
     get:
       tags: [Auth]
       operationId: getNksProfile
       summary: Làm mới hồ sơ của phiên NKS hiện tại
-      description: Access token NKS chỉ tồn tại trong phiên backend và không được trả cho client. Tài khoản LOCAL hoặc phiên NKS không còn ở backend không thể dùng endpoint này.
+      description: Access token NKS chỉ tồn tại trong phiên backend. Phiên riêng của NKS hết hạn trả 409 NKS_SESSION_EXPIRED và phiên nội bộ tiếp tục theo hạn bất hoạt.
       responses:
         '200':
           description: Hồ sơ NKS đã lọc

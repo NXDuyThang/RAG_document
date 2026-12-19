@@ -2,7 +2,7 @@
 
 ## Thời hạn phiên
 
-API kiểm tra chữ ký, hạn JWT, trạng thái tài khoản và `token_version` trước khi ghi nhận hoạt động. JWT mới gắn với một mốc hoạt động riêng ở API và không thể gia hạn sau 5 phút bất hoạt. Request chỉ ghi nhận độ trễ tính từ thao tác gần nhất, không ghi nội dung tương tác hoặc JWT vào log. Giới hạn tuyệt đối lấy từ `JWT_ACCESS_TTL`.
+API kiểm tra chữ ký, hạn JWT, `ACTIVE`, `token_version` và phiên server theo `jti`. Chỉ báo hoạt động hợp lệ trên phiên còn hạn mới gia hạn cửa sổ bất hoạt. API dùng cập nhật MongoDB có điều kiện để hoạt động đến muộn không khôi phục phiên đã hết hạn hoặc bị thu hồi. `JWT_ACCESS_TTL` là tuổi thọ của từng JWT. Gần hết hạn, API có thể trả JWT mới cho cùng phiên qua phản hồi `no-store`. Không ghi JWT hoặc nội dung tương tác vào log. Các request nền thông thường không gia hạn phiên. Đăng xuất xóa phiên hiện tại và đổi mật khẩu, khóa tài khoản hoặc thay quyền vẫn áp dụng `token_version`.
 
 ## Bảo vệ lớp HTTP
 

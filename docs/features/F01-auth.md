@@ -4,7 +4,7 @@
 
 - Form đăng nhập dùng Lucian #403 cho ô nhập, nút hiển thị mật khẩu và trạng thái chờ/xác thực sai. Tài khoản đã ghi nhớ vẫn dùng luồng chọn tài khoản trên cùng form.
 - Web tự đăng xuất sau 5 phút kể từ thao tác gần nhất bằng chuột, bàn phím, cuộn hoặc chạm. Lưu mốc theo tab để tải lại trang không kéo dài phiên. Request nền không được tính là hoạt động. Luồng hết phiên giữ đường dẫn quay lại và nháp hỏi đáp theo quy tắc F07.
-- `POST /auth/session/activity` ghi nhận thao tác gần nhất bằng JWT của phiên. API từ chối phiên mới đã bất hoạt 5 phút dù JWT vẫn còn hạn. `JWT_ACCESS_TTL` là giới hạn tuyệt đối, mẫu triển khai dùng 8 giờ.
+- `POST /auth/session/activity` ghi nhận thao tác gần nhất bằng JWT của phiên. Khi JWT gần hết hạn, API trả JWT mới cho cùng phiên và Web dùng JWT mới cho các yêu cầu tiếp theo. API từ chối phiên đã bất hoạt 5 phút dù JWT vẫn còn hạn. Phiên lưu trong MongoDB để các tiến trình API kiểm tra cùng hạn. `JWT_ACCESS_TTL` đặt hạn của từng JWT và áp dụng tối thiểu 6 phút để có khoảng cấp lại trước hạn bất hoạt.
 
 ### Cập nhật giao diện — 2026-12-05
 
@@ -38,7 +38,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 - Sau login NKS trả `access_token`, backend gọi `POST /api/nks/user` bằng token đó để lấy hồ sơ hiện hành theo contract tham chiếu trong `bansaoprofile`. Token NKS không được trả cho frontend, lưu MongoDB hoặc ghi log. NKS từ chối login/profile thì không phát JWT nội bộ; NKS chấp nhận thì bản ghi local được đồng bộ `auth_source=NKS`, `status=ACTIVE` và tên hiển thị.
 - Admin không được khóa/mở riêng bản ghi `auth_source=NKS`; API trả `409` và UI hiển thị `NKS quản lý`. Điều này loại bỏ trạng thái khóa/mở local có thể mâu thuẫn với khả năng đăng nhập tại nguồn. Việc đồng bộ xảy ra tại ranh giới đăng nhập; chưa có contract quản trị account hàng loạt từ NKS.
 - Admin liệt kê, tạo, xem, cập nhật và khóa/mở khóa tài khoản LOCAL.
-- Người dùng NKS xem/làm mới hồ sơ, cập nhật thông tin cá nhân, avatar, CCCD và đổi mật khẩu qua backend. Trang hồ sơ hiển thị số/ngày/nơi cấp cùng ảnh hai mặt CCCD khi NKS cung cấp; editor Canvas chỉ áp dụng cho avatar, còn CCCD dùng chọn ảnh gốc thông thường. Frontend chỉ giữ JWT nội bộ; access token NKS được giữ trong bộ nhớ backend đến khi JWT hết hạn hoặc mật khẩu được đổi.
+- Người dùng NKS xem/làm mới hồ sơ, cập nhật thông tin cá nhân, avatar, CCCD và đổi mật khẩu qua backend. Trang hồ sơ hiển thị số/ngày/nơi cấp cùng ảnh hai mặt CCCD khi NKS cung cấp; editor Canvas chỉ áp dụng cho avatar, còn CCCD dùng chọn ảnh gốc thông thường. Frontend chỉ giữ JWT nội bộ. Access token NKS được quản lý riêng trong bộ nhớ backend.
 - Sau khi tài khoản LOCAL bị khóa, token đã cấp không còn dùng được.
 - Mật khẩu ban đầu phải đổi được qua luồng Admin cập nhật hoặc luồng đổi mật khẩu nếu được bổ sung vào hợp đồng sau; Demo 1 không có quên mật khẩu qua email.
 
@@ -47,6 +47,7 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 - `POST /auth/login`
 - `GET /auth/me`
 - `POST /auth/session/activity`
+- `POST /auth/session/logout`
 - `GET|PATCH /auth/profile`
 - `PATCH /auth/profile/password`
 - `PATCH /auth/profile/avatar`
@@ -68,7 +69,7 @@ Không thêm `/register`. Request/response, mã trạng thái và schema phải 
 - Không trả `password_hash`, `token_version` hoặc dữ liệu secret trong DTO.
 - Login response có `account_profile` đã lọc gồm display name/avatar và các trường profile cơ bản nếu NKS cung cấp, nhưng không trả số/ảnh CCCD. `GET /auth/profile` đã xác thực mới trả `id_number`, `id_date`, `id_place`, `cccd_front_url`, `cccd_back_url`; driver NKS ưu tiên `User Info`, fallback `data`/login response và chỉ nhận URL ảnh HTTP(S). URL media tương đối được ghép bằng `NKS_ACCOUNT_MEDIA_BASE_URL`. Driver local dùng tên MongoDB và avatar null. Header mở trang `/profile`; tài khoản NKS có thể làm mới và cập nhật hồ sơ tại đây.
 - UX đổi mật khẩu hỗ trợ sinh mật khẩu mạnh bằng Web Crypto, tạo lại và copy theo thao tác người dùng; mật khẩu không được lưu trong browser storage. Mật khẩu hiện tại được trim hai đầu, còn mọi khoảng trắng trong mật khẩu mới/xác nhận được loại trước khi validate và gửi NKS.
-- Các endpoint `/auth/profile*` chỉ nhận JWT hợp lệ của record `auth_source=NKS` và phiên NKS còn tồn tại ở backend. Token NKS không được đưa vào DTO, log hoặc MongoDB. API restart hoặc chuyển request sang instance khác làm mất phiên ngoài và yêu cầu đăng nhập lại; triển khai nhiều instance phải dùng sticky session hoặc một session store mã hóa được quyết định riêng.
+- Các endpoint `/auth/profile*` chỉ nhận JWT hợp lệ của record `auth_source=NKS` và phiên NKS còn tồn tại ở backend. Token NKS không được đưa vào DTO, log hoặc MongoDB. Nếu phiên riêng của NKS không còn, trang hồ sơ nhận `409 NKS_SESSION_EXPIRED`. Phiên nội bộ vẫn sử dụng hạn bất hoạt riêng.
 - Avatar/ảnh CCCD chỉ nhận data URI JPEG, PNG hoặc WebP; từng ảnh bị giới hạn chính xác theo decoded bytes bằng `NKS_PROFILE_IMAGE_MAX_BYTES`. Đổi mật khẩu thành công xóa phiên NKS, tăng `token_version` và thu hồi JWT hiện tại.
 - Editor avatar xuất JPEG vuông 512 px. Hai mặt CCCD gửi Data URI ảnh gốc JPEG/PNG/WebP, vẫn chịu giới hạn backend và phải gửi đủ hai mặt theo contract NKS. CCCD và metadata CCCD không được lưu trong `sessionStorage`; browser chỉ giữ display name/avatar phục vụ header.
 - Login sai username và sai password trả cùng một thông báo chung.

@@ -6,6 +6,7 @@ import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import { buildLoginUrl, currentProtectedDestination, workspaceDestination } from "./authNavigation";
 import { expireSession, readSessionActivity, tokenNavigationRole } from "./sessionRecovery";
 import { watchSessionActivity } from "./watchSessionActivity";
+import { workspaceApiBase, workspaceSessionFetch } from "./workspaceSessionFetch";
 
 // These pages redirect on the server. Their destination performs the session check.
 const redirectOnlyPaths = new Set(["/search", "/history", "/admin/search", "/admin/history"]);
@@ -16,6 +17,7 @@ export default function WorkspaceEntry({ children }: { children: ReactNode }) {
     ? null
     : currentProtectedDestination({ pathname, search: "", hash: "" });
   const [readyPath, setReadyPath] = useState<string | null>(null);
+  const inWorkspace = Boolean(protectedPath);
 
   useEffect(() => {
     if (!protectedPath) {
@@ -45,7 +47,17 @@ export default function WorkspaceEntry({ children }: { children: ReactNode }) {
     }
     setReadyPath(protectedPath);
   }, [protectedPath]);
-  useEffect(watchSessionActivity, []);
+  useEffect(() => {
+    if (!inWorkspace) return;
+    const originalFetch = window.fetch;
+    const sessionFetch = workspaceSessionFetch(originalFetch.bind(window), () => sessionStorage.getItem("access_token"), expireSession, new URL(workspaceApiBase, window.location.href), window.location.href);
+    window.fetch = sessionFetch;
+    const stopWatching = watchSessionActivity();
+    return () => {
+      stopWatching?.();
+      if (window.fetch === sessionFetch) window.fetch = originalFetch;
+    };
+  }, [inWorkspace]);
 
   return !protectedPath || readyPath === protectedPath ? children : null;
 }

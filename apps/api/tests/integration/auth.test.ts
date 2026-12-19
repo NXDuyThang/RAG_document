@@ -3,8 +3,9 @@ import jwt from "jsonwebtoken";
 import request from "supertest";
 import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
 import { createApp } from "../../src/app";
-import { DependencyUnavailableError } from "../../src/common/errors/httpErrors";
+import { DependencyUnavailableError, UnauthenticatedError } from "../../src/common/errors/httpErrors";
 import type { AdminAuthProvider, UserRecord } from "../../src/domain/auth/types";
+import { InMemoryAuthSessions } from "../../src/domain/auth/authSessions";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 
@@ -13,7 +14,7 @@ const departmentId = "64b000000000000000000001";
 const adminId = "64a000000000000000000001";
 const userId = "64a000000000000000000002";
 
-async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, defaultUserDepartmentName = "Tài chính", ttl = { jwtTtl: "15m", jwtTtlSeconds: 900 }) {
+async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, defaultUserDepartmentName = "Tài chính", ttl = { jwtTtl: "15m", jwtTtlSeconds: 900 }, authSessions?: InMemoryAuthSessions) {
   const now = new Date("2026-08-17T00:00:00.000Z");
   const records: UserRecord[] = [
     { id: adminId, username: "admin", password_hash: await bcrypt.hash("AdminPass123!", 4), display_name: "Admin", role: "ADMIN", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now },
@@ -21,7 +22,7 @@ async function fixture(loginLimit = 20, adminAuthProvider?: AdminAuthProvider, d
     { id: "64a000000000000000000003", username: "locked", password_hash: await bcrypt.hash("LockedPass123!", 4), display_name: "Locked", role: "USER", department_id: departmentId, status: "LOCKED", token_version: 1, created_at: now, updated_at: now },
   ];
   const users = new InMemoryUsers(records); const audits = new InMemoryAudits();
-  const app = createApp({ users, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, ...ttl, bcryptRounds: 4, defaultUserDepartmentName });
+  const app = createApp({ users, authSessions, departments: new InMemoryDepartments([departmentId]), audits, masterData: new InMemoryMasterData(), adminAuthProvider, loginLimit, jwtSecret: secret, ...ttl, bcryptRounds: 4, defaultUserDepartmentName });
   return { app, users, audits };
 }
 
@@ -75,6 +76,58 @@ describe("F01 authentication and user management", () => {
     const decoded = jwt.verify(response.body.data.access_token, secret) as jwt.JwtPayload;
     expect(decoded).toEqual(expect.objectContaining({ sub: adminId, role: "ADMIN", token_version: 0, jti: expect.any(String), iat: expect.any(Number), exp: expect.any(Number) }));
     expect(JSON.stringify(audits.entries)).not.toContain("AdminPass123!"); expect(JSON.stringify(audits.entries)).not.toContain(response.body.data.access_token);
+  });
+
+  it("renews the same active session across API processes and beyond successive signed token deadlines", async () => {
+    const sessions = new InMemoryAuthSessions();
+    const { app } = await fixture(20, undefined, undefined, undefined, sessions);
+    const other = (await fixture(20, undefined, undefined, undefined, sessions)).app;
+    const startedAt = Math.floor(Date.now() / 1000) * 1000;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(startedAt);
+    try {
+      const first = (await login(app, "regular", "UserPass123!")).body.data.access_token as string;
+      let current = first;
+      const activity = (age = 0) => request(other).post("/api/v1/auth/session/activity").set("authorization", `Bearer ${current}`).send({ activity_age_ms: age });
+      const me = (token = current) => request(other).get("/api/v1/auth/me").set("authorization", `Bearer ${token}`);
+      for (const minute of [4, 8, 10, 14, 18, 20, 24, 28]) {
+        clock.mockReturnValue(startedAt + minute * 60_000);
+        const response = await activity();
+        if ([10, 20].includes(minute)) {
+          expect(response.status).toBe(200);
+          expect(response.headers["cache-control"]).toBe("no-store");
+          const renewed = response.body.data.access_token as string;
+          expect(jwt.decode(renewed)).toMatchObject({ jti: (jwt.decode(first) as jwt.JwtPayload).jti, sub: userId, token_version: 0 });
+          expect((jwt.decode(renewed) as jwt.JwtPayload).exp).toBeGreaterThan((jwt.decode(current) as jwt.JwtPayload).exp!);
+          current = renewed;
+        } else expect(response.status).toBe(204);
+        expect((await me()).status).toBe(200);
+      }
+      expect((await me(first)).status).toBe(401);
+      clock.mockReturnValue(startedAt + 32 * 60_000);
+      expect((await me()).status).toBe(200);
+      clock.mockReturnValue(startedAt + 33 * 60_000);
+      expect((await activity()).status).toBe(401);
+      expect((await me()).status).toBe(401);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("keeps JWT coverage through the idle window with a short configured TTL and revokes the entire session on logout", async () => {
+    const { app } = await fixture(20, undefined, undefined, { jwtTtl: "2m", jwtTtlSeconds: 120 });
+    const startedAt = Math.floor(Date.now() / 1000) * 1000;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(startedAt);
+    try {
+      const initial = (await login(app, "regular", "UserPass123!")).body.data;
+      expect(initial.expires_in).toBe(360);
+      clock.mockReturnValue(startedAt + 4 * 60_000);
+      const renewed = await request(app).post("/api/v1/auth/session/activity").set("authorization", `Bearer ${initial.access_token}`).send({ activity_age_ms: 0 });
+      expect(renewed.status).toBe(200);
+      const logout = await request(app).post("/api/v1/auth/session/logout").set("authorization", `Bearer ${renewed.body.data.access_token}`);
+      expect(logout.status).toBe(204);
+      for (const token of [initial.access_token, renewed.body.data.access_token]) {
+        expect((await request(app).get("/api/v1/auth/me").set("authorization", `Bearer ${token}`)).status).toBe(401);
+        expect((await request(app).post("/api/v1/auth/session/activity").set("authorization", `Bearer ${token}`).send({ activity_age_ms: 0 })).status).toBe(401);
+      }
+    } finally { clock.mockRestore(); }
   });
 
   it("checks MongoDB credentials first and falls back to NKS only when they do not match", async () => {
@@ -190,6 +243,11 @@ describe("F01 authentication and user management", () => {
     const current = await request(app).get("/api/v1/auth/profile").set(headers);
     expect(current.status).toBe(200); expect(current.body.data).toMatchObject({ display_name: "NKS User", phone: "0900", id_number: "001", id_date: "2024-01-01", id_place: "Cục CSQLHC", cccd_front_url: "https://data.nks.vn/storage/front.jpg", cccd_back_url: "https://data.nks.vn/storage/back.jpg" });
     expect(JSON.stringify(current.body)).not.toContain("upstream-secret");
+    jest.mocked(provider.getProfile!).mockRejectedValueOnce(new UnauthenticatedError("Phiên NKS đã hết hạn"));
+    const expiredUpstream = await request(app).get("/api/v1/auth/profile").set(headers);
+    expect(expiredUpstream.status).toBe(409);
+    expect(expiredUpstream.body.error.code).toBe("NKS_SESSION_EXPIRED");
+    expect((await request(app).get("/api/v1/auth/me").set(headers)).status).toBe(200);
 
     const updated = await request(app).patch("/api/v1/auth/profile").set(headers).send({ firstname: "Tên", lastname: "Mới" });
     expect(updated.status).toBe(200); expect(updated.body.data.display_name).toBe("Tên mới");

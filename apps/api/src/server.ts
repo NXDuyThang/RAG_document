@@ -6,6 +6,7 @@ import { startProcessingWorker } from "./infrastructure/queue/ProcessingWorker";
 async function start(): Promise<void> {
   await connectDatabase();
   await defaultRepositories.users.ensureIndexes();
+  await defaultRepositories.authSessions.ensureIndexes();
   await defaultRepositories.audits.ensureIndexes();
   await defaultRepositories.masterData.ensureIndexes();
   await defaultRepositories.documents.ensureIndexes();

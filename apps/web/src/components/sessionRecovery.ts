@@ -8,10 +8,19 @@ const draftKey = "document.qa.draft";
 const draftTtlMs = 15 * 60 * 1000;
 let redirecting = false;
 
-function readTokenClaims(token: string): { sub?: unknown; role?: unknown } {
+function readTokenClaims(token: string): { sub?: unknown; role?: unknown; jti?: unknown; exp?: unknown; token_version?: unknown } {
   try {
     return JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) ?? {};
   } catch { return {}; }
+}
+
+export function renewedAccessToken(previous: string, candidate: string): boolean {
+  const before = readTokenClaims(previous);
+  const after = readTokenClaims(candidate);
+  return typeof before.sub === "string" && before.sub === after.sub
+    && typeof before.jti === "string" && before.jti === after.jti
+    && before.token_version === after.token_version
+    && typeof before.exp === "number" && typeof after.exp === "number" && after.exp > before.exp;
 }
 
 export function tokenOwner(token: string): string | null {

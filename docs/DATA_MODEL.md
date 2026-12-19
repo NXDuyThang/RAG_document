@@ -2,7 +2,7 @@
 
 ## Mốc hoạt động phiên
 
-Mốc hoạt động của JWT mới được lưu trong RAM của tiến trình API theo `jti`. Bản ghi hết hạn sau 5 phút không hoạt động hoặc khi chạm giới hạn tuyệt đối của JWT. Trình duyệt lưu mốc hoạt động gần nhất trong `sessionStorage` theo tab. Dữ liệu phiên không đi qua MongoDB.
+Collection `auth_sessions` lưu `_id` kiểu chuỗi, trùng `jti` do server cấp, và `expires_at` kiểu Date, bằng thời điểm thao tác gần nhất đã ghi nhận cộng 5 phút. TTL index `{ expires_at: 1 }` với `expireAfterSeconds: 0` dọn bản ghi cũ. Truy vấn luôn tự loại bản ghi quá hạn, kể cả trước khi TTL dọn. Cập nhật có điều kiện chỉ kéo dài bản ghi còn hạn và thao tác đăng xuất xóa bản ghi theo `jti`. Trình duyệt lưu mốc hoạt động gần nhất trong `sessionStorage` theo tab. Collection không lưu JWT, mật khẩu hoặc token NKS.
 
 ## Thùng rác, theo dõi, phản hồi — 2026-12-14
 

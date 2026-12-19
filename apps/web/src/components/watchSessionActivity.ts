@@ -1,20 +1,24 @@
 import { SESSION_IDLE_TIMEOUT_MS } from "@document-rag/contracts";
-import { expireSession, readSessionActivity, startSessionActivity } from "./sessionRecovery";
+import type { SessionActivityResponse } from "@document-rag/contracts";
+import { expireSession, readSessionActivity, renewedAccessToken, startSessionActivity } from "./sessionRecovery";
+import { workspaceApiBase } from "./workspaceSessionFetch";
 
-const interactionEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
+const interactionEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "click"] as const;
 const heartbeatInterval = 15_000;
 
 export function watchSessionActivity(): (() => void) | undefined {
   const storage = window.sessionStorage;
-  const token = storage.getItem("access_token");
-  if (!token) return;
-  const apiBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
-  let lastActivity = readSessionActivity(storage) ?? startSessionActivity(storage);
+  const firstToken = storage.getItem("access_token");
+  if (!firstToken) return;
+  let token = firstToken;
+  const rememberedActivity = readSessionActivity(storage);
+  let lastActivity = rememberedActivity ?? startSessionActivity(storage);
   let lastPersistedActivity = lastActivity;
-  let lastSentActivity = lastActivity;
+  let confirmedActivity = rememberedActivity === null ? lastActivity : lastActivity - 1;
   let lastSentAt = 0;
   let idleTimer: number | undefined;
   let heartbeatTimer: number | undefined;
+  let sending = false;
   let stopped = false;
   const stillCurrent = () => !stopped && storage.getItem("access_token") === token;
 
@@ -30,20 +34,40 @@ export function watchSessionActivity(): (() => void) | undefined {
     return true;
   }
 
-  function sendActivity() {
+  async function sendActivity() {
     window.clearTimeout(heartbeatTimer);
     heartbeatTimer = undefined;
-    if (!stillCurrent() || lastActivity === lastSentActivity || !checkIdle()) return;
+    if (sending || !stillCurrent() || lastActivity <= confirmedActivity || !checkIdle()) return;
     lastSentAt = Date.now();
-    lastSentActivity = lastActivity;
-    void fetch(`${apiBase}/auth/session/activity`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ activity_age_ms: lastSentAt - lastActivity }),
-      keepalive: true,
-    }).then(response => {
-      if (response.status === 401 && stillCurrent()) expireSession();
-    }).catch(() => { /* A later interaction can send the next update. */ });
+    const activity = lastActivity;
+    sending = true;
+    try {
+      const response = await fetch(`${workspaceApiBase}/auth/session/activity`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ activity_age_ms: Math.max(0, lastSentAt - activity) }),
+        keepalive: true, signal: AbortSignal.timeout(heartbeatInterval),
+      });
+      if (!stillCurrent()) return;
+      if (response.status === 401) { expireSession(); return; }
+      if (!response.ok) return;
+      if (response.status === 200) {
+        const { data } = await response.json() as SessionActivityResponse;
+        if (!stillCurrent() || !checkIdle()) return;
+        if (typeof data?.access_token !== "string" || !renewedAccessToken(token, data.access_token)) return;
+        storage.setItem("access_token", data.access_token);
+        token = data.access_token;
+      }
+      confirmedActivity = activity;
+    } catch { /* Retry a pending interaction while it is still within the idle window. */ }
+    finally { sending = false; scheduleActivity(); }
+  }
+
+  function scheduleActivity() {
+    if (!stillCurrent() || sending || heartbeatTimer !== undefined || lastActivity <= confirmedActivity) return;
+    const delay = heartbeatInterval - (Date.now() - lastSentAt);
+    if (delay <= 0) void sendActivity();
+    else heartbeatTimer = window.setTimeout(sendActivity, delay);
   }
 
   function recordActivity(event: Event) {
@@ -56,18 +80,14 @@ export function watchSessionActivity(): (() => void) | undefined {
     // A single timestamp write per second is enough. The timer checks the live deadline.
     if (now - lastPersistedActivity >= 1000) lastPersistedActivity = startSessionActivity(storage, now);
     lastActivity = now;
-    if (heartbeatTimer === undefined) {
-      const delay = heartbeatInterval - (now - lastSentAt);
-      if (delay <= 0) sendActivity();
-      else heartbeatTimer = window.setTimeout(sendActivity, delay);
-    }
+    scheduleActivity();
   }
 
   // Persist the final interaction before a reload or a full-page navigation.
   function persistActivity() {
     if (!stillCurrent()) return;
     startSessionActivity(storage, lastActivity);
-    sendActivity();
+    void sendActivity();
   }
 
   if (!checkIdle()) return;
@@ -75,6 +95,7 @@ export function watchSessionActivity(): (() => void) | undefined {
   document.addEventListener("visibilitychange", checkIdle);
   window.addEventListener("pageshow", checkIdle);
   window.addEventListener("pagehide", persistActivity);
+  scheduleActivity();
   return () => {
     stopped = true;
     window.clearTimeout(idleTimer);

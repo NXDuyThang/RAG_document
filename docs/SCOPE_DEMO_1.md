@@ -1,5 +1,9 @@
 # Phạm vi Demo 1
 
+### Duy trì phiên khi người dùng thao tác
+
+Phiên nội bộ tiếp tục hoạt động khi người dùng thao tác trên hệ thống. API cấp JWT mới trước khi JWT hiện tại hết hạn, dùng cùng mã phiên. Phiên tự hết hạn sau 5 phút bất hoạt. Đăng xuất chủ động, khóa tài khoản và thay đổi phiên bản token tiếp tục thu hồi quyền truy cập. Xem F01.
+
 ### Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
 
 Tab Hỏi đáp của từng tài liệu khôi phục cuộc trò chuyện đang dùng khi tải lại trang, chuyển mục hoặc mở lại tài liệu trong cùng trình duyệt và tài khoản. Bước diễn giải truy vấn có bộ lọc một tài liệu dùng tối đa 10 lượt và 12.000 ký tự lịch sử theo mặc định. Hỏi đáp chung dùng giới hạn riêng. Xem F07.

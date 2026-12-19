@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import AnimatedIcon, { type AnimatedIconName } from "./AnimatedIcon";
 import AccountIdentity, { clearAccountProfile } from "./AccountIdentity";
-import { clearQuestionDraft, clearSessionActivity, expireSession } from "./sessionRecovery";
+import { clearQuestionDraft, clearSessionActivity } from "./sessionRecovery";
+import { workspaceApiBase } from "./workspaceSessionFetch";
 import ThemeControl from "./ThemeControl";
 import NotificationCenter from "./NotificationCenter";
 
@@ -39,6 +40,7 @@ const adminNavigation: typeof userNavigation = [
 
 export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, pageActions, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
   const navigation = admin ? adminNavigation : userNavigation;
@@ -54,17 +56,21 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
     document.addEventListener("keydown", dismiss);
     return () => document.removeEventListener("keydown", dismiss);
   }, [menuOpen]);
-  useEffect(() => {
-    const originalFetch = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await originalFetch(...args);
-      const url = args[0] instanceof Request ? args[0].url : String(args[0]);
-      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
-      if (response.status === 401 && url.startsWith(`${apiBase}/`) && !url.endsWith("/auth/session/activity")) expireSession();
-      return response;
-    };
-    return () => { window.fetch = originalFetch; };
-  }, []);
+  async function logout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    const token = sessionStorage.getItem("access_token");
+    try {
+      if (token) await fetch(`${workspaceApiBase}/auth/session/logout`, {
+        method: "POST", headers: { authorization: `Bearer ${token}` }, keepalive: true, signal: AbortSignal.timeout(3000),
+      });
+    } catch { /* Clear browser credentials even if the API is unreachable. */ }
+    clearQuestionDraft(sessionStorage);
+    sessionStorage.removeItem("access_token");
+    clearSessionActivity(sessionStorage);
+    clearAccountProfile();
+    window.location.href = "/";
+  }
 
   return <div className="dark-theme workspace">
     <a className="workspace-skip" href="#workspace-content">Chuyển đến nội dung</a>
@@ -93,7 +99,7 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
           </Link>)}
         </nav>
         <div className="workspace-sidebar-footer">
-          <button type="button" className="workspace-logout" onClick={() => { clearQuestionDraft(sessionStorage); sessionStorage.removeItem("access_token"); clearSessionActivity(sessionStorage); clearAccountProfile(); window.location.href = "/"; }}><AnimatedIcon name="logout" size={18} />Đăng xuất</button>
+          <button type="button" className="workspace-logout" onClick={() => void logout()} disabled={loggingOut}><AnimatedIcon name="logout" size={18} />{loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}</button>
         </div>
       </div>
     </aside>
