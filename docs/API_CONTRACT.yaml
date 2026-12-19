@@ -332,11 +332,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [expected_updated_at, title, category_id, department_id, access_level]
+              required: [expected_updated_at, title, document_code, category_id, department_id, access_level]
               properties:
                 expected_updated_at: { type: string, format: date-time }
                 title: { type: string, minLength: 1, maxLength: 300 }
-                document_code: { type: string, maxLength: 100 }
+                document_code: { type: string, minLength: 1, maxLength: 100, pattern: '\S' }
                 description: { type: string, maxLength: 2000 }
                 category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
                 department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
@@ -1078,11 +1078,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [file, title, category_id, department_id, access_level]
+              required: [file, title, document_code, category_id, department_id, access_level]
               properties:
                 file: { type: string, format: binary, description: PDF/DOC/DOCX/XLS/XLSX hoặc TXT/MD UTF-8 theo giới hạn cấu hình }
                 title: { type: string, minLength: 1, maxLength: 300 }
-                document_code: { type: string, maxLength: 100 }
+                document_code: { type: string, minLength: 1, maxLength: 100, pattern: '\S' }
                 description: { type: string, maxLength: 2000 }
                 category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
                 department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
@@ -1279,6 +1279,7 @@ paths:
               required:
                 - file
                 - title
+                - document_code
                 - category_id
                 - department_id
                 - access_level
@@ -1290,7 +1291,9 @@ paths:
                   format: binary
                 document_code:
                   type: string
+                  minLength: 1
                   maxLength: 100
+                  pattern: '\S'
                 title:
                   type: string
                   minLength: 1

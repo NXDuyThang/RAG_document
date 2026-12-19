@@ -1,5 +1,11 @@
 # F03 — Quản lý vòng đời tài liệu
 
+## Trường bắt buộc khi tải và gửi tài liệu
+
+Admin tải trực tiếp và tài khoản gửi mới hoặc gửi lại để duyệt phải cung cấp tên, mã tài liệu, danh mục và phòng ban phụ trách. API từ chối tên hoặc mã rỗng sau khi bỏ khoảng trắng đầu cuối. Mô tả và các trường tùy chọn vẫn theo luồng hiện có.
+
+Hộp thoại gửi mới của User chọn phòng ban đang hoạt động theo `/auth/me`. Với Admin, mặc định chọn phòng Tài chính trong danh sách phòng ban đang hoạt động. Người dùng có thể đổi phòng ban trước khi gửi. Nếu phòng mặc định không khả dụng, ô này để trống để chọn. Khi sửa hoặc gửi lại bản cũ, lấy phòng ban từ bản gửi nếu còn hoạt động.
+
 ## Bản đọc của bộ Lam Hải
 
 Tab Nội dung của User và Admin dùng kiểu trình bày riêng cho mã `LH-01` đến `LH-26`. Bản đọc bỏ khối giới thiệu do giao diện tạo ở đầu và giữ các nút chọn sheet. Tiêu đề được in đậm, tiêu đề mục gạch chân nhẹ, đoạn có nhãn ghi chú hoặc lưu ý được in nghiêng, và bảng có tiêu đề rõ cùng vùng cuộn ngang trên màn hình hẹp. Văn bản trích xuất, trang nguồn, mã đối chiếu khi tìm kiếm và bản gốc giữ nguyên.

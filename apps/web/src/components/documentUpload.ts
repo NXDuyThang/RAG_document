@@ -1,3 +1,9 @@
+export function financeUploadDepartmentId(departments: readonly { id: string; name: string }[]): string {
+  return departments.find(department => (
+    department.name.trim().normalize("NFC").toLocaleLowerCase("vi").replace(/^phòng\s+/u, "") === "tài chính"
+  ))?.id ?? "";
+}
+
 /** Upload bytes once; a failed response must leave the form available for correction. */
 export function requestDocumentUpload(
   url: string, token: string, form: FormData, progress: (percent: number) => void,

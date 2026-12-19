@@ -10,7 +10,7 @@ import { AuthService } from "../../domain/auth/AuthService";
 import { DocumentService } from "../../domain/documents/DocumentService";
 import { toDocumentDto } from "../../domain/documents/types";
 import { authenticate, requireAdmin } from "./authMiddleware";
-import { adminDocumentUpload, schemas, validate } from "./validation";
+import { adminDocumentUpload, resubmitDocument, schemas, validate } from "./validation";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import { ConflictError, DependencyUnavailableError } from "../../common/errors/httpErrors";
 import { PayloadTooLargeError, UnsupportedMediaTypeError } from "../../common/errors/httpErrors";
@@ -61,7 +61,7 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
   });
   router.post("/document-submissions/:documentId/resubmit", logged, submissionLimiter, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), multipart, async (req, res, next) => {
     try {
-      const parsed = schemas.editSubmission.safeParse(req.body);
+      const parsed = resubmitDocument.safeParse(req.body);
       if (!parsed.success) throw new ValidationError("Request validation failed", parsed.error.issues.map(issue => ({ path: issue.path.join("."), message: issue.message })));
       const { expected_updated_at, ...input } = parsed.data;
       const replacement = req.file ? { temporary_path: req.file.path, mime_type: req.file.mimetype, original_file_name: decodeMultipartFilename(req.file.originalname) } : undefined;

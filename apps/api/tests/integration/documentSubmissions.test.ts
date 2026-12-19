@@ -60,16 +60,17 @@ async function rejectedFixture() {
   const rejected = await f.action(uploaded.body.data.id, "review", f.adminToken, { expected_updated_at: uploaded.body.data.updated_at, decision: "REJECTED", reason: "Bổ sung thông tin" });
   expect(rejected.status).toBe(200);
   const d = rejected.body.data;
-  const resend = (token: string | null = f.userToken, expected = d.updated_at) => {
+  const resend = (token: string | null = f.userToken, expected = d.updated_at, code = "SUB01") => {
     const req = request(f.app).post(`/api/v1/document-submissions/${d.id}/resubmit`);
     if (token) req.set("authorization", `Bearer ${token}`);
-    return req.field("expected_updated_at", expected).field("title", "Đã bổ sung").field("category_id", category).field("department_id", department).field("access_level", "PUBLIC");
+    return req.field("expected_updated_at", expected).field("title", "Đã bổ sung").field("document_code", code).field("category_id", category).field("department_id", department).field("access_level", "PUBLIC");
   };
   return { ...f, d, resend };
 }
 
 test("owner edits and resubmits rejected document, preserving review history and identity without processing", async () => {
   const f = await rejectedFixture(); const original = f.documents.records[0]!.storage_key;
+  expect((await f.resend(f.userToken, f.d.updated_at, "   ")).status).toBe(400);
   const r = await f.resend(); expect(r.status).toBe(200); expect(r.body.data.id).toBe(f.d.id);
   expect(r.body.data.status).toBe("PENDING_REVIEW"); expect(r.body.data.version).toBe("v1");
   expect(r.body.data.review_reason).toBeNull(); expect(r.body.data.submission_history.map((e: {action:string})=>e.action)).toEqual(["REJECTED", "RESUBMITTED"]);
@@ -97,7 +98,7 @@ test("resubmit validates authentication, ownership, current state, input and mis
   expect((await f.resend(f.userToken,new Date(0).toISOString())).status).toBe(409);
   expect((await f.resend().field("status","READY")).status).toBe(400);
   expect((await f.resend().attach("file",Buffer.from("fake"),{filename:"bad.pdf",contentType:"application/pdf"})).status).toBe(415);
-  expect((await request(f.app).post("/api/v1/document-submissions/64c000000000000000000099/resubmit").set("authorization",`Bearer ${f.userToken}`).field("expected_updated_at",f.d.updated_at).field("title","Test").field("category_id",category).field("department_id",department).field("access_level","PUBLIC")).status).toBe(404);
+  expect((await request(f.app).post("/api/v1/document-submissions/64c000000000000000000099/resubmit").set("authorization",`Bearer ${f.userToken}`).field("expected_updated_at",f.d.updated_at).field("title","Test").field("document_code","SUB-MISSING").field("category_id",category).field("department_id",department).field("access_level","PUBLIC")).status).toBe(404);
   expect(f.files.size).toBe(1); expect(f.queue.enqueue).not.toHaveBeenCalled();
 });
 
@@ -230,10 +231,26 @@ test("an approved upload's owner cannot bypass current ACL through submission do
 
 test("oversized uploads, spoofed actor/status and inactive master metadata are rejected", async () => {
   const f = await fixture(); expect((await f.upload(f.userToken, Buffer.alloc(1001))).status).toBe(413);
-  const send = (extra: string, value: string, categoryId = category) => request(f.app).post("/api/v1/document-submissions").set("authorization", `Bearer ${f.userToken}`).field("title", "Demo").field("category_id", categoryId).field("department_id", department).field("access_level", "PUBLIC").field(extra, value).attach("file", content, { filename: "demo.pdf", contentType: "application/pdf" });
+  const send = (extra: string, value: string, categoryId = category) => request(f.app).post("/api/v1/document-submissions").set("authorization", `Bearer ${f.userToken}`).field("title", "Demo").field("document_code", "SUB-DEMO").field("category_id", categoryId).field("department_id", department).field("access_level", "PUBLIC").field(extra, value).attach("file", content, { filename: "demo.pdf", contentType: "application/pdf" });
   expect((await send("status", "READY")).status).toBe(400); expect((await send("created_by", f.admin.id)).status).toBe(400);
   expect((await send("description", "Demo", "64d000000000000000000099")).status).toBe(400);
   expect(f.files.size).toBe(0);
+});
+
+test("requires all four metadata fields for a new submission and rejects a whitespace-only code", async () => {
+  const f = await fixture();
+  const required = { title: "Synthetic document", document_code: "SUB01", category_id: category, department_id: department };
+  const submit = (fields: Record<string, string>) => request(f.app).post("/api/v1/document-submissions")
+    .set("authorization", `Bearer ${f.userToken}`).field(fields).field("access_level", "PUBLIC")
+    .attach("file", content, { filename: "demo.pdf", contentType: "application/pdf" });
+  for (const name of Object.keys(required)) {
+    const fields = Object.fromEntries(Object.entries(required).filter(([key]) => key !== name));
+    const result = await submit(fields);
+    expect(result.status).toBe(400);
+    expect(result.body.error.details).toEqual(expect.arrayContaining([expect.objectContaining({ path: name })]));
+  }
+  expect((await submit({ ...required, document_code: "   " })).status).toBe(400);
+  expect(f.storage.save).not.toHaveBeenCalled();
 });
 
 test("a session revoked during storage I/O cannot commit a submission and the new file is cleaned", async () => {

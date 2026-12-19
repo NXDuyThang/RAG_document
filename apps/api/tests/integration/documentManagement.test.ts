@@ -10,7 +10,7 @@ import type { UserRecord } from "../../src/domain/auth/types";
 import { InMemoryAudits, InMemoryDepartments, InMemoryUsers } from "../helpers/inMemoryAuth";
 import { InMemoryMasterData } from "../helpers/inMemoryMasterData";
 import { encodeDocxMediaRef } from "../../src/domain/processing/DocumentMedia";
-import { DependencyUnavailableError } from "../../src/common/errors/httpErrors";
+import { ConflictError, DependencyUnavailableError } from "../../src/common/errors/httpErrors";
 import { sign } from "jsonwebtoken";
 import { InMemoryProcessingQueue } from "../../src/infrastructure/queue/InMemoryProcessingQueue";
 import { ProcessingService } from "../../src/domain/processing/ProcessingService";
@@ -92,7 +92,7 @@ describe("F03 document lifecycle API", () => {
     const admin = { Authorization: "Bearer " + adminToken };
     const user = { Authorization: "Bearer " + userToken };
     const upload = (until: string) => request(app).post("/api/v1/documents").set(admin)
-      .field("title", "Validity").field("category_id", categoryId).field("department_id", departmentId)
+      .field("title", "Validity").field("document_code", "VALIDITY-TEST").field("category_id", categoryId).field("department_id", departmentId)
       .field("access_level", "PUBLIC").field("valid_from", "2024-02-29").field("valid_until", until)
       .attach("file", Buffer.from("%PDF-1.7 validity"), { filename: "valid.pdf", contentType: "application/pdf" });
     await upload("2024-02-28").expect(400);
@@ -143,7 +143,7 @@ describe("F03 document lifecycle API", () => {
     let finished!: () => void;
     const done = new Promise<void>((resolve) => { finished = resolve; });
     queue.registerHandler(async (job) => { try { await service.process(job.documentId); } finally { finished(); } });
-    const upload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Large background job").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 background"), { filename: "background.pdf", contentType: "application/pdf" });
+    const upload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Large background job").field("document_code", "BACKGROUND-TEST").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 background"), { filename: "background.pdf", contentType: "application/pdf" });
     const id = upload.body.data.id as string;
     expect(upload.status).toBe(201);
     const progress = await request(app).get(`/api/v1/documents/${id}`).set("Authorization", `Bearer ${adminToken}`);
@@ -166,7 +166,28 @@ describe("F03 document lifecycle API", () => {
     expect(userRead.body.data).not.toHaveProperty("processing_progress");
   });
   let logSpy: jest.SpyInstance; beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); }); afterEach(() => logSpy.mockRestore());
-  it("uploads a valid PDF as PENDING and rejects invalid metadata or role", async () => { const { app, adminToken, userToken } = await fixture(); const valid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Quy trình").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "demo.pdf", contentType: "application/pdf" }); expect(valid.status).toBe(201); expect(valid.body.data.status).toBe("PENDING"); const userUpload = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${userToken}`).field("title", "X").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(userUpload.status).toBe(403); const invalid = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "X").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "INVALID").attach("file", Buffer.from("%PDF-1.7"), { filename: "x.pdf", contentType: "application/pdf" }); expect(invalid.status).toBe(400); });
+  it("requires upload metadata before creating a document and respects the chosen active department", async () => {
+    const { app, documents, adminToken, userToken } = await fixture();
+    const required = { title: "Quy trình", document_code: "  DIRECT-TEST  ", category_id: categoryId, department_id: otherDepartmentId };
+    const upload = (fields: Record<string, string>, token: string | null = adminToken) => {
+      const submission = request(app).post("/api/v1/documents");
+      if (token) submission.set("Authorization", `Bearer ${token}`);
+      return submission.field(fields).field("access_level", "PUBLIC")
+        .attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "demo.pdf", contentType: "application/pdf" });
+    };
+    for (const name of Object.keys(required)) {
+      const fields = Object.fromEntries(Object.entries(required).filter(([key]) => key !== name));
+      const response = await upload(fields).expect(400);
+      expect(response.body.error.details).toEqual(expect.arrayContaining([expect.objectContaining({ path: name })]));
+    }
+    await upload({ ...required, document_code: "   " }).expect(400);
+    await upload(required, null).expect(401);
+    await upload(required, userToken).expect(403);
+    const response = await upload(required).expect(201);
+    expect(response.body.data).toMatchObject({ status: "PENDING", document_code: "DIRECT-TEST", department_id: otherDepartmentId });
+    jest.spyOn(documents, "create").mockRejectedValueOnce(new ConflictError("Duplicate document code"));
+    await upload(required).expect(409);
+  });
   it("records recently opened documents idempotently and reapplies current access", async () => {
     const { app, documents, adminToken, userToken } = await fixture();
     const now = new Date(); const base = { original_file_name: "recent.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, category_id: categoryId, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", created_at: now, updated_at: now };
@@ -234,7 +255,7 @@ describe("F03 document lifecycle API", () => {
     expect(denied.status).toBe(404); expect(JSON.stringify(denied.body)).not.toContain("bản tóm tắt");
     expect((await request(app).get(`/api/v1/documents/${record.id}`)).status).toBe(401);
   });
-  it("preserves a Vietnamese UTF-8 filename received through multipart", async () => { const { app, adminToken } = await fixture(); const response = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Người lái đò Sông Đà").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf", contentType: "application/pdf" }); expect(response.status).toBe(201); expect(response.body.data.original_file_name).toBe("NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf"); });
+  it("preserves a Vietnamese UTF-8 filename received through multipart", async () => { const { app, adminToken } = await fixture(); const response = await request(app).post("/api/v1/documents").set("Authorization", `Bearer ${adminToken}`).field("title", "Người lái đò Sông Đà").field("document_code", "UTF8-TEST").field("category_id", categoryId).field("department_id", departmentId).field("access_level", "PUBLIC").attach("file", Buffer.from("%PDF-1.7 demo"), { filename: "NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf", contentType: "application/pdf" }); expect(response.status).toBe(201); expect(response.body.data.original_file_name).toBe("NGƯỜI LÁI ĐÒ SÔNG ĐÀ.pdf"); });
   it("searches and filters document metadata without expanding document access", async () => {
     const { app, documents, userToken } = await fixture();
     const base = { original_file_name: "policy.pdf", storage_key: "key", file_type: "PDF" as const, mime_type: "application/pdf", file_size: 12, checksum_sha256: "filter", category_id: categoryId, allowed_department_ids: [] as string[], allowed_user_ids: [] as string[], status: "READY" as const, processing_attempts: 1, chunk_count: 1, created_by: "64a000000000000000000001", updated_at: new Date("2026-08-15T12:00:00.000Z") };

@@ -157,7 +157,7 @@ Chỉ mục: unique `{ code: 1 }`.
 ```ts
 {
   _id: ObjectId;
-  document_code?: string;       // mã nghiệp vụ như QT.TCHC.01
+  document_code?: string;       // bắt buộc khi tải/gửi mới hoặc gửi lại; dữ liệu cũ có thể thiếu mã
   validity?: { from: string | null; until: string | null } | null; // YYYY-MM-DD, gồm cả hai ngày theo giờ Việt Nam. Thiếu hoặc null khi chưa đặt.
   title: string;
   description?: string;

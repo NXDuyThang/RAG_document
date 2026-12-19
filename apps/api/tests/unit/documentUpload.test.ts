@@ -1,4 +1,11 @@
-import { requestDocumentUpload } from "../../../web/src/components/documentUpload";
+import { financeUploadDepartmentId, requestDocumentUpload } from "../../../web/src/components/documentUpload";
+
+test("selects Finance for Admin without falling back to a different department", () => {
+  const other = { id: "other", name: "Nhân sự" };
+  expect(financeUploadDepartmentId([other, { id: "finance", name: " Tài chính " }])).toBe("finance");
+  expect(financeUploadDepartmentId([{ id: "finance", name: "Phòng TÀI CHÍNH" }])).toBe("finance");
+  expect(financeUploadDepartmentId([other])).toBe("");
+});
 
 function fixture(status = 201, responseText = "") {
   const xhr = { status, responseText, upload: { onprogress: undefined as unknown }, open: jest.fn(), setRequestHeader: jest.fn(), send: jest.fn(), onload: undefined as unknown, onerror: undefined as unknown, onabort: undefined as unknown, ontimeout: undefined as unknown };

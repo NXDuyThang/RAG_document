@@ -6,7 +6,7 @@ import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import AnimatedIcon from "./AnimatedIcon";
 import DocumentReloadButton from "./DocumentReloadButton";
 import DocumentProcessingStatus from "./DocumentProcessingStatus";
-import { requestDocumentUpload } from "./documentUpload";
+import { financeUploadDepartmentId, requestDocumentUpload } from "./documentUpload";
 import { documentsChangedEvent, notifyDocumentsChanged } from "./documentEvents";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
@@ -23,7 +23,7 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
   const [rows, setRows] = useState<Submission[]>([]);
   const [categories, setCategories] = useState<Option[]>([]), [departments, setDepartments] = useState<Option[]>([]);
-  const [currentDepartmentId, setCurrentDepartmentId] = useState("");
+  const [currentAccount, setCurrentAccount] = useState<{ role: "ADMIN" | "USER"; department_id?: string | null }>();
   const [formDepartmentId, setFormDepartmentId] = useState<string | null>(null);
   const [page, setPage] = useState(1), [pages, setPages] = useState(0), [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState(admin ? "PENDING_REVIEW" : "");
@@ -65,7 +65,7 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
     if (admin) return;
     let active = true;
     void request("/auth/me").then(body => {
-      if (active) setCurrentDepartmentId(body.data?.role === "USER" ? body.data.department_id ?? "" : "");
+      if (active) setCurrentAccount(body.data);
     }).catch(() => { if (active) setError("Không tải được phòng ban hiện tại. Bạn có thể chọn phòng ban khi gửi tài liệu."); });
     return () => { active = false; };
   }, [admin, request]);
@@ -130,16 +130,20 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
       setMessage(decision === "APPROVED" ? "Đã duyệt. Hệ thống bắt đầu xử lý; tài liệu chỉ tham gia tìm kiếm và Hỏi đáp khi sẵn sàng." : "Đã từ chối; người gửi có thể xem lý do."); notifyDocumentsChanged(); await load(); setReviewing(null);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
+  const isNewOrResubmitting = !editing || editing.status === "REJECTED";
+  const defaultDepartmentId = currentAccount?.role === "ADMIN"
+    ? financeUploadDepartmentId(departments)
+    : departments.find(department => department.id === currentAccount?.department_id)?.id ?? "";
   const metadataForm = <form key={editing?.id ?? "new"} onSubmit={save} className="submission-form" aria-label={editing ? "Sửa tài liệu đã gửi" : "Gửi tài liệu"}>
     <fieldset disabled={busy}>
       <legend className="sr-only">Thông tin tài liệu</legend>
       <div className="submission-version-note"><span className="submission-version">{editing?.version ?? INITIAL_DOCUMENT_VERSION}</span><span>{editing?.status === "REJECTED" ? "Sửa thông tin hoặc thay tệp rồi gửi lại để Admin kiểm duyệt." : editing ? "Bạn đang chỉnh thông tin, tệp gốc được giữ nguyên." : "Bản đầu tiên được lưu tự động là v1."}</span></div>
       {editing?.status === "REJECTED" && <p className="submission-notice">Lý do từ chối: {editing.review_reason}</p>}
       <div className="submission-fields">
-        <label>Tên tài liệu<input name="title" required maxLength={300} defaultValue={editing?.title ?? ""} /></label>
-        <label>Mã tài liệu<input name="document_code" maxLength={100} defaultValue={editing?.document_code ?? ""} /></label>
+        <label>Tên tài liệu<input name="title" required pattern=".*\S.*" maxLength={300} defaultValue={editing?.title ?? ""} /></label>
+        <label>Mã tài liệu<input name="document_code" required={isNewOrResubmitting} pattern={isNewOrResubmitting ? ".*\\S.*" : undefined} maxLength={100} defaultValue={editing?.document_code ?? ""} /></label>
         <label>Danh mục<select name="category_id" required defaultValue={editing?.category_id ?? ""}><option value="" disabled>Chọn danh mục</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        <label>Phòng ban phụ trách<select name="department_id" required value={formDepartmentId ?? editing?.department_id ?? (departments.some(d => d.id === currentDepartmentId) ? currentDepartmentId : "")} onChange={event => setFormDepartmentId(event.target.value)}><option value="" disabled>Chọn phòng ban</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label>Phòng ban phụ trách<select name="department_id" required value={formDepartmentId ?? (editing ? departments.find(department => department.id === editing.department_id)?.id ?? "" : defaultDepartmentId)} onChange={event => setFormDepartmentId(event.target.value)}><option value="" disabled>Chọn phòng ban</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label>Phạm vi đề xuất<select name="access_level" defaultValue={editing?.access_level ?? "DEPARTMENT"}><option value="DEPARTMENT">Theo phòng ban</option><option value="PUBLIC">Công khai</option><option value="RESTRICTED">Hạn chế — người gửi</option></select></label>
         {(!editing || editing.status === "REJECTED") && <label className="submission-file-field">{editing ? "Thay tệp (không bắt buộc)" : "Tệp tài liệu"}<input name="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.md" required={!editing} /><small>{editing ? `Để trống để giữ tệp ${editing.original_file_name}. ` : ""}PDF, Word, Excel hoặc TXT/MD mã hóa UTF-8. Hệ thống kiểm tra định dạng và dung lượng khi gửi.</small></label>}
       </div>

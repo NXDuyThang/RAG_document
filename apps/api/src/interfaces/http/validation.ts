@@ -5,6 +5,7 @@ import { ValidationError } from "../../common/errors/AppError";
 import { env } from "../../config/env";
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid ObjectId");
+const requiredDocumentCode = z.string().trim().min(1).max(100);
 const username = z.string().trim().toLowerCase().min(3).max(64).regex(/^[a-z0-9._-]+$/);
 const password = z.string().min(8).max(128);
 const loginIdentifier = z.string().trim().toLowerCase().min(3).max(254).regex(/^\S+$/);
@@ -179,7 +180,7 @@ export const schemas = {
   editSubmission: z.strictObject({ expected_updated_at: z.iso.datetime(), title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional(), category_id: objectId, department_id: objectId, access_level: accessLevel }),
   reviewSubmission: z.strictObject({ expected_updated_at: z.iso.datetime(), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().trim().max(2000).optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional() }).refine(input => input.decision !== "REJECTED" || Boolean(input.reason), { message: "Cần ghi lý do từ chối", path: ["reason"] }),
   withdrawSubmission: z.strictObject({ expected_updated_at: z.iso.datetime() }),
-  uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
+  uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: requiredDocumentCode, description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
   updateDocument: z.strictObject({ validity: documentValidity.nullable().optional(), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), title: z.string().trim().min(1).max(300).optional(), description: z.string().trim().max(2000).nullable().optional().transform(v => v === "" ? undefined : v), category_id: objectId.optional(), department_id: objectId.optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional(), version: z.string().trim().max(50).nullable().optional().transform(v => v === "" ? undefined : v) }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   updateStructuredDocument: z.strictObject({ expected_revision: z.number().int().min(0), structured_document: structuredDocument }),
   documentSpeech: z.strictObject({ text: z.string().trim().min(1).max(env.DOCUMENT_AUDIO_MAX_INPUT_CHARS), voice_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/u).optional() }),
@@ -208,6 +209,8 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express { interface Request { validated?: unknown } }
 }
+export const resubmitDocument = schemas.editSubmission.extend({ document_code: requiredDocumentCode });
+
 export const adminDocumentUpload = schemas.uploadDocument.extend({
   valid_from: z.iso.date().optional(),
   valid_until: z.iso.date().optional()

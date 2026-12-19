@@ -21,7 +21,7 @@ import DocumentBookmarkButton from "../../../components/DocumentBookmarkButton";
 import DocumentShareDialog from "../../../components/DocumentShareDialog";
 import { useDocumentBookmarks } from "../../../components/documentBookmarks";
 import { notifyDocumentsChanged } from "../../../components/documentEvents";
-import { requestDocumentUpload } from "../../../components/documentUpload";
+import { financeUploadDepartmentId, requestDocumentUpload } from "../../../components/documentUpload";
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 interface Option { id: string; name: string; code: string }
 interface Document { validity?: import("@document-rag/contracts").DocumentValidity | null; id: string; title: string; status: string; processing_progress?: ProcessingProgressDto | null; document_code: string | null; original_file_name: string; file_type: string; file_size: number; category_id: string; department_id: string; updated_at: string; access_level: DocumentDto["access_level"] }
@@ -103,6 +103,7 @@ export default function AdminDocumentsPage() {
   const [uploadError, setUploadError] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [uploadDepartmentId, setUploadDepartmentId] = useState<string | null>(null);
   const [filters, setFilters] = useState<DocumentListFilterValues>(emptyDocumentListFilters);
   const searchInput = useRef<HTMLInputElement>(null);
   const applyDocumentFilters = (values: DocumentListFilterValues) => { setPage(1); setFilters(values); };
@@ -225,7 +226,7 @@ export default function AdminDocumentsPage() {
             <span className="admin-page-icon"><AnimatedIcon name="folder" size={25} /></span>
             <div><h1>Kho tài liệu</h1><p>Tìm, phân loại và quản lý tài liệu nội bộ.</p></div>
           </div>
-          <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setIsUploadOpen(true); }}>
+          <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setUploadDepartmentId(null); setIsUploadOpen(true); }}>
             <AnimatedIcon name="upload" size={19} />Tải tài liệu lên
           </button>
         </header>
@@ -310,16 +311,16 @@ export default function AdminDocumentsPage() {
               <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx,.txt,.md" required disabled={uploadProgress !== null} />
             </label>
             
-            <label>Tiêu đề tài liệu
-              <input name="title" type="text" required maxLength={300} disabled={uploadProgress !== null} placeholder="Nhập tiêu đề..." />
+            <label>Tên tài liệu
+              <input name="title" type="text" required pattern=".*\S.*" maxLength={300} disabled={uploadProgress !== null} placeholder="Nhập tên tài liệu..." />
             </label>
             
             <label>Mã tài liệu
-              <input name="document_code" type="text" maxLength={100} disabled={uploadProgress !== null} placeholder="Nhập mã tài liệu..." />
+              <input name="document_code" type="text" required pattern=".*\S.*" maxLength={100} disabled={uploadProgress !== null} placeholder="Nhập mã tài liệu..." />
             </label>
             
-            <label>Phòng ban quản lý
-              <select name="department_id" required defaultValue="" disabled={uploadProgress !== null}>
+            <label>Phòng ban phụ trách
+              <select name="department_id" required value={uploadDepartmentId ?? financeUploadDepartmentId(departments)} onChange={event => setUploadDepartmentId(event.target.value)} disabled={uploadProgress !== null}>
                 <option value="" disabled>Chọn phòng ban...</option>
                 {departments.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
               </select>

@@ -1,5 +1,11 @@
 # Current State
 
+## Thông tin bắt buộc khi tải tài liệu
+
+Tên, mã, danh mục và phòng ban phụ trách là bắt buộc khi tải trực tiếp, gửi mới hoặc gửi lại để duyệt. Cả form và API chặn tên hoặc mã chỉ gồm khoảng trắng. Hộp thoại mở với phòng ban đang hoạt động của User hoặc phòng Tài chính cho Admin. Có thể đổi phòng ban trước khi gửi. Nếu phòng mặc định không khả dụng, hộp thoại để trống để chọn.
+
+Chrome với API mô phỏng xác nhận cả hai vai trò có thể đổi phòng ban và gửi lựa chọn mới. Lint, typecheck, 1.496 unit test và build đạt. Bản kiểm tra tách riêng gồm commit nền và thay đổi upload đạt 745 integration test. Lần chạy trên workspace có một ca Hỏi đáp ngoài phạm vi thay đổi này không đạt.
+
 ## Hỏi đáp theo phạm vi tài liệu nội bộ
 
 Chatbot nhận diện cả lượt hỏi để xử lý lời chào, tra cứu, hỏi tiếp, làm rõ và từ chối yêu cầu ngoài phạm vi. Lượt hỏi tiếp dùng lịch sử cùng tài khoản và phiên để diễn giải, rồi truy xuất bằng chứng theo quyền hiện tại. Chatbot từ chối tạo mã, mã giả, script và lệnh thực thi. Chính sách dùng chung cho RAG trực tiếp, Agent chỉ đọc và tệp đính kèm. SSE gửi tiến độ và kết quả đã kiểm tra. Giao diện hiển thị số nguồn theo tài liệu và báo riêng khi dịch vụ tạm thời không tra cứu được.
