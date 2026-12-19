@@ -29,7 +29,8 @@ F00. Dùng collection `users` và `departments` trong `DATA_MODEL.md`; endpoint 
 ## 3. Ca sử dụng
 
 - Khách truy cập `/` xem trang giới thiệu public trước khi đăng nhập; hệ thống chỉ mở form xác thực khi người dùng chọn đăng nhập tại `/login`.
-- Khi trình duyệt có tài khoản đã ghi nhớ, `/login` mặc định hiện avatar, “Xin chào” và tên hiển thị của tài khoản gần nhất, ẩn ô identifier và không hiện email. Icon chuyển tài khoản mở danh sách tên/avatar đã lưu và “Đăng nhập bằng tài khoản khác”; chọn tài khoản khác mở lại ô username/email. Đổi tài khoản xóa mật khẩu đang nhập; tài khoản đã lưu vẫn phải xác thực bằng mật khẩu, không lưu mật khẩu hoặc JWT vào localStorage.
+- Khi trình duyệt có tài khoản đã ghi nhớ, `/login` hiện avatar và tên tài khoản gần nhất trên nút Chuyển tài khoản, ẩn ô identifier và email. Menu Lucian #037 cho phép chọn, xóa tài khoản đã lưu hoặc mở lại ô username/email qua “Dùng tài khoản khác”. Có thể điều hướng bằng phím mũi tên và đóng bằng Escape. Đổi tài khoản xóa mật khẩu đang nhập. Tài khoản đã lưu vẫn xác thực bằng mật khẩu. localStorage chỉ lưu thông tin ghi nhớ tài khoản.
+- Thông báo hết phiên, sai thông tin đăng nhập và phản hồi chậm dùng Lucian #072, xuất hiện ngay trên form. Đóng thông báo đưa tiêu điểm về ô cần thao tác.
 - Khi một route nội bộ yêu cầu xác thực nhưng chưa có phiên, Web chuyển tới `/login?returnTo=...`; đăng nhập thành công quay lại đúng route nội bộ hợp lệ. Không chấp nhận URL ngoài hệ thống, route không thuộc allowlist hoặc route Admin đối với User thường.
 - Hai lối vào mặc định từ trang chủ là `/documents` và `/ask`. User mở các đường dẫn đó. Admin mở `/admin/documents` và `/admin/ask` tương ứng, kể cả khi đã có phiên. Các liên kết chi tiết và chế độ xem chỉ định bằng query giữ nguyên đường dẫn đích.
 - Với `ADMIN_AUTH_DRIVER=local`, người dùng đăng nhập bằng username/password nội bộ và xem hồ sơ hiện tại.

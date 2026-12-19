@@ -2,6 +2,10 @@
 
 ## Đăng nhập, phiên hoạt động và câu hỏi gợi ý
 
+Nút Chuyển tài khoản dùng Lucian #037, hiển thị avatar và tên đang chọn. Menu hỗ trợ chọn hoặc xóa tài khoản đã ghi nhớ, mở lại ô tên đăng nhập và thao tác bằng bàn phím. Thông báo hết phiên, sai thông tin đăng nhập và phản hồi chậm dùng Lucian #072. Đóng thông báo đưa tiêu điểm về ô cần thao tác.
+
+Đã kiểm tra bản build trên Chrome ở giao diện sáng 375 px và tối 1.440 px với API mô phỏng, gồm chọn và xóa tài khoản, điều hướng bằng phím mũi tên, đóng bằng Escape hoặc bấm ra ngoài, báo lỗi, hết thời gian chờ và thử đăng nhập lại. Lint, typecheck, 1.499 unit test, 733 integration test và production build đạt.
+
 Trang đăng nhập dùng các ô nhãn nổi, nút hiện mật khẩu và trạng thái gửi của Lucian #403. Nút câu hỏi gợi ý giữ màu chữ rõ khi rê chuột hoặc nhận tiêu điểm bàn phím trong cả giao diện sáng và tối.
 
 Web tự đăng xuất sau 5 phút không hoạt động. API kiểm tra cùng ngưỡng trên JWT mới và nhận cập nhật khi có tương tác. `JWT_ACCESS_TTL=8h` là giới hạn tuyệt đối trong cấu hình mẫu. Đăng nhập lại sau cập nhật để nhận phiên mới. Khi hết phiên, nháp câu hỏi có thể khôi phục sau khi đăng nhập lại đúng tài khoản.

@@ -2,10 +2,13 @@
 "use client";
 import Link from "next/link";
 import "./lucian-sign-in.css";
+import "./lucian-login-feedback.css";
+import LoginAccountSwitcher from "./LoginAccountSwitcher";
+import LoginAlert from "./LoginAlert";
 
 import AnimatedIcon from "../../components/AnimatedIcon";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import type { LoginResponse } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY } from "../../components/AccountIdentity";
 import { postLoginDestination } from "../../components/authNavigation";
@@ -23,15 +26,6 @@ function accountName(account: string, profile?: SavedProfile) {
   return (name || account).split("@")[0] || "Tài khoản";
 }
 
-function SavedAccountAvatar({ name, url }: { name: string; url?: string | null }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [url]);
-  return <span className="saved-account-avatar" aria-hidden="true">{url && !failed
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-    : name.charAt(0).toLocaleUpperCase("vi")}</span>;
-}
-
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -45,25 +39,35 @@ export default function LoginPage() {
   const [usingSavedAccount, setUsingSavedAccount] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const accountsDropdown = useRef<HTMLDetailsElement>(null);
-  const errorAlert = useRef<HTMLDivElement>(null);
-  const selectedProfile = savedProfiles[username.trim().toLowerCase()];
   useEffect(() => {
     const notice = takeSessionNotice(sessionStorage);
     if (notice) setSessionNotice(notice);
   }, []);
 
-  useEffect(() => {
-    if (!error) return;
-    requestAnimationFrame(() => errorAlert.current?.focus());
-  }, [error]);
+  function focusCredentials(passwordField: boolean) {
+    document.getElementById(passwordField ? "login-password" : "login-username")?.focus();
+  }
 
   function selectAccount(account: string) {
     setUsername(account); setUsingSavedAccount(Boolean(account)); setPassword("");
     setPasswordVisible(false); setCapsLockOn(false); setError("");
     if (account) setRememberUsername(true);
-    if (accountsDropdown.current) accountsDropdown.current.open = false;
-    requestAnimationFrame(() => document.getElementById(account ? "login-password" : "login-username")?.focus());
+    requestAnimationFrame(() => focusCredentials(Boolean(account)));
+  }
+
+  function removeAccount(account: string) {
+    const nextAccounts = rememberedAccounts.filter(saved => saved !== account);
+    const nextProfiles = { ...savedProfiles };
+    delete nextProfiles[account.toLowerCase()];
+    setRememberedAccounts(nextAccounts);
+    setSavedProfiles(nextProfiles);
+    if (usingSavedAccount && username === account) selectAccount(nextAccounts[0] ?? "");
+    else if (!nextAccounts.length) focusCredentials(false);
+    try {
+      localStorage.setItem(SAVED_USERNAME_KEY, JSON.stringify(nextAccounts));
+      localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(nextProfiles));
+      localStorage.removeItem(LEGACY_SAVED_USERNAME_KEY);
+    } catch { /* Removing the account from storage is best effort. */ }
   }
 
   useEffect(() => {
@@ -131,33 +135,7 @@ export default function LoginPage() {
       .login-card-header p { margin: 7px 0 0; color: #94a3b8; font-size: .85rem; }
       .login-home-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid #475569; border-radius: 8px; color: #bfdbfe; background: rgba(15,23,42,.42); font-size: .78rem; text-decoration: none; white-space: nowrap; transition: border-color .2s, background .2s, color .2s; }
       .login-home-link:hover { border-color: #60a5fa; color: #f8fafc; background: rgba(37,99,235,.16); }
-      .error-message { display: flex; gap: 9px; margin-bottom: 20px; padding: 12px 13px; border: 1px solid rgba(248,113,113,.3); border-radius: 9px; color: #fecaca; background: rgba(127,29,29,.24); font-size: .84rem; line-height: 1.45; }
-      .login-session-notice { margin: 0 0 18px; padding: 12px 14px; border-radius: 12px; color: var(--ws-text); background: var(--ws-raised); font-size: .875rem; }
       .caps-lock-warning { display: block; margin-top: 7px; color: #fbbf24; font-size: .75rem; }
-      .account-selection { position: relative; display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-      .account-greeting { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
-      .account-greeting .saved-account-copy strong { font-size: 1.05rem; }
-      .account-greeting .saved-account-copy small { font-size: .85rem; }
-      .remembered-accounts { margin-left: auto; }
-      .remembered-accounts summary { display: grid; place-items: center; width: 42px; height: 42px; box-sizing: border-box; padding: 9px; border: 1px solid #475569; border-radius: 10px; color: #bfdbfe; background: #0f172a; cursor: pointer; list-style: none; transition: border-color .15s, background .15s; }
-      .remembered-accounts summary:hover,.remembered-accounts[open] summary { border-color: #60a5fa; background: #172554; }
-      .remembered-accounts summary::-webkit-details-marker { display: none; }
-      .account-switch-icon { width: 22px; height: 22px; }
-      .saved-account-avatar { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; overflow: hidden; border: 1px solid #475569; border-radius: 50%; color: #dbeafe; background: #1e3a8a; font-size: .85rem; font-weight: 750; }
-      .saved-account-avatar img { width: 100%; height: 100%; object-fit: cover; }
-      .saved-account-copy { display: grid; gap: 3px; min-width: 0; text-align: left; }
-      .saved-account-copy strong,.saved-account-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .saved-account-copy strong { color: #e2e8f0; font-size: .8rem; font-weight: 650; }
-      .saved-account-copy small { color: #94a3b8; font-size: .7rem; }
-      .remembered-accounts summary:focus-visible,.remembered-accounts button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
-      .remembered-account-list { position: absolute; z-index: 5; top: calc(100% + 5px); left: 0; right: 0; max-height: 220px; overflow-y: auto; padding: 5px; border: 1px solid #475569; border-radius: 8px; background: #0f172a; box-shadow: 0 12px 24px rgba(2,6,23,.4); }
-      .remembered-account { display: flex; align-items: center; min-width: 0; overflow: hidden; border-radius: 5px; }
-      .remembered-account-select,.remembered-account-remove { width: auto; min-height: 0; margin: 0; padding: 9px 10px; border: 0; border-radius: 5px; color: #bfdbfe; background: transparent !important; box-shadow: none !important; cursor: pointer; font: inherit; font-size: .78rem; }
-      .remembered-account-select { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; overflow: hidden; text-align: left; }
-      .remembered-account-select:hover,.remembered-account-remove:hover { color: #fff; background: rgba(37,99,235,.2) !important; }
-      .remembered-account-remove { flex: 0 0 34px; color: #94a3b8; font-size: 1.1rem; line-height: 1; }
-      .remembered-account-heading { padding: 8px 10px; color: #94a3b8; font-size: .75rem; }
-      .other-account { width: 100%; border-top: 1px solid #334155; border-radius: 0 0 5px 5px; }
       .login-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 3px 0 22px; padding-top: 1px; font-size: .78rem; }
       .remember-label { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; margin: 0; color: var(--ws-muted); cursor: pointer; }
       .remember-label input { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; accent-color: #3b82f6; }
@@ -171,31 +149,32 @@ export default function LoginPage() {
     <main className="login-wrapper"><div className="login-layout">
       <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><h2 id="login-title">Đăng nhập hệ thống</h2><Link className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</Link></div>
         <form className="ux u403" onSubmit={login}>
-          {sessionNotice && <p className="login-session-notice" role="status">{sessionNotice === "idle" ? "Bạn đã được đăng xuất sau 5 phút không hoạt động." : "Phiên đăng nhập đã hết hạn."} Vui lòng đăng nhập lại để tiếp tục.</p>}
-          {error && <div id="login-error" className="error-message" role="alert" tabIndex={-1} ref={errorAlert}><AnimatedIcon name="warning" size={20} /><span>{error}</span></div>}
-          {rememberedAccounts.length > 0 && <div className="account-selection">
-            {usingSavedAccount && <div className="account-greeting">
-              <SavedAccountAvatar name={accountName(username, selectedProfile)} url={selectedProfile?.avatarUrl} />
-              <span className="saved-account-copy"><small>Xin chào,</small><strong>{accountName(username, selectedProfile)}</strong></span>
-            </div>}
-            <details className="remembered-accounts" ref={accountsDropdown} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
-              <summary aria-label="Chuyển tài khoản" title="Chuyển tài khoản" aria-controls="saved-account-list"><svg className="account-switch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4" /></svg></summary>
-              <div id="saved-account-list" className="remembered-account-list" aria-label="Tài khoản đã ghi nhớ">
-                <div className="remembered-account-heading">Tài khoản đã lưu</div>
-                {rememberedAccounts.map((account) => <div className="remembered-account" key={account}>
-                  <button type="button" className="remembered-account-select" aria-pressed={usingSavedAccount && username === account} onClick={() => selectAccount(account)}><SavedAccountAvatar name={accountName(account, savedProfiles[account.toLowerCase()])} url={savedProfiles[account.toLowerCase()]?.avatarUrl} /><span className="saved-account-copy"><strong>{accountName(account, savedProfiles[account.toLowerCase()])}</strong></span></button>
-                  <button type="button" className="remembered-account-remove" aria-label={`Xóa tài khoản đã ghi nhớ ${accountName(account, savedProfiles[account.toLowerCase()])}`} onClick={() => {
-                    const nextAccounts = rememberedAccounts.filter((saved) => saved !== account);
-                    setRememberedAccounts(nextAccounts);
-                    const nextProfiles = { ...savedProfiles }; delete nextProfiles[account.toLowerCase()]; setSavedProfiles(nextProfiles);
-                    if (usingSavedAccount && username === account) selectAccount(nextAccounts[0] ?? "");
-                    try { localStorage.setItem(SAVED_USERNAME_KEY, JSON.stringify(nextAccounts)); localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(nextProfiles)); localStorage.removeItem(LEGACY_SAVED_USERNAME_KEY); } catch { /* best effort only */ }
-                  }}><AnimatedIcon name="close" size={20} /></button>
-                </div>)}
-                <button type="button" className="remembered-account-select other-account" onClick={() => selectAccount("")}><AnimatedIcon name="add" size={22} /><span>Đăng nhập bằng tài khoản khác</span></button>
-              </div>
-            </details>
+          {(sessionNotice || error) && <div className="u072">
+            {sessionNotice && <LoginAlert
+              tone="info"
+              title={sessionNotice === "idle" ? "Phiên đã đóng do không hoạt động" : "Phiên đăng nhập đã hết hạn"}
+              message={sessionNotice === "idle" ? "Bạn đã được đăng xuất sau 5 phút không hoạt động. Vui lòng đăng nhập lại để tiếp tục." : "Vui lòng đăng nhập lại để tiếp tục."}
+              onDismiss={() => focusCredentials(usingSavedAccount)}
+            />}
+            {error && <LoginAlert
+              key={error}
+              id="login-error"
+              tone={error === AUTH_TIMEOUT_MESSAGE ? "warning" : "error"}
+              title={error === AUTH_TIMEOUT_MESSAGE ? "Hệ thống phản hồi chậm" : error === INVALID_CREDENTIALS_MESSAGE ? "Thông tin đăng nhập chưa đúng" : "Không thể đăng nhập"}
+              message={error}
+              onDismiss={() => focusCredentials(usingSavedAccount || error === INVALID_CREDENTIALS_MESSAGE)}
+            />}
           </div>}
+          {rememberedAccounts.length > 0 && <LoginAccountSwitcher
+            accounts={rememberedAccounts.map(id => {
+              const profile = savedProfiles[id.toLowerCase()];
+              return { id, name: accountName(id, profile), avatarUrl: profile?.avatarUrl };
+            })}
+            selectedId={usingSavedAccount ? username : undefined}
+            disabled={busy}
+            onSelect={selectAccount}
+            onRemove={removeAccount}
+          />}
           {usingSavedAccount ? <input type="hidden" name="username" value={username} autoComplete="username" /> : <div className="u403-f">
             <input className="u403-in" id="login-username" name="username" value={username} onChange={(event) => { setUsername(event.target.value); setError(""); }} minLength={3} maxLength={254} required autoComplete="username" placeholder=" " spellCheck={false} />
             <label htmlFor="login-username">Tên đăng nhập hoặc email</label>
