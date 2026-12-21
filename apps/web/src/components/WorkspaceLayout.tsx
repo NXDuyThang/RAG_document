@@ -1,5 +1,6 @@
 "use client";
 
+import { KnowledgeMark } from "./KnowledgeHubBrand";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import AnimatedIcon, { type AnimatedIconName } from "./AnimatedIcon";
@@ -76,8 +77,8 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
     <a className="workspace-skip" href="#workspace-content">Chuyển đến nội dung</a>
     <aside className="workspace-sidebar">
       <Link className="brand" href={admin ? "/admin/documents" : "/documents"}>
-        <span className="workspace-brand-mark"><AnimatedIcon name="document" size={23} /></span>
-        <span>Kho tri thức<small>TÀI LIỆU NỘI BỘ</small></span>
+        <span className="workspace-brand-mark"><KnowledgeMark /></span>
+        <span>AI Knowledge Hub<small>TÀI LIỆU NỘI BỘ</small></span>
       </Link>
       <nav className="workspace-mobile-nav" aria-label="Truy cập nhanh">
         {shortcuts.map(item => <Link key={item.href} href={item.href} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>

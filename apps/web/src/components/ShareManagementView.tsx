@@ -41,6 +41,9 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState<ShareSort>("created_desc");
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
+  const [query, setQuery] = useState("");
+  const [state, setState] = useState("ACTIVE");
+  const [page, setPage] = useState(1);
   const sortedShares = useMemo(() => [...shares].sort((left, right) => {
     if (sort === "created_asc") return Date.parse(left.created_at) - Date.parse(right.created_at);
     if (sort === "title_asc") return left.document_title.localeCompare(right.document_title, "vi", { sensitivity: "base", numeric: true });
@@ -88,6 +91,11 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
   const title = admin ? "Quản lý chia sẻ" : "Liên kết đã chia sẻ";
   const documentPath = admin ? "/admin/documents" : "/documents";
   const activePath = admin ? "/admin/shares" : "/shares";
+  const search = query.trim().toLocaleLowerCase("vi");
+  const matches = sortedShares.filter(item => (!state || item.state === state) &&
+    [item.document_title, item.document_code].some(value => value?.toLocaleLowerCase("vi").includes(search)));
+  const pages = Math.max(1, Math.ceil(matches.length / 10));
+  const currentPage = Math.min(page, pages);
   return <Layout title={title} activePath={activePath}>
     <section className={`share-management-page ${admin ? "is-admin" : "is-user"}`} aria-labelledby="share-list-heading">
       {!loading && !error && <div className="share-overview">
@@ -105,11 +113,18 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
             <select id="share-sort" value={sort} onChange={(event) => setSort(event.target.value as ShareSort)}><option value="created_desc">Mới nhất</option><option value="created_asc">Cũ nhất</option><option value="title_asc">Tên tài liệu A–Z</option><option value="title_desc">Tên tài liệu Z–A</option><option value="state">Theo trạng thái</option><option value="expires_asc">Hết hạn gần nhất</option></select>
           </div>
         </div>
+        <div className="share-register-filters">
+          <input type="search" aria-label="Tìm theo tên hoặc mã tài liệu" placeholder="Tìm tên hoặc mã tài liệu" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
+          <select aria-label="Trạng thái liên kết" value={state} onChange={event => { setState(event.target.value); setPage(1); }}>
+            <option value="">Tất cả trạng thái</option>
+            {Object.entries(stateLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
         <div className="share-management-table-wrap" role="region" aria-labelledby="share-list-heading" tabIndex={0}>
           <table className="data-table share-management-table">
             <thead><tr><th scope="col">Tài liệu</th>{admin && <th scope="col">Người chia sẻ</th>}<th scope="col">Trạng thái</th><th scope="col">Quyền truy cập</th><th scope="col">Thời hạn</th><th scope="col">Thao tác</th></tr></thead>
             <tbody>
-              {!loading && sortedShares.map((share) => <tr key={share.id}>
+              {!loading && matches.slice((currentPage - 1) * 10, currentPage * 10).map((share) => <tr key={share.id}>
                 <td><div className="share-document-cell"><span className="feature-icon"><AnimatedIcon name="document" size={18} /></span><div><a className="share-document-link" href={`${documentPath}/${share.document_id}`}><strong>{share.document_title}</strong></a>{share.document_code && <small className="share-actor-meta">{share.document_code}</small>}</div></div></td>
                 {admin && <td>{share.shared_by ? <><strong>{share.shared_by.display_name}</strong><small className="share-actor-meta">{share.shared_by.email || share.shared_by.username}</small></> : "Tài khoản không còn tồn tại"}</td>}
                 <td><span className={`share-state-badge share-state-${share.state.toLowerCase()}`}><AnimatedIcon name={stateIcons[share.state]} size={14} />{stateLabels[share.state]}</span></td>
@@ -125,6 +140,12 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
             </tbody>
           </table>
         </div>
+        {!loading && shares.length > 0 && !matches.length && <p>Không có liên kết phù hợp. Hãy đổi trạng thái hoặc từ khóa.</p>}
+        {pages > 1 && <nav className="user-pagination" aria-label="Phân trang liên kết">
+          <button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trước</button>
+          <span>Trang {currentPage}/{pages}</span>
+          <button disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Sau</button>
+        </nav>}
         {(loading || (!error && shares.length === 0)) && <p className="feature-empty" role="status"><span className="feature-icon"><ControlIcon name="link" /></span>{loading ? "Đang tải danh sách…" : admin ? "Chưa có liên kết chia sẻ trong hệ thống." : "Bạn chưa chia sẻ liên kết nào."}</p>}
       </div>
     </section>

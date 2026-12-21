@@ -15,3 +15,8 @@
 .editor .edit:focus-visible { outline:3px solid var(--ws-accent); }
 @media(max-width:600px) { .editor .edit { width:44px; height:44px; } }
 .editor p { font-size: .85rem; margin: .5rem 0; }
+
+.editor dialog { width: min(480px, 92vw); padding: 0; border: none; border-radius: 12px; color: var(--ws-text); background: var(--ws-raised); }
+.editor dialog::backdrop { background: #0f172a88; }
+.editor dialog form { padding: 20px; }
+.editor dialog .line { justify-content: flex-end; }

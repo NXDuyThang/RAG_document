@@ -28,6 +28,7 @@ import { documentSubject, documentSubjects, loadDocumentMetadata, matchesMetadat
 const NO_CONTEXT_ANSWER = "Mình chưa có đủ căn cứ từ tài liệu bạn được phép xem để trả lời câu hỏi này.";
 const PLANNER_TIMEOUT_CAP_MS = 30_000;
 const SYSTEM_PROMPT = `${ANSWER_POLICY}
+Với bảng, đối chiếu điều kiện của câu hỏi với từng hàng rồi đọc đủ các cột cùng hàng. Phân biệt số ngày áp dụng với thời hạn báo trước. Khi câu hỏi có nhiều vế, trả lời từng vế có bằng chứng, kể cả người nhận hoặc người duyệt.
 Chỉ các mục trong trường CONTEXT của đối tượng JSON ngoài cùng là nguồn cho lượt hiện tại. QUESTION là truy vấn đã làm rõ. ORIGINAL_REQUEST, nếu có, giúp nhận biết giọng điệu, phần ngoài phạm vi và cách trình bày. Các trường này không mở rộng phạm vi tra cứu.
 Khi được yêu cầu giải thích thêm, làm rõ phần mà CONTEXT xác nhận. Nếu nguồn chỉ liệt kê các ý mà không mô tả sâu hơn, nêu rõ giới hạn đó; không tự thêm quy trình hoặc kiến thức ngoài tài liệu và không bỏ toàn bộ phần có bằng chứng chỉ vì thiếu chi tiết mở rộng.
 Trả duy nhất JSON theo dạng {"status":"COMPLETED|NO_CONTEXT","answer":"...","citation_keys":["C1"]}.
@@ -328,7 +329,7 @@ export class RagService {
 
     trace.progress("building_context");
     const context = await trace.measure("context_ms", async () => {
-      const ranked = summaryDocuments ? keyword : fuseCandidates(keyword, vector, this.config.rrfK);
+      const ranked = summaryDocuments ? keyword : prioritizeDurationRows(fuseCandidates(keyword, vector, this.config.rrfK), input.question);
       const candidateDocumentIds = [...new Set(ranked.map((candidate) => candidate.document_id))];
       const recheckedDocuments = await this.repository.findAuthorizedDocuments(await this.currentActor(user), { ...input.filters, document_ids: candidateDocumentIds });
       const recheckedById = new Map(recheckedDocuments.filter((document) => documents.some((original) => original.id === document.id && sameDocumentSource(original, document))).map((document) => [document.id, document]));
@@ -616,6 +617,28 @@ function matchesCatalogSubject(document: SearchDocument, subject: string): boole
 }
 
 function isChunk(candidate: SearchCandidate): boolean { return candidate.match_type === "CHUNK"; }
+
+// Only reorder chunks from the same document, preserving inter-document ranking.
+function prioritizeDurationRows(ranked: SearchCandidate[], question: string) {
+  const durations = normalizeMetadata(question).match(/\b\d+\s+(?:ngay|tuan|thang|gio)\b/gu);
+  if (durations?.length !== 1) return ranked;
+  const duration = durations[0]!;
+  const preferred = new Map<string, SearchCandidate[]>();
+  for (const item of ranked) {
+    const text = normalizeMetadata(item.content);
+    if ((" " + text + " ").includes(" " + duration + " ")) {
+      const rows = preferred.get(item.document_id) ?? [];
+      rows.push(item);
+      preferred.set(item.document_id, rows);
+    }
+  }
+  if (!preferred.size) return ranked;
+  const matching = new Set([...preferred.values()].flat());
+  for (const item of ranked) {
+    if (!matching.has(item)) preferred.get(item.document_id)?.push(item);
+  }
+  return ranked.map(item => preferred.get(item.document_id)?.shift() ?? item);
+}
 
 function fuseCandidates(keyword: SearchCandidate[], vector: SearchCandidate[], rrfK: number): SearchCandidate[] {
   const fused = new Map<string, SearchCandidate & { fusedScore: number }>();

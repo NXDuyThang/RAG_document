@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocumentFileVersionDto } from "@document-rag/contracts";
 import styles from "./DocumentWorkflows.module.css";
 import AnimatedIcon from "./AnimatedIcon";
@@ -37,9 +37,14 @@ function Pages({ page, more, set }: { page: number; more: boolean; set: (n:numbe
   </div> : null;
 }
 export function Trash({ onChange }: {onChange: () => void}) {
+  const trashDialog = useRef<HTMLDialogElement>(null);
+  const [filter, setFilter] = useState("");
   const [open, toggle] = useState(false), [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const {value, error: loadError, reload} = useResource<{more:boolean; items:{id:string;title:string;deleted_at:string}[]}>(open ? "/admin/trash?page=" + page : "");
+  useEffect(() => {
+    if (open) trashDialog.current?.showModal();
+  }, [open]);
   async function restore(id: string) {
     if (!confirm("Khôi phục tài liệu với quyền truy cập cũ? Liên kết chia sẻ công khai cũ sẽ không hoạt động lại.")) return;
     setBusy(true); setError("");
@@ -54,17 +59,20 @@ export function Trash({ onChange }: {onChange: () => void}) {
   return <section className={styles.panel}>
     <div className={styles.libraryTools}>
       <Link className="doc-secondary" href="/admin/documents/submissions"><AnimatedIcon name="check" size={18}/>Duyệt tài liệu</Link>
-      <button className="doc-secondary" aria-expanded={open} onClick={() => { toggle(!open); setError(""); reload(); }}><AnimatedIcon name="trash" size={18}/>Thùng rác</button>
+      <button className="doc-secondary" aria-expanded={open} onClick={() => { setFilter(""); toggle(!open); setError(""); reload(); }}><AnimatedIcon name="trash" size={18}/>Thùng rác</button>
     </div>
-    {open && <div className={styles.trash}><p>Khôi phục sẽ giữ quyền truy cập nội bộ cũ. Liên kết công khai cũ không được bật lại.</p>
+    {open && <dialog ref={trashDialog} className={styles.trash} aria-label="Thùng rác" onClose={() => toggle(false)}>
+      <div className={styles.item}><strong>Thùng rác</strong><button onClick={() => toggle(false)}>Đóng</button></div>
+      <input type="search" aria-label="Tìm trên trang thùng rác" placeholder="Tìm trên trang này" value={filter} onChange={event => setFilter(event.target.value)} />
+      <p>Khôi phục sẽ giữ quyền truy cập nội bộ cũ. Liên kết công khai cũ không được bật lại.</p>
       {(error || loadError) && <p role="alert">{error || loadError}</p>}
       {!value && !loadError && <p>Đang tải…</p>}
       {value && <>{!value.items.length && <p>Thùng rác trống.</p>}
-        {value.items.map(item => <div className={styles.item} key={item.id}>
+        {value.items.filter(item => item.title.toLowerCase().includes(filter.trim().toLowerCase())).map(item => <div className={styles.item} key={item.id}>
           <div><strong>{item.title}</strong><small>Đã xóa {new Date(item.deleted_at).toLocaleString("vi-VN")}</small></div>
           <button disabled={busy} onClick={() => void restore(item.id)}><ControlIcon name="restore"/>Khôi phục</button></div>)}
         <Pages page={page} more={value.more} set={setPage} /></>}
-    </div>}
+    </dialog>}
   </section>;
 }
 export function Follow({id}: {id:string}) {
@@ -80,7 +88,7 @@ export function Follow({id}: {id:string}) {
   const label = error ? "Tải lại theo dõi" : value?.following ? "Bỏ theo dõi" : "Theo dõi tài liệu";
   return <>
     <button type="button" disabled={busy || (!value && !error)} aria-pressed={!!value?.following}
-      aria-label={label} title={label} onClick={() => error ? reload() : void change()}>
+      aria-label={label} title={!value && !error ? "Đang tải trạng thái theo dõi" : label} onClick={() => error ? reload() : void change()}>
       <ControlIcon name={value?.following ? "following" : "follow"} />
     </button>
     {(failure || error) && <small role="alert">{failure || error}</small>}

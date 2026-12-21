@@ -73,7 +73,7 @@ export default function DocumentFileVersions({ document: current, apiBase, token
       <div className="document-version-heading"><h2 id={titleId}>Phiên bản tài liệu</h2><button type="button" className="btn-secondary" disabled={progress !== null || downloading !== null} onClick={close} aria-label="Đóng lịch sử phiên bản" title="Đóng"><AnimatedIcon name="close" size={19}/></button></div>
       <p id={hintId}>Tải tệp mới cho cùng tài liệu. Mã, quyền truy cập và liên kết được giữ nguyên; bản cũ vẫn có thể tải lại tại đây.</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <details className="doc-upload" open={versions.length === 1 || progress !== null || Boolean(error)}>
+      <details className="doc-upload" open={progress !== null || Boolean(error)}>
         <summary><AnimatedIcon name="upload" size={18}/>Tải phiên bản mới</summary>
         {!canUpload && <p role="status">Tài liệu đang được xử lý. Bạn có thể tải phiên bản mới sau khi xử lý kết thúc.</p>}
         <form onSubmit={(event) => void upload(event)} aria-busy={progress !== null}>

@@ -16,6 +16,8 @@ interface Props {
 
 /** Physical source pages, independent of the text/chunks used by RAG. */
 export default function SourceDocumentReader({ apiBase, documentId, token, title, revision = 0, sourceVersion = "", fallback, hasText, embedded, links = [], highlight = "", sourcePages = [], focusPage }: Props) {
+  const [nativeUrl, setNativeUrl] = useState("");
+  const [nativeKey, setNativeKey] = useState("");
   const [readingKey, setReadingKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const key = `${apiBase}:${documentId}:${revision}:${sourceVersion}:${token}:${attempt}`;
@@ -33,6 +35,19 @@ export default function SourceDocumentReader({ apiBase, documentId, token, title
     return () => controller.abort();
   }, [apiBase, documentId, key, revision, token]);
 
+  useEffect(() => {
+    if (nativeKey !== key || !result?.pdf || result.key !== key) return;
+    const url = URL.createObjectURL(new Blob([result.pdf], { type: "application/pdf" }));
+    setNativeUrl(url);
+    return () => { URL.revokeObjectURL(url); setNativeUrl(""); };
+  }, [nativeKey, key, result]);
+  if (nativeKey === key && nativeUrl && result?.key === key && result.pdf) return <>
+    <div className="document-reading-feedback">
+      <span>Đang sử dụng trình đọc PDF của trình duyệt.</span>
+      <button type="button" onClick={() => setResult({ key, failed: true })}>Xem bản đọc đã lưu</button>
+    </div>
+    <iframe title={title} src={nativeUrl + (focusPage ? "#page=" + focusPage : "")} style={{width:"100%", height:"72dvh", border:0}} />
+  </>;
   if (result?.key === key && result.denied) return <p role="alert" className="document-reading-feedback">Phiên đăng nhập hoặc quyền xem tài liệu đã thay đổi. Vui lòng tải lại trang để kiểm tra quyền truy cập.</p>;
   if (revision > 0 || (result?.key === key && result.failed)) return <>
     {revision === 0 && <div className="document-reading-feedback"><p className="document-reading-description">Chưa dựng được các trang từ tệp gốc. Đang hiển thị nội dung đã lưu; bố cục này có thể khác bản gốc.</p><button type="button" className="btn-secondary" onClick={()=>setAttempt(value=>value+1)}>Thử lại bản trình bày</button></div>}
@@ -49,7 +64,7 @@ export default function SourceDocumentReader({ apiBase, documentId, token, title
     {reading ? fallback : <section data-search-document-content className={`source-paged-reader${embedded ? " source-paged-reader-embedded" : ""}`} aria-label={`Nội dung ${title}`}>
     <div className="source-word-toolbar"><span>Nội dung tài liệu</span></div>
     {links.some(safePdfReadingLink) && <nav className="pdf-reading-relations" aria-label="Liên kết đã gắn trong tài liệu">{links.filter(safePdfReadingLink).map((link, index) => <a key={`${link.href}:${index}`} href={link.href} target={link.external ? "_blank" : undefined} rel={link.external ? "noopener noreferrer" : undefined}>{link.label}</a>)}</nav>}
-    <PaginatedPdfViewer key={key} data={result.pdf} title={title} links={links} highlight={highlight} sourceIds={Object.fromEntries(sourcePages.map(page => [page.pageNumber, page.elements.flatMap(element => [element.id, ...(element.source_element_ids ?? [])])]))} focusPage={focusPage} onError={() => setResult({ key, failed: true })} />
+    <PaginatedPdfViewer key={key} data={result.pdf} title={title} links={links} highlight={highlight} sourceIds={Object.fromEntries(sourcePages.map(page => [page.pageNumber, page.elements.flatMap(element => [element.id, ...(element.source_element_ids ?? [])])]))} focusPage={focusPage} onError={() => setNativeKey(key)} />
     </section>}
   </>;
 }

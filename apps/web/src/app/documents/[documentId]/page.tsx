@@ -262,7 +262,7 @@ export default function DocumentDetailPage() {
 
     const escapeHtml = escapeHtmlText;
 
-    const containerStyle: React.CSSProperties = { 
+    const containerStyle: React.CSSProperties = {
       whiteSpace: "normal", 
       padding: embedded ? "24px" : "clamp(20px, 4vw, 48px)",
       background: "#fff", 
@@ -403,10 +403,10 @@ export default function DocumentDetailPage() {
                     </DocumentContentSearch>
                   )}
                 </div>
-                <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
+                {relations.length > 0 && <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
                   <strong>Tài liệu liên quan</strong>
                   {renderRelations(true)}
-                </aside>
+                </aside>}
               </div>
             ) : (
               <p className="document-view-unavailable">Tài liệu chưa được xử lý hoặc chưa sẵn sàng để xem trực tiếp. Bạn có thể quay lại khi trạng thái là READY.</p>

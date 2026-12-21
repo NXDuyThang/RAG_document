@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useEffect, useState, type FormEvent } from "react";
 import { validityStatus, type DocumentValidity } from "@document-rag/contracts";
 import { notifyDocumentsChanged } from "./documentEvents";
 import styles from "./DocumentValidity.module.css";
@@ -39,7 +39,11 @@ export function ValidityFields({ period }: { period?: DocumentValidity | null })
 export function ValidityEditor({ period, url, token, onSaved }: {
   period?: DocumentValidity | null; url: string; token: string; onSaved: (value: DocumentValidity | null, updated: string) => void
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (editing) dialog.current?.showModal();
+  }, [editing]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -68,14 +72,20 @@ export function ValidityEditor({ period, url, token, onSaved }: {
   return <div className={styles.editor}>
     <ValidityBadge period={period} detail />
     {!editing ? <button type="button" title="Sửa thời hạn" aria-label="Sửa thời hạn" className={styles.edit} onClick={() => { setMessage(""); setEditing(true); }}><ControlIcon name="edit" /></button> :
+      <dialog ref={dialog} aria-label="Sửa thời hạn" onCancel={event => {
+        event.preventDefault();
+        if (!busy) setEditing(false);
+      }}>
       <form onSubmit={save}>
+        <strong>Sửa thời hạn tài liệu</strong>
         <ValidityFields period={period} />
         <p>Ngày hết hạn được tính đến hết ngày theo giờ Việt Nam. Để trống cả hai ô để xóa thời hạn.</p>
         <div className={styles.line}>
           <button className="btn-action" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thời hạn"}</button>
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setMessage(""); }}>Hủy</button>
         </div>
-      </form>}
-    {message && <p role="status">{message}</p>}
+              {message && <p role="alert">{message}</p>}
+      </form></dialog>}
+    {!editing && message && <p role="status">{message}</p>}
   </div>;
 }

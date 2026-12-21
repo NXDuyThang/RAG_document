@@ -107,7 +107,7 @@ export function StructuredDocumentTable({ element, htmlForText, readingLayout = 
               verticalAlign: isKeyValue ? "baseline" : "top",
               whiteSpace: "pre-wrap",
               lineHeight: 1.5,
-              textAlign: "left",
+              textAlign: !headerCell && /^[-+]?[\d.,]+%?$/u.test(cell.text.trim()) ? "right" : "left",
               fontWeight: headerCell || labelCell || groupCell ? 700 : undefined,
               background: headerCell ? "#f1f5f9" : groupCell ? "#f8fafc" : undefined,
               position: headerCell ? "sticky" : undefined,

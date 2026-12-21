@@ -25,6 +25,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [valid, setValid] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -53,12 +54,12 @@ export default function MasterDataPage({ kind, title }: Props) {
     const data = Object.fromEntries(new FormData(formEl)) as Record<string, any>;
     
     if (!data.parent_id) delete data.parent_id; if (!data.description) delete data.description;
-    try { 
+    try {
       await request(`/${kind}`, { method: "POST", body: JSON.stringify(data) }); 
       formEl.reset(); 
       setIsCreateOpen(false);
       load(); 
-    } catch { 
+    } catch {
       setError("Không thể tạo. Hãy kiểm tra dữ liệu, mã trùng hoặc quyền truy cập."); 
     } finally { setCreating(false); }
   }
@@ -82,7 +83,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   const isDepartment = kind === "departments";
   const activeCount = records.filter((record) => record.status === "ACTIVE").length;
   const createAction = isAdmin && (
-    <button className="primary-btn" type="button" onClick={() => { setError(""); setIsCreateOpen(true); }}>
+    <button className="primary-btn" type="button" onClick={() => { setError(""); setValid(false); setIsCreateOpen(true); }}>
       {isDepartment ? <ControlIcon name="plus" /> : <AnimatedIcon name="add" size={20} />}
       {isDepartment ? "Tạo phòng ban" : "Tạo mới"}
     </button>
@@ -93,14 +94,13 @@ export default function MasterDataPage({ kind, title }: Props) {
       title={title}
       count={records.length}
       activePath={`/admin/${kind}`}
-      pageActions={isDepartment ? createAction : undefined}
-      sidebarAction={isDepartment ? undefined : createAction}
+      pageActions={createAction}
     >
       {error && <p className="error" role="alert">{error}</p>}
       {isDepartment && !loading && (!error || records.length > 0) && (
         <dl className={styles.summary}>
-          <div><dt><span className={styles.mark}><ControlIcon name="check" /></span>Đang hoạt động</dt><dd>{activeCount}</dd></div>
-          <div><dt><span className={styles.mark}><ControlIcon name="lock" /></span>Ngừng hoạt động</dt><dd>{records.length - activeCount}</dd></div>
+          <div><dt><span className={styles.mark}><ControlIcon name="check" /></span>Đang hoạt động</dt><dd>{loading ? "…" : activeCount}</dd></div>
+          <div><dt><span className={styles.mark}><ControlIcon name="lock" /></span>Ngừng hoạt động</dt><dd>{loading ? "…" : records.length - activeCount}</dd></div>
         </dl>
       )}
       <div className={isDepartment ? styles.panel : "table-view"} aria-busy={isDepartment ? loading : undefined}>
@@ -111,7 +111,7 @@ export default function MasterDataPage({ kind, title }: Props) {
               <th>Tên {title.toLowerCase()}</th>
               {kind === "categories" && <th>Mô tả</th>}
               <th>Trạng thái</th>
-              {isAdmin && <th className={isDepartment ? styles.actionCell : undefined} style={isDepartment ? undefined : { width: "80px", textAlign: "center" }}>{isDepartment ? <span className="sr-only">Hành động</span> : "Hành động"}</th>}
+              {isAdmin && <th className={isDepartment ? styles.actionCell : undefined} style={isDepartment ? undefined : { width: "120px", textAlign: "center" }}>{isDepartment ? <span className="sr-only">Hành động</span> : "Hành động"}</th>}
             </tr>
           </thead>
           <tbody>
@@ -150,15 +150,15 @@ export default function MasterDataPage({ kind, title }: Props) {
 
       {isCreateOpen && isAdmin && (
         <WorkspaceFormDialog titleId="master-data-create-title" busy={creating} onClose={() => setIsCreateOpen(false)}>
-          <form className="modal" onSubmit={create}>
+          <form className="modal" onSubmit={create} onChange={event => setValid(event.currentTarget.matches(":valid"))}>
             <h3 id="master-data-create-title">Tạo {title.toLowerCase()} mới</h3>
             {error && <p className="error" role="alert">{error}</p>}
             
-            <label>Tên
+            <label>Tên *
               <input type="text" name="name" required maxLength={200} disabled={creating} placeholder={`Nhập tên ${title.toLowerCase()}...`} />
             </label>
             
-            <label>Mã
+            <label>Mã *
               <input type="text" name="code" required minLength={2} maxLength={kind === "departments" ? 30 : 50} pattern="[A-Za-z0-9_\-]+" disabled={creating} placeholder={`Nhập mã ${title.toLowerCase()} (viết liền không dấu)...`} />
             </label>
             
@@ -177,7 +177,7 @@ export default function MasterDataPage({ kind, title }: Props) {
             
             <div className="modal-actions">
               <button type="button" className="btn-cancel" disabled={creating} onClick={() => setIsCreateOpen(false)}>Hủy bỏ</button>
-              <button type="submit" className="btn-submit" disabled={creating}>{creating ? "Đang tạo…" : "Tạo mới"}</button>
+              <button type="submit" className="btn-submit" disabled={creating || !valid}>{creating ? "Đang tạo…" : "Tạo mới"}</button>
             </div>
           </form>
         </WorkspaceFormDialog>

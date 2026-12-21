@@ -93,7 +93,7 @@ function MultiSelect({ name, options, disabled }: { name: string, options: {id: 
 
 import AdminLayout from "../../../components/AdminLayout";
 
-export default function AdminDocumentsPage() { 
+export default function AdminDocumentsPage() {
   const [departments, setDepartments] = useState<Option[]>([]); 
   const [categories, setCategories] = useState<Option[]>([]); 
   const [documents, setDocuments] = useState<Document[]>([]); 
@@ -117,7 +117,7 @@ export default function AdminDocumentsPage() {
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(`${apiBase}${path}`, { ...init, headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` } }); 
-    if (!response.ok) { 
+    if (!response.ok) {
       const err = await response.json().catch(() => ({})); 
       throw new Error(err.error?.message || "Request failed"); 
     } 
@@ -126,7 +126,7 @@ export default function AdminDocumentsPage() {
   }, [token]);
 
   const loadReferenceData = useCallback(async () => {
-    try { 
+    try {
       const [d, c, u] = await Promise.all([
         request("/departments?status=ACTIVE"), 
         request("/categories?status=ACTIVE"), 
@@ -135,7 +135,7 @@ export default function AdminDocumentsPage() {
       setDepartments(d.data); 
       setCategories(c.data); 
       setUsers(u.data);
-    } catch { 
+    } catch {
       setError("Không thể tải dữ liệu."); 
     } 
   }, [request]);
@@ -167,7 +167,7 @@ export default function AdminDocumentsPage() {
     return () => clearInterval(interval);
   }, [documentListPath, documents, filters.personalView, request]);
 
-  async function upload(event: FormEvent<HTMLFormElement>) { 
+  async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); 
     setUploadError("");
     setUploadProgress(0);
@@ -175,37 +175,37 @@ export default function AdminDocumentsPage() {
     const form = new FormData(formTarget);
     for (const field of ["valid_from", "valid_until"]) if (!form.get(field)) form.delete(field);
     
-    try { 
+    try {
       await requestDocumentUpload(`${apiBase}/documents`, token, form, setUploadProgress);
       formTarget.reset();
       setAccessLevel("PUBLIC");
       setIsUploadOpen(false); // Close modal on success
       notifyDocumentsChanged();
       await loadDocuments();
-    } catch (e: any) { 
+    } catch (e: any) {
       setUploadError(e.message || "Tải lên thất bại");
-    } finally { 
+    } finally {
       setUploadProgress(null);
     } 
   }
 
-  async function retry(id: string) { 
-    try { 
+  async function retry(id: string) {
+    try {
       await request(`/documents/${id}/process/retry`, { method: "POST" }); 
       await loadDocuments();
       notifyDocumentsChanged();
-    } catch { 
+    } catch {
       setError("Không thể yêu cầu xử lý lại tài liệu."); 
     } 
   }
 
-  async function remove(id: string) { 
+  async function remove(id: string) {
     if (!confirm("Chuyển tài liệu vào thùng rác? Liên kết công khai sẽ bị thu hồi. Bạn có thể khôi phục tài liệu sau.")) return;
-    try { 
+    try {
       await request(`/documents/${id}/trash`, { method: "POST" });
       await loadDocuments();
       notifyDocumentsChanged();
-    } catch { 
+    } catch {
       setError("Không thể chuyển vào thùng rác. Chỉ áp dụng cho tài liệu đã xử lý xong hoặc thất bại.");
     } 
   }
@@ -297,21 +297,22 @@ export default function AdminDocumentsPage() {
 
       {isUploadOpen && (
         <WorkspaceFormDialog titleId="admin-upload-title" busy={uploadProgress !== null} onClose={() => setIsUploadOpen(false)}>
-          <form className="modal" onSubmit={upload}>
+          <form className="modal upload-grid" onSubmit={upload}>
             <h3 id="admin-upload-title">Tải tài liệu mới</h3>
+            <label>Tệp đính kèm *
+              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx,.txt,.md" required disabled={uploadProgress !== null} />
+            </label>
             <label>Phiên bản đầu tiên
               <input type="text" value={INITIAL_DOCUMENT_VERSION} readOnly aria-readonly="true" aria-describedby="upload-initial-version-hint" />
             </label>
             <p id="upload-initial-version-hint">Phiên bản đầu tiên tự động là {INITIAL_DOCUMENT_VERSION}.</p>
-            <ValidityFields />
+            <details><summary>Thời hạn hiệu lực (tùy chọn)</summary><ValidityFields /></details>
             {uploadError && <p className="error" role="alert">{uploadError}</p>}
             {error && <p className="error" role="alert">{error}</p>}
             
-            <label>Tệp đính kèm
-              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx,.txt,.md" required disabled={uploadProgress !== null} />
-            </label>
+
             
-            <label>Tên tài liệu
+            <label>Tên tài liệu *
               <input name="title" type="text" required pattern=".*\S.*" maxLength={300} disabled={uploadProgress !== null} placeholder="Nhập tên tài liệu..." />
             </label>
             
@@ -319,14 +320,14 @@ export default function AdminDocumentsPage() {
               <input name="document_code" type="text" required pattern=".*\S.*" maxLength={100} disabled={uploadProgress !== null} placeholder="Nhập mã tài liệu..." />
             </label>
             
-            <label>Phòng ban phụ trách
+            <label>Phòng ban phụ trách *
               <select name="department_id" required value={uploadDepartmentId ?? financeUploadDepartmentId(departments)} onChange={event => setUploadDepartmentId(event.target.value)} disabled={uploadProgress !== null}>
                 <option value="" disabled>Chọn phòng ban...</option>
                 {departments.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
               </select>
             </label>
             
-            <label>Danh mục tài liệu
+            <label>Danh mục tài liệu *
               <select name="category_id" required defaultValue="" disabled={uploadProgress !== null}>
                 <option value="" disabled>Chọn danh mục...</option>
                 {categories.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
@@ -335,20 +336,20 @@ export default function AdminDocumentsPage() {
             
             <label>Phạm vi truy cập
               <select name="access_level" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} disabled={uploadProgress !== null}>
-                <option value="PUBLIC">PUBLIC (Công khai)</option>
-                <option value="DEPARTMENT">DEPARTMENT (Nội bộ phòng ban)</option>
-                <option value="RESTRICTED">RESTRICTED (Hạn chế / Tùy chỉnh)</option>
+                <option value="PUBLIC">Công khai trong hệ thống</option>
+                <option value="DEPARTMENT">Nội bộ phòng ban</option>
+                <option value="RESTRICTED">Hạn chế theo danh sách</option>
               </select>
             </label>
             
             {accessLevel === "RESTRICTED" && (
               <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "16px" }}>
                 <div>
-                  <label style={{ margin: 0, marginBottom: "4px" }}>Allowlist phòng ban</label>
+                  <label style={{ margin: 0, marginBottom: "4px" }}>Cho phép phòng ban</label>
                   <MultiSelect name="allowed_department_ids" options={departmentOptions} disabled={uploadProgress !== null} />
                 </div>
                 <div>
-                  <label style={{ margin: 0, marginBottom: "4px" }}>Allowlist người dùng</label>
+                  <label style={{ margin: 0, marginBottom: "4px" }}>Cho phép người dùng</label>
                   <MultiSelect name="allowed_user_ids" options={userOptions} disabled={uploadProgress !== null} />
                 </div>
               </div>

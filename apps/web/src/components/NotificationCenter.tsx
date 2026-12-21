@@ -114,6 +114,8 @@ export default function NotificationCenter() {
     finally { setSaving(false); }
   }
   const unreadOnPage = inbox.data.filter(item => !item.read).map(item => item.id);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const visibleItems = unreadOnly ? inbox.data.filter(item => !item.read) : inbox.data;
   return <div ref={center} className="notification-center ux u074" onBlur={event => {
     if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
       setOpen(false);
@@ -128,11 +130,12 @@ export default function NotificationCenter() {
     </button>
     {open && <section ref={panel} id={`${titleId}-panel`} className="notification-dialog u074-pan" role="dialog" aria-labelledby={titleId}>
       <header><div><h2 id={titleId}>Thông báo</h2><p role="status">{inbox.meta.unread} chưa đọc</p></div><button ref={closeButton} type="button" onClick={closePanel} aria-label="Đóng thông báo">Đóng</button></header>
-      <div className="notification-toolbar"><button type="button" disabled={loading || saving} onClick={() => void load()}>Tải lại</button><button type="button" disabled={loading || saving || !unreadOnPage.length} onClick={() => void read(unreadOnPage)}>Đánh dấu trang này đã đọc</button></div>
+      <div className="notification-toolbar"><button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}>{unreadOnly ? "Xem tất cả" : "Chưa đọc trên trang"}</button><button type="button" disabled={loading || saving} onClick={() => void load()}>Tải lại</button><button type="button" disabled={loading || saving || !unreadOnPage.length} onClick={() => void read(unreadOnPage)}>Đánh dấu trang này đã đọc</button></div>
       {error && <p role="alert" className="notification-error">{error}</p>}
       <div className="notification-items" aria-busy={loading}>
         {!inbox.data.length && <p className="notification-empty" role="status">{loading ? "Đang tải thông báo…" : error ? "Chưa tải được danh sách thông báo." : "Bạn chưa có thông báo nào."}</p>}
-        {inbox.data.map(item => <article key={item.id} className={`${item.read ? "is-read" : "is-unread"}${newRows.has(item.id) ? " u074-new" : ""}`}>
+        {unreadOnly && inbox.data.length > 0 && !visibleItems.length && <p>Trang này đã đọc hết.</p>}
+        {visibleItems.map(item => <article key={item.id} className={`${item.read ? "is-read" : "is-unread"}${newRows.has(item.id) ? " u074-new" : ""}`}>
           <a className="u074-row" href={item.href} aria-disabled={saving} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); if (!saving) void read([item.id], item.href); } }}>
             <span className="u074-av" aria-hidden="true"><AnimatedIcon name="document" size={17} /></span>
             <span className="u074-tx"><strong>{item.title}</strong><span>{item.document_title}</span>{item.message && <span>{item.message}</span>}<time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("vi-VN")}</time></span>

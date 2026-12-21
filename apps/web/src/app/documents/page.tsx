@@ -100,9 +100,9 @@ export default function DocumentsPage() {
   }
 
   return (
-    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents">
+    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents" pageActions={<Link className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</Link>}>
       <div className="document-list-page">
-        <div className="submission-actions"><Link className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</Link></div>
+
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} searchInput={searchInput}
           total={busy || error || filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total}
           onApply={applyDocumentFilters} onReset={() => applyDocumentFilters(emptyDocumentListFilters)} />
@@ -127,7 +127,7 @@ export default function DocumentsPage() {
               </div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <ValidityBadge period={item.validity} />
-              <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>Quyền: <span className="badge active">{item.access_level}</span></span><span>{formatDocumentFileSize(item.file_size)}</span></div>
+              <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>Quyền: <span className="badge active">{item.access_level === "PUBLIC" ? "Công khai" : item.access_level === "DEPARTMENT" ? "Phòng ban" : "Hạn chế"}</span></span><span>{formatDocumentFileSize(item.file_size)}</span></div>
             </div>;
           })}
         </div>}
@@ -141,7 +141,7 @@ export default function DocumentsPage() {
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
               <td>{formatDocumentFileSize(item.file_size)}</td>
               <td>{formatDocumentDate(item.updated_at)}</td>
-              <td><span className="badge active">{item.access_level}</span></td>
+              <td><span className="badge active">{item.access_level === "PUBLIC" ? "Công khai" : item.access_level === "DEPARTMENT" ? "Phòng ban" : "Hạn chế"}</span></td>
               <td><div className="document-list-actions">
                 {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />
@@ -152,7 +152,10 @@ export default function DocumentsPage() {
         </div>}
         {isSearching && searchResults.length > 0 && <section className="repository-search-results" aria-label="Kết quả tìm theo tên và nội dung">
           <p className="repository-search-summary">{searchMeta.total_matches} vị trí phù hợp trong {searchMeta.total_documents} tài liệu</p>
-          {searchResults.map((item) => (
+          {Array.from(new Set(searchResults.map(result => result.document_id)), id => {
+            const results = searchResults.filter(result => result.document_id === id);
+            const item = results[0]!;
+            return (
             <article key={`${item.match_type}:${item.chunk_id ?? item.document_id}`}>
               <div className="repository-search-result-heading">
                 <a href={`/documents/${item.document_id}`}>{item.title}</a>
@@ -164,9 +167,13 @@ export default function DocumentsPage() {
                 {item.section_title && <span>Mục: {item.section_number ? `${item.section_number} ` : ""}{item.section_title}</span>}
                 {item.page_number && <span>Trang {item.page_number}</span>}
               </div>
-              <p>{item.excerpt}</p>
+              {results.slice(0, 2).map((result, index) => <p key={index}>{result.excerpt}</p>)}
+              {results.length > 2 && <details>
+                <summary>Xem thêm {results.length - 2} vị trí</summary>
+                {results.slice(2).map((result, index) => <p key={index}>{result.page_number && <strong>Trang {result.page_number} · </strong>}{result.excerpt}</p>)}
+              </details>}
             </article>
-          ))}
+          ); })}
         </section>}
         <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>Trang {isSearching ? searchMeta.page : meta.page}/{Math.max(isSearching ? searchMeta.total_pages : meta.total_pages, 1)} · {isSearching ? `${searchMeta.total_matches} vị trí` : `${meta.total} tài liệu`}</span><div><button type="button" disabled={busy || page <= 1} onClick={() => setPage((current) => current - 1)}>Trước</button><button type="button" disabled={busy || page >= (isSearching ? searchMeta.total_pages : meta.total_pages)} onClick={() => setPage((current) => current + 1)}>Sau</button></div></nav>
         </>}

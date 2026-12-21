@@ -1,4 +1,5 @@
 "use client";
+import { storeSearchNavigation } from "./SearchDocumentNavigation";
 
 import AnimatedIcon from "./AnimatedIcon";
 import AnswerContent from "./AnswerContent";
@@ -53,6 +54,7 @@ function replyExcerpt(content: string) {
 export default function QuestionAnswerView({ admin = false, documentScope }: { admin?: boolean; documentScope?: { id: string; title: string } }) {
   const documentId = documentScope?.id;
   const [openingHistory, setOpeningHistory] = useState(Boolean(documentId));
+  const [historyQuery, setHistoryQuery] = useState("");
   const [chats, setChats] = useState<ChatSessionDto[]>([]);
   const [historyTurns, setHistoryTurns] = useState<ChatDto[]>([]);
   const [historyPage, setHistoryPage] = useState(1);
@@ -319,7 +321,8 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
         {historyError && <p className="qa-state qa-state-error" role="alert">{historyError}</p>}
         {historyLoading && <p className="qa-state">Đang tải lịch sử…</p>}
         {!historyLoading && !historyError && chats.length === 0 && <p className="qa-state">Bạn chưa có cuộc trò chuyện nào.</p>}
-        <div className="qa-history-list">{chats.map((chat) => <button type="button" key={chat.session_id} disabled={asking || openingHistory} className={sessionId === chat.session_id ? "active" : ""} aria-pressed={sessionId === chat.session_id} onClick={() => { setMobileHistoryOpen(false); void openChat(chat.session_id); }}>
+        <input type="search" aria-label="Tìm trong trang lịch sử này" placeholder="Tìm trong trang lịch sử này" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
+        <div className="qa-history-list">{chats.filter(chat => chat.title.toLowerCase().includes(historyQuery.trim().toLowerCase())).map((chat) => <button type="button" key={chat.session_id} disabled={asking || openingHistory} className={sessionId === chat.session_id ? "active" : ""} aria-pressed={sessionId === chat.session_id} onClick={() => { setMobileHistoryOpen(false); void openChat(chat.session_id); }}>
           <AnimatedIcon name="chat" size={17} /><span className="qa-history-entry"><strong title={chat.title}>{chat.title}</strong><span>{new Date(chat.updated_at).toLocaleString("vi-VN")} · {chat.turn_count} lượt hỏi</span></span>
         </button>)}</div>
         {chats.length > 0 && <nav className="qa-pagination" aria-label="Phân trang lịch sử hỏi đáp"><button type="button" aria-label="Trang trước" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}><AnimatedIcon name="arrow" size={16} direction="left" /></button><span>{page}/{totalPages}</span><button type="button" aria-label="Trang sau" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}><AnimatedIcon name="arrow" size={16} /></button></nav>}
@@ -410,10 +413,22 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
 
 function CitationList({ citations, documentBasePath }: { citations: RagCitationDto[]; documentBasePath: string }) {
   if (citations.length === 0) return null;
-  const documents = new Map(citations.map(({ document_id, document_title }) => [document_id, document_title]));
+  const documents = new Map<string, RagCitationDto>();
+  for (const citation of citations) {
+    if (!documents.has(citation.document_id)) documents.set(citation.document_id, citation);
+  }
   return <details className="rag-citations">
     <summary><span className="feature-inline"><AnimatedIcon name="document" size={16} />Nguồn trích dẫn ({documents.size})</span></summary>
-    {Array.from(documents, ([id, title], index) => <article key={id}><a href={`${documentBasePath}/${id}`}>[{index + 1}] {title}</a></article>)}
+    {Array.from(documents, ([id, source], index) => <article key={id}>
+      <a href={`${documentBasePath}/${id}`} onClick={event => {
+        if (!source.page_number && !source.excerpt) return;
+        try {
+          const context = storeSearchNavigation([{ documentId: id, pageNumber: source.page_number ?? null,
+            elementIds: [], highlight: source.excerpt?.trim().slice(0, 100) ?? "" }]);
+          event.currentTarget.search = "?searchContext=" + context + "&match=0";
+        } catch { /* Keep the direct document link when storage is unavailable. */ }
+      }}>[{index + 1}] {source.document_title}{source.page_number ? " · Trang " + source.page_number : ""}</a>
+    </article>)}
   </details>;
 }
 

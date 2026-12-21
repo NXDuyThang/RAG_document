@@ -436,3 +436,16 @@ test("wraps database failure safely and never returns its raw message", async ()
   await expect(service.query({ question: "Thời hạn?" }, user)).rejects.toMatchObject({ statusCode: 503, message: "Không thể đọc dữ liệu hỏi đáp lúc này" });
   expect(chats.records[0]?.error_code).toBe("DATA_UNAVAILABLE");
 });
+
+test("keeps the matching leave duration and both answer columns in a limited context", async () => {
+  const row = { ...chunk, key: "64e000000000000000000002", content: "Nghỉ 3 ngày | Trước 5 ngày làm việc | Quản lý và HCNS" };
+  const other = { ...chunk, content: "Nghỉ 13 ngày | Trước 20 ngày | Giám đốc" };
+  const { service, llm } = fixture({
+    repository: new Repository([other, row], [other, row]), config: { topK: 1 },
+    outputs: [JSON.stringify({ status: "COMPLETED", answer: "Báo trước 5 ngày làm việc qua Quản lý và HCNS.", citation_keys: ["C1"] })],
+  });
+  const result = await service.query({ question: "Nghỉ liền 3 ngày cần báo trước bao lâu và qua ai?" }, user);
+  expect(JSON.parse(llm.complete.mock.calls[0]![0].userPrompt).CONTEXT[0].content).toBe(row.content);
+  expect(result.answer).toContain("5 ngày làm việc");
+  expect(result.answer).toContain("Quản lý và HCNS");
+});

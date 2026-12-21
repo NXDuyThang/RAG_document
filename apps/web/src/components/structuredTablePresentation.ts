@@ -56,11 +56,15 @@ export function normalizedPresentationRows(element: PresentationTableElement): P
       for (let offset = 1; offset < colspan; offset += 1) coveredHeaderColumns.add(column + offset);
       return [{ column, text: cell.text, rowspan: cell.rowspan ?? 1, colspan, ...(cell.style ? { style: cell.style } : {}) }];
     });
+    // A single merged banner can precede the actual column headings.
+    const banner = mergedHeaders.length === 1 && mergedHeaders[0]!.colspan > 1 &&
+      new Set(headers.map(header => header.text.trim()).filter(Boolean)).size > 1;
     const rows: PresentationRow[] = [
+      ...(banner ? [{ id: element.id + "-title", type: "group_header" as const, cells: mergedHeaders }] : []),
       {
         id: `${element.id}-header`,
         type: "header",
-        cells: mergedHeaders.length ? mergedHeaders : headers.map((header) => ({ column: header.column, text: header.text, rowspan: 1, colspan: 1 })),
+        cells: mergedHeaders.length && !banner ? mergedHeaders : headers.map((header) => ({ column: header.column, text: header.text, rowspan: 1, colspan: 1 })),
       },
       ...element.normalized_rows.map((row) => ({
         id: row.id,

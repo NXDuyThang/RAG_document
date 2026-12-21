@@ -47,11 +47,13 @@ export default function AuditLogList() {
     <form className="audit-log-filters" onSubmit={apply}>
       <label>Thao tác<select aria-label="Thao tác" value={draft.action} onChange={e=>setDraft({...draft,action:e.target.value})}><option value="">Tất cả thao tác</option>{Object.entries(actions).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
       <label>Kết quả<select aria-label="Kết quả" value={draft.outcome} onChange={e=>setDraft({...draft,outcome:e.target.value})}><option value="">Tất cả kết quả</option><option value="SUCCESS">Thành công</option><option value="FAILURE">Thất bại</option></select></label>
+      <details className="audit-advanced"><summary>Bộ lọc nâng cao</summary><div className="audit-log-filters">
       <label>Từ ngày<input type="date" value={draft.from} max={draft.to||undefined} onChange={e=>setDraft({...draft,from:e.target.value})} /></label>
       <label>Đến ngày<input type="date" value={draft.to} min={draft.from||undefined} onChange={e=>setDraft({...draft,to:e.target.value})} /></label>
       <label>Người thực hiện<input value={draft.actor_query} onChange={e=>setDraft({...draft,actor_query:e.target.value})} placeholder="Tên hoặc tên đăng nhập" maxLength={120} /></label>
       <label>Tài liệu / tài khoản liên quan<input value={draft.resource_query} onChange={e=>setDraft({...draft,resource_query:e.target.value})} placeholder="Tên tài liệu, mã tài liệu hoặc tài khoản" maxLength={120} /></label>
       <label>Loại đối tượng<select aria-label="Loại đối tượng" value={draft.resource_type} onChange={e=>setDraft({...draft,resource_type:e.target.value})}><option value="">Tất cả đối tượng</option>{Object.entries(resourceTypes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+      </div></details>
       <div className="audit-log-filter-actions"><button type="submit" className="btn-submit" disabled={loading}><AnimatedIcon name="search" size={16} />Áp dụng</button><button type="button" className="btn-secondary" disabled={loading} onClick={()=>{setDraft(empty);setFilters({...empty});setPage(1);}}><AnimatedIcon name="close" size={16} />Xóa bộ lọc</button></div>
     </form>
     </div>

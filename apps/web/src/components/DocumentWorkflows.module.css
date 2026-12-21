@@ -20,3 +20,6 @@
   .libraryTools { gap:.35rem; }
   .libraryTools :global(.doc-secondary) { flex:1 1 auto; padding-inline:.5rem; }
 }
+
+dialog.trash { margin: auto; width: min(760px,92vw); max-height: 80dvh; overflow-y: auto; color: var(--ws-text); background: var(--ws-surface); border: 1px solid var(--ws-line); border-radius: 16px; padding: 20px; }
+dialog.trash::backdrop { background: #0f172a88; }

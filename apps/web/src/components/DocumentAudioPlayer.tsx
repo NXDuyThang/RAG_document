@@ -89,7 +89,7 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
       {status.audio?.status === "FAILED" && <p role="alert" className="document-audio-error">{status.audio.error ?? "Không thể tạo âm thanh. Hãy thử lại."}</p>}
       {versions.length > 0 && <section className="audio-version-selector"><label>Bản âm thanh đã lưu<select value={selectedAudio?.id ?? ""} disabled={busy} onChange={(event) => { pendingVersion.current = undefined; setSelectedVersion(event.target.value); }}>{versions.map((item, index) => <option key={item.id} value={item.id}>{index === 0 ? "Mới nhất" : `Bản ${versions.length - index}`} · {item.voice_name} · {new Date(item.created_at).toLocaleString("vi-VN")}</option>)}</select></label><p>{versions.length} bản đã lưu. Chọn một bản để nghe lại.</p></section>}
       {selectedAudio && <StoredDocumentAudioPlayer key={selectedAudio.id} audio={selectedAudio} title={title} sectionBase={`${endpoint}/${selectedAudio.id}/sections`} token={token} />}
-      {status.can_manage && <section className="audio-management" aria-label="Quản lý phiên bản âm thanh">
+      {status.can_manage && <details className="audio-management" open={processing || !versions.length}><summary>Quản lý phiên bản âm thanh</summary>
         <div className="audio-management-heading"><h3>Phiên bản âm thanh</h3><span className={`audio-version-badge audio-version-badge-${status.audio?.status.toLowerCase() ?? "empty"}`}>{statusLabel}</span></div>
         <div className="audio-management-body">
           <p className="audio-management-description">Chọn giọng đọc để tạo âm thanh toàn tài liệu. Tài liệu dài được chia thành các phần và lưu lần lượt; các bản cũ được giữ lại cho đến khi bạn xóa.</p>
@@ -102,7 +102,7 @@ export default function DocumentAudioPlayer({ apiBase, documentId, title, token 
           <div className="stored-audio-controls audio-management-actions"><button type="button" className="btn-submit" aria-busy={busy || processing} disabled={busy || processing || !status.can_generate || !voice} onClick={() => void change("POST")}><span className={busy || processing ? "document-action-spinner" : undefined}><AnimatedIcon name={busy || processing ? "reload" : status.audio ? "replay" : "volume"} size={20} /></span>{busy ? "Đang xử lý…" : processing ? "Đang tạo âm thanh…" : status.audio ? status.audio.status === "FAILED" ? "Thử lại" : "Tạo lại âm thanh" : "Tạo phiên bản âm thanh"}</button><button type="button" className="danger-btn" disabled={busy || processing || !status.audio} onClick={() => { if (window.confirm(selectedAudio ? "Xóa bản âm thanh đang chọn? Các bản khác vẫn được giữ lại." : "Xóa yêu cầu tạo âm thanh thất bại?")) void change("DELETE", selectedAudio?.id); }}><AnimatedIcon name="trash" size={18} />Xóa âm thanh</button></div></div>
           {!status.can_generate && <p className="audio-version-notice">Bộ máy tạo âm thanh chưa được cấu hình hoặc tài liệu chưa sẵn sàng.</p>}
           {selectedAudio && <div className="audio-version-metadata"><span>Giọng bản đang xem: <strong>{selectedAudio.voice_name}</strong></span><span>Tạo lúc: <time dateTime={selectedAudio.created_at}>{new Date(selectedAudio.created_at).toLocaleString("vi-VN")}</time></span></div>}
-        </div></section>}
+        </div></details>}
     </>}
     {message && <p className="audio-version-notice" role="status">{message}</p>}
   </div>;

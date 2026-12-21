@@ -13,7 +13,7 @@ function InlineText({ text }: { text: string }) {
 }
 
 export default function AnswerContent({ content }: { content: string }) {
-  return <div className="rag-answer-text rag-answer-content">{parseAnswer(content).map((block, index) => {
+  return <div className="rag-answer-text rag-answer-content">{parseAnswer(content.replace(/(\[\d+\])(?:[ \t]*\1)+/g, "$1")).map((block, index) => {
     switch (block.type) {
       case "heading": {
         const Heading = block.level <= 2 ? "h4" : "h5";

@@ -20,6 +20,7 @@ export default function ProfilePage() {
   const [role, setRole] = useState<"ADMIN" | "USER">("USER");
   const [authSource, setAuthSource] = useState<"LOCAL" | "NKS">("LOCAL");
   const [avatarData, setAvatarData] = useState("");
+  const [visible, setVisible] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
@@ -61,13 +62,17 @@ export default function ProfilePage() {
 
   async function submitPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedCurrent = currentPassword.trim();
+    if (currentPassword.trim() !== currentPassword || removePasswordWhitespace(newPassword) !== newPassword || removePasswordWhitespace(passwordConfirmation) !== passwordConfirmation) {
+      setError("Hãy kiểm tra khoảng trắng ở đầu hoặc cuối mật khẩu hiện tại và bỏ khoảng trắng trong mật khẩu mới.");
+      return;
+    }
+    const normalizedCurrent = currentPassword;
     const normalizedNew = removePasswordWhitespace(newPassword);
     const normalizedConfirmation = removePasswordWhitespace(passwordConfirmation);
     if (!normalizedCurrent) { setError("Vui lòng nhập mật khẩu hiện tại."); return; }
     if (normalizedNew.length < 6) { setError("Mật khẩu mới phải có ít nhất 6 ký tự sau khi loại khoảng trắng."); return; }
     if (normalizedNew !== normalizedConfirmation) { setError("Xác nhận mật khẩu không khớp."); return; }
-    if (!canSubmitPasswordChange(passwordWasGenerated, passwordCopied)) { setError("Vui lòng copy mật khẩu tự tạo trước khi đổi mật khẩu."); return; }
+    if (!canSubmitPasswordChange(passwordWasGenerated, passwordCopied)) { setError("Vui lòng sao chép mật khẩu tự tạo trước khi đổi mật khẩu."); return; }
     setBusy(true); clearFeedback();
     try {
       await requestProfile("/auth/profile/password", "PATCH", { old_password: normalizedCurrent, password: normalizedNew, password_confirmation: normalizedConfirmation });
@@ -109,18 +114,19 @@ export default function ProfilePage() {
     if (!newPassword) { setError("Hãy tạo hoặc nhập mật khẩu mới trước khi copy."); return; }
     try {
       await navigator.clipboard.writeText(newPassword);
-      setPasswordCopied(true); setMessage("Đã copy mật khẩu mới."); setError("");
+      setPasswordCopied(true); setMessage("Đã sao chép mật khẩu mới."); setError("");
     } catch {
       newPasswordRef.current?.select();
       const copied = document.execCommand("copy");
       if (document.activeElement instanceof HTMLInputElement) document.activeElement.setSelectionRange(0, 0);
       setPasswordCopied(copied);
-      if (copied) { setMessage("Đã copy mật khẩu mới."); setError(""); }
-      else { setMessage(""); setError("Không thể copy tự động. Hãy chọn và copy mật khẩu thủ công."); }
+      if (copied) { setMessage("Đã sao chép mật khẩu mới."); setError(""); }
+      else { setMessage(""); setError("Không thể copy tự động. Hãy chọn và sao chép mật khẩu thủ công."); }
     }
   }
 
   function showPasswordForm() {
+    setVisible(false);
     clearFeedback();
     setPasswordPanelOpen(true);
     requestAnimationFrame(() => currentPasswordRef.current?.focus());
@@ -179,13 +185,15 @@ export default function ProfilePage() {
       {passwordPanelOpen && <div className="account-profile-action-backdrop">
         <form className="account-profile-action-dialog password-change-form" onSubmit={submitPassword} role="dialog" aria-modal="true" aria-labelledby="password-dialog-title">
           <div className="account-profile-action-heading"><h3 id="password-dialog-title">Đổi mật khẩu</h3><button type="button" className="account-profile-action-close" onClick={closePasswordPanel} aria-label="Đóng cửa sổ đổi mật khẩu"><AnimatedIcon name="close" size={20} /></button></div>
-          <p className="form-help">Khoảng trắng trong mật khẩu mới được tự động loại bỏ.</p>
-          <label>Mật khẩu hiện tại<input ref={currentPasswordRef} name="old_password" type="password" autoComplete="current-password" required maxLength={128} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} onBlur={() => setCurrentPassword((value) => value.trim())} /></label>
+          <p className="form-help">Mật khẩu mới cần 6–128 ký tự và không chứa khoảng trắng.</p>
+          <label>Mật khẩu hiện tại<input ref={currentPasswordRef} name="old_password" type="password" autoComplete="current-password" required maxLength={128} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
           <label className="password-length-control"><span>Độ dài mật khẩu tự tạo: <strong>{passwordLength} ký tự</strong></span><input type="range" min="8" max="32" step="1" value={passwordLength} onChange={(event) => setPasswordLength(Number(event.target.value))} /></label>
-          <label>Mật khẩu mới<input ref={newPasswordRef} name="password" type="text" autoComplete="new-password" required minLength={6} maxLength={128} value={newPassword} onChange={(event) => { setNewPassword(removePasswordWhitespace(event.target.value)); setPasswordCopied(false); setPasswordWasGenerated(false); }} /></label>
-          <label>Xác nhận mật khẩu<input name="password_confirmation" type="password" autoComplete="new-password" required minLength={6} maxLength={128} value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(removePasswordWhitespace(event.target.value))} /></label>
+          <label>Mật khẩu mới<input ref={newPasswordRef} name="password" type={visible ? "text" : "password"} autoComplete="new-password" required minLength={6} maxLength={128} value={newPassword} onChange={(event) => { setNewPassword(event.target.value); setPasswordCopied(false); setPasswordWasGenerated(false); }} /></label>
+          <button type="button" onClick={() => setVisible(!visible)}>{visible ? "Ẩn mật khẩu mới" : "Hiện mật khẩu mới"}</button>
+          {passwordConfirmation && <small role="status">{passwordConfirmation === newPassword ? "Mật khẩu khớp" : "Mật khẩu chưa khớp"}</small>}
+          <label>Xác nhận mật khẩu<input name="password_confirmation" type={visible ? "text" : "password"} autoComplete="new-password" required minLength={6} maxLength={128} value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} /></label>
           {error && <p className="error" role="alert">{error}</p>}
-          <div className="password-actions"><button type="button" className="secondary-button" onClick={generatePassword}>{passwordWasGenerated ? "Tạo lại mật khẩu" : "Tạo mật khẩu"}</button><button type="button" className="secondary-button" onClick={() => void copyPassword()} disabled={!newPassword}>{passwordCopied ? "Đã copy" : "Copy mật khẩu"}</button><button type="submit" disabled={busy || !canSubmitPasswordChange(passwordWasGenerated, passwordCopied)} title={passwordWasGenerated && !passwordCopied ? "Hãy copy mật khẩu tự tạo trước" : undefined}>Đổi mật khẩu</button></div>
+          <div className="password-actions"><button type="button" className="secondary-button" onClick={generatePassword}>{passwordWasGenerated ? "Tạo lại mật khẩu" : "Tạo mật khẩu"}</button><button type="button" className="secondary-button" onClick={() => void copyPassword()} disabled={!newPassword}>{passwordCopied ? "Đã sao chép" : "Sao chép mật khẩu"}</button><button type="submit" disabled={busy || !canSubmitPasswordChange(passwordWasGenerated, passwordCopied)} title={passwordWasGenerated && !passwordCopied ? "Hãy sao chép mật khẩu tự tạo trước" : undefined}>Đổi mật khẩu</button></div>
         </form>
       </div>}
 

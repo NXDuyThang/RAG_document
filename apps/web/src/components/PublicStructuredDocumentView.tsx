@@ -52,5 +52,5 @@ export default function PublicStructuredDocumentView({ apiBase, shareToken, docu
     return <div key={element.id} id={`element-${element.id}`} data-source-element-ids={element.id} style={style} dangerouslySetInnerHTML={{ __html: structuredTextHtml(element, (runText) => linkedPublicDocumentHtml(runText, document.relations)) }} />;
     });
   };
-  return <div className="public-structured-document"><StructuredDocumentSheetView pages={document.structured.pages} containerStyle={{ minHeight: "50vh" }} renderPages={renderPages} /></div>;
+  return <div className="public-structured-document"><StructuredDocumentSheetView pages={document.structured.pages} containerStyle={{ minHeight: "auto" }} renderPages={renderPages} /></div>;
 }

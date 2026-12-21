@@ -2107,3 +2107,7 @@ Atlas semantic acceptance BLOCKED (phụ thuộc document READY/index vận hàn
 - Sửa `apps/web/src/components/QuestionAnswerView.tsx` và `apps/web/src/app/styles.css`. Textarea dùng một dòng ban đầu, tự giãn từ44px đến160px và cuộn khi nội dung dài. Khung ngoài cung cấp viền focus, giải quyết outline chồng do rule focus toàn workspace. Nút gửi44px dùng nền xanh khi có nội dung, màu trạng thái disabled khi rỗng, căn đáy với ô nhập. Gắn hướng dẫn bàn phím và bộ đếm bằng aria-describedby.
 - Đã kiểm tra trực tiếp Chrome tại `/admin/ask` với câu hỏi thử, nhiều dòng, Shift+Enter, nội dung dài và xóa nội dung. Chiều cao quan sát44px khi rỗng,68px với2dòng,160px khi dài. Textarea focus có outline none và khung ngoài giữ focus ring. Nút gửi bật với nội dung, tắt khi rỗng. Đã xóa nội dung thử khỏi trang sau kiểm tra. Ảnh kết quả lưu `tmp/qa-composer-after.jpg`.
 - Dùng các suite hiện có và kiểm tra tương tác trên browser cho phần thay đổi giao diện này. `npm run lint` PASS, `npm run typecheck` PASS, `npm run test` PASS667/667 trong68suites, `npm run test:integration` PASS225/225 trong14suites, `npm run build` PASS. Jest trong sandbox gặp EPERM khi ghi cache, lượt chạy lại ngoài sandbox PASS. Diff check các file sửa PASS.
+
+## Rà soát giao diện 21/12/2026
+
+Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọc liên kết, tìm trong trang lịch sử, lọc thông báo chưa đọc, mở nguồn theo trang và trình đọc PDF dự phòng. RAG ưu tiên đoạn khớp thời lượng trong từng tài liệu. Cần kiểm tra lại LH-02, LH-11 và LH-25 trên VPS với tệp gốc và mô hình thực.

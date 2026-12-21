@@ -27,7 +27,10 @@ export default function SuggestionInput({ id, options, ...inputProps }: Suggesti
   }
 
   function choose(option: string) {
-    if (input.current) input.current.value = option;
+    if (input.current) {
+      input.current.value = option;
+      input.current.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     close();
   }
 

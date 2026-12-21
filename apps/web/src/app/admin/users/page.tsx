@@ -49,7 +49,7 @@ export default function UsersPage() {
         <button type="submit" className="primary-btn">Tìm</button>
       </div>
       <Filter label="Phòng ban" icon="building" value={department} onChange={(value) => { setDepartment(value); setPage(1); }} options={departments.map((item) => ({ value: item.id, label: `${item.name}${item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}` }))} empty="Tất cả" />
-      <Filter label="Vai trò" icon="shield" value={role} onChange={(value) => { setRole(value); setPage(1); }} options={[{ value: "ADMIN", label: "Admin" }, { value: "USER", label: "User" }]} empty="Tất cả" />
+      <Filter label="Vai trò" icon="shield" value={role} onChange={(value) => { setRole(value); setPage(1); }} options={[{ value: "ADMIN", label: "Quản trị viên" }, { value: "USER", label: "Nhân viên" }]} empty="Tất cả" />
       <Filter label="Trạng thái" icon="check" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "ACTIVE", label: "Hoạt động" }, { value: "LOCKED", label: "Bị khóa" }]} empty="Tất cả" />
       <Filter label="Sắp xếp" icon="sort" value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={[{ value: "last_activity_at:desc", label: "Mới hoạt động" }, { value: "display_name:asc", label: "Tên A–Z" }, { value: "display_name:desc", label: "Tên Z–A" }]} />
     </form>
@@ -59,7 +59,7 @@ export default function UsersPage() {
       {!loading && users.map((user) => { const dept = departments.find((item) => item.id === user.department_id); return <tr key={user.id}>
         <td><Link href={`/admin/users/${user.id}`} className={`${styles.identity} ${styles.accountLink}`}><Avatar user={user} /><span><strong>{user.display_name}</strong><small>{user.email || `@${user.username}`}</small></span><ControlIcon name="next" /></Link></td>
         <td>{dept ? <>{dept.name}{dept.status === "INACTIVE" && <small className={styles.secondaryText}>Ngừng hoạt động</small>}</> : <span className={styles.muted}>Không có</span>}</td>
-        <td><span className={`${styles.role} ${user.role === "ADMIN" ? styles.admin : ""}`}><ControlIcon name={user.role === "ADMIN" ? "shield" : "users"} />{user.role === "ADMIN" ? "Admin" : "User"}</span></td>
+        <td><span className={`${styles.role} ${user.role === "ADMIN" ? styles.admin : ""}`}><ControlIcon name={user.role === "ADMIN" ? "shield" : "users"} />{user.role === "ADMIN" ? "Quản trị viên" : "Nhân viên"}</span></td>
         <td><span className={`${styles.status} ${user.status === "ACTIVE" ? styles.active : styles.locked}`}>{user.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"}</span></td>
         <td>{formatDate(user.last_login_at, "Chưa có hoạt động")}</td>
       </tr>; })}
@@ -86,5 +86,7 @@ function Filter({ label, icon, value, onChange, options, empty }: { label: strin
     </select>
   </div>;
 }
-function Avatar({ user }: { user: UserDto }) { return user.avatar_url ? <img className={styles.avatar} src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className={`${styles.mark} ${styles.avatar}`} aria-hidden="true">{user.display_name.charAt(0).toLocaleUpperCase("vi") || "U"}</span>; }
+function Avatar({ user }: { user: UserDto }) {
+  const [failed, setFailed] = useState("");
+  return user.avatar_url && failed !== user.avatar_url ? <img onError={() => setFailed(user.avatar_url ?? "")} className={styles.avatar} src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className={`${styles.mark} ${styles.avatar}`} aria-hidden="true">{user.display_name.charAt(0).toLocaleUpperCase("vi") || "U"}</span>; }
 function formatDate(value: string | null, fallback: string) { return value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : fallback; }

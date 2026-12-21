@@ -20,3 +20,9 @@
   .prompts li button { gap:10px; font-size:.95rem; padding-block:13px; }
   .prompts ul { margin-top:10px; }
 }
+
+@media (min-width: 720px) {
+  .prompts ul { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .prompts ul li { border: 1px solid var(--ws-line); border-radius: 10px; }
+  .prompts li button { height: 100%; padding: 10px; font-size: .92rem; gap: 8px; }
+}

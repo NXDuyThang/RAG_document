@@ -109,6 +109,7 @@ export default function AdminDocumentDetailPage() {
   const [draftDocument, setDraftDocument] = useState<StructuredDocument | null>(null);
   const [documentHighlight, setDocumentHighlight] = useState("");
   const [linkMode, setLinkMode] = useState<"INTERNAL" | "EXTERNAL">("INTERNAL");
+  const [relationValid, setRelationValid] = useState(false);
   const [showRelationForm, setShowRelationForm] = useState(false);
   const [relationError, setRelationError] = useState("");
   const relationDialogRef = useRef<HTMLDialogElement>(null);
@@ -144,7 +145,7 @@ export default function AdminDocumentDetailPage() {
   }, [showRelationForm, viewMode]);
 
   function closeRelationForm() {
-    if (!relationSubmitting.current) setShowRelationForm(false);
+    if (!relationSubmitting.current) setRelationValid(false); setShowRelationForm(false);
   }
 
   const load = useCallback(async () => {
@@ -226,7 +227,7 @@ export default function AdminDocumentDetailPage() {
     const timeout = window.setTimeout(() => target.classList.remove("document-link-focus"), 4_000);
     return () => window.clearTimeout(timeout);
   }, [focusId, structuredDoc]);
-  useEffect(() => { if (viewMode !== "TEXT") setShowRelationForm(false); }, [viewMode]);
+  useEffect(() => { if (viewMode !== "TEXT") setRelationValid(false); setShowRelationForm(false); }, [viewMode]);
 
   async function download(id: string, name: string) {
     setBusy(true);
@@ -278,7 +279,7 @@ export default function AdminDocumentDetailPage() {
         throw new Error(body.error?.message || "Tạo liên kết thất bại");
       }
       formEl.reset();
-      setShowRelationForm(false);
+      setRelationValid(false); setShowRelationForm(false);
       await load();
     } catch (err: unknown) {
       setRelationError(err instanceof Error ? err.message : "Tạo liên kết thất bại");
@@ -552,7 +553,7 @@ export default function AdminDocumentDetailPage() {
 
         {/* Cột phải: Thêm & Xem liên kết */}
         <div style={{ display: isEditing || viewMode === "AUDIO" || viewMode === "QA" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
-          {viewMode === "TEXT" && <dialog id="add-document-relation-dialog" ref={relationDialogRef} className="document-relation-dialog" aria-labelledby="relation-dialog-title" aria-describedby="relation-dialog-description" onCancel={(event) => { event.preventDefault(); closeRelationForm(); }} onClose={() => { setShowRelationForm(false); setRelationError(""); relationDialogRef.current?.querySelector("form")?.reset(); }} onClick={(event) => {
+          {viewMode === "TEXT" && <dialog id="add-document-relation-dialog" ref={relationDialogRef} className="document-relation-dialog" aria-labelledby="relation-dialog-title" aria-describedby="relation-dialog-description" onCancel={(event) => { event.preventDefault(); closeRelationForm(); }} onClose={() => { setRelationValid(false); setShowRelationForm(false); setRelationError(""); relationDialogRef.current?.querySelector("form")?.reset(); }} onClick={(event) => {
             if (event.target !== event.currentTarget) return;
             const bounds = event.currentTarget.getBoundingClientRect();
             if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeRelationForm();
@@ -566,7 +567,15 @@ export default function AdminDocumentDetailPage() {
               (event.shiftKey ? last : first)?.focus();
             }
           }}>
-          <form id="add-document-relation-form" className="document-relation-form" onSubmit={createRelation} aria-busy={busy}>
+          <form id="add-document-relation-form" className="document-relation-form" onSubmit={createRelation} onInput={event => {
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const target = String(data.get("target_document_name") ?? "").trim();
+            const validTarget = linkMode === "INTERNAL"
+              ? relationTargetOptions.includes(target)
+              : Boolean(safeExternalUrl(String(data.get("target_url") ?? "")));
+            setRelationValid(validTarget && form.matches(":valid"));
+          }} aria-busy={busy}>
             <div className="document-relation-dialog-heading">
               <div><h2 id="relation-dialog-title">Thêm liên kết</h2><p id="relation-dialog-description">Liên kết tài liệu này với tài liệu nội bộ hoặc URL công khai.</p></div>
               <button type="button" className="document-relation-dialog-close" disabled={busy} onClick={closeRelationForm} aria-label="Đóng cửa sổ thêm liên kết"><AnimatedIcon name="close" size={20} /></button>
@@ -575,8 +584,8 @@ export default function AdminDocumentDetailPage() {
             <fieldset className="document-relation-fields" disabled={busy}>
             <fieldset className="document-relation-mode">
               <legend>Đích liên kết</legend>
-              <label><input type="radio" name="relation_target_mode" checked={linkMode === "INTERNAL"} onChange={() => setLinkMode("INTERNAL")} /> Tài liệu hệ thống</label>
-              <label><input type="radio" name="relation_target_mode" checked={linkMode === "EXTERNAL"} onChange={() => setLinkMode("EXTERNAL")} /> URL Internet</label>
+              <label><input type="radio" name="relation_target_mode" checked={linkMode === "INTERNAL"} onChange={() => { setLinkMode("INTERNAL"); setRelationValid(false); }} /> Tài liệu hệ thống</label>
+              <label><input type="radio" name="relation_target_mode" checked={linkMode === "EXTERNAL"} onChange={() => { setLinkMode("EXTERNAL"); setRelationValid(false); }} /> URL Internet</label>
             </fieldset>
 
             {linkMode === "INTERNAL" ? (
@@ -603,11 +612,11 @@ export default function AdminDocumentDetailPage() {
             </div>
             
             <div>
-              <label id="relation-note-label" htmlFor="relation-note">Từ khóa trong tài liệu (không bắt buộc)</label>
+              <label id="relation-note-label" htmlFor="relation-note">Từ khóa trong tài liệu đang mở (không bắt buộc)</label>
               <SuggestionInput id="relation-note" name="note" options={extractedKeywords} maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
             </div>
             </fieldset>
-            <div className="document-relation-dialog-actions"><button type="button" className="btn-secondary" disabled={busy} onClick={closeRelationForm}>Hủy</button><button type="submit" className="btn-action" disabled={busy}>{busy ? "Đang tạo…" : "Tạo liên kết"}</button></div>
+            <div className="document-relation-dialog-actions"><button type="button" className="btn-secondary" disabled={busy} onClick={closeRelationForm}>Hủy</button><button type="submit" className="btn-action" disabled={busy || !relationValid}>{busy ? "Đang tạo…" : "Tạo liên kết"}</button></div>
           </form></dialog>}
           
           <div className="card">
