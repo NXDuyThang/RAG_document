@@ -40,6 +40,10 @@ const adminNavigation: typeof userNavigation = [
 ];
 
 export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, pageActions, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    try { setCompact(localStorage.getItem("compact-navigation") === "1"); } catch { /* Optional */ }
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -73,13 +77,20 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
     window.location.href = "/";
   }
 
-  return <div className="dark-theme workspace">
+  return <div className="dark-theme workspace" data-compact={compact}>
     <a className="workspace-skip" href="#workspace-content">Chuyển đến nội dung</a>
     <aside className="workspace-sidebar">
-      <Link className="brand" href={admin ? "/admin/documents" : "/documents"}>
+      <Link aria-label="AI Knowledge Hub" className="brand" href={admin ? "/admin/documents" : "/documents"}>
         <span className="workspace-brand-mark"><KnowledgeMark /></span>
         <span>AI Knowledge Hub<small>TÀI LIỆU NỘI BỘ</small></span>
       </Link>
+      <button type="button" className="toggle-navigation" aria-controls="workspace-navigation" aria-expanded={!compact}
+        title={compact ? "Mở rộng menu" : "Thu gọn menu"} onClick={() => {
+          setCompact(!compact);
+          try { localStorage.setItem("compact-navigation", compact ? "0" : "1"); } catch { /* Optional */ }
+        }}>
+        <AnimatedIcon name="list" size={18} /><span>{compact ? "Mở rộng menu" : "Thu gọn menu"}</span>
+      </button>
       <nav className="workspace-mobile-nav" aria-label="Truy cập nhanh">
         {shortcuts.map(item => <Link key={item.href} href={item.href} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
           <AnimatedIcon name={item.icon} size={20} /><span>{item.href.endsWith("/documents") ? "Tài liệu" : item.href.endsWith("/shares") ? "Chia sẻ" : item.label}</span>
@@ -95,12 +106,12 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
         {sidebarAction && <div className="workspace-sidebar-action">{sidebarAction}</div>}
         <p className="workspace-nav-label">{admin ? "KHÔNG GIAN QUẢN TRỊ" : "KHÔNG GIAN LÀM VIỆC"}</p>
         <nav aria-label={admin ? "Điều hướng quản trị" : "Điều hướng người dùng"}>
-          {navigation.map(item => <Link key={item.href} href={item.href} className={activePath === item.href ? "active" : ""} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+          {navigation.map(item => <Link title={item.label} aria-label={item.label} key={item.href} href={item.href} className={activePath === item.href ? "active" : ""} aria-current={activePath === item.href ? "page" : undefined} onClick={() => setMenuOpen(false)}>
             <AnimatedIcon name={item.icon} size={20} /><span>{item.label}</span>
           </Link>)}
         </nav>
         <div className="workspace-sidebar-footer">
-          <button type="button" className="workspace-logout" onClick={() => void logout()} disabled={loggingOut}><AnimatedIcon name="logout" size={18} />{loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}</button>
+          <button type="button" className="workspace-logout" title="Đăng xuất" onClick={() => void logout()} disabled={loggingOut}><AnimatedIcon name="logout" size={18} />{loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}</button>
         </div>
       </div>
     </aside>

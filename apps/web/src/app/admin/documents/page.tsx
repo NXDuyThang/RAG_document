@@ -1,5 +1,6 @@
 "use client";
 import { Trash } from "../../../components/DocumentWorkflows";
+import UploadFileField from "../../../components/UploadFileField";
 import { ValidityBadge, ValidityFields } from "../../../components/DocumentValidity";
 
 import AnimatedIcon from "../../../components/AnimatedIcon";
@@ -109,6 +110,7 @@ export default function AdminDocumentsPage() {
   const applyDocumentFilters = (values: DocumentListFilterValues) => { setPage(1); setFilters(values); };
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState<Meta>({ page: 1, limit: 20, total: 0, total_pages: 0 });
+  const [uploadValid, setUploadValid] = useState(false);
   const [listBusy, setListBusy] = useState(true);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
   const bookmarks = useDocumentBookmarks(apiBase, token);
@@ -226,7 +228,7 @@ export default function AdminDocumentsPage() {
             <span className="admin-page-icon"><AnimatedIcon name="folder" size={25} /></span>
             <div><h1>Kho tài liệu</h1><p>Tìm, phân loại và quản lý tài liệu nội bộ.</p></div>
           </div>
-          <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setUploadDepartmentId(null); setIsUploadOpen(true); }}>
+          <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setUploadDepartmentId(null); setUploadValid(false); setIsUploadOpen(true); }}>
             <AnimatedIcon name="upload" size={19} />Tải tài liệu lên
           </button>
         </header>
@@ -238,7 +240,7 @@ export default function AdminDocumentsPage() {
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {filters.personalView ? <RecentlyOpenedDocuments admin view={filters.personalView} /> : <>
         <div className="admin-library-results">
-          <h2>Danh sách tài liệu <span className="admin-count" aria-live="polite">{meta.total.toLocaleString("vi-VN")}</span></h2>
+          <h2>Danh sách tài liệu <span className="admin-count" aria-live="polite">{listBusy ? "—" : meta.total.toLocaleString("vi-VN")}</span></h2>
           <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
         </div>
         {listBusy && documents.length === 0 && <p className="admin-page-empty" role="status">Đang tải tài liệu…</p>}
@@ -273,7 +275,7 @@ export default function AdminDocumentsPage() {
         </div>}
         {viewMode === "list" && documents.length > 0 && <div className="document-list-view" role="region" aria-label="Danh sách tài liệu" tabIndex={0}>
           <table>
-            <thead><tr><th>Tên tài liệu</th><th>Danh mục</th><th>Phòng ban</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Trạng thái</th><th><span className="visually-hidden">Thao tác</span></th></tr></thead>
+            <thead><tr><th>Tên tài liệu</th><th>Danh mục</th><th>Phòng ban</th><th>Loại</th><th>Kích thước</th><th>Cập nhật</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>{documents.map((item) => <tr key={item.id}>
               <td><a href={`/admin/documents/${item.id}`}>{item.title}</a><small>{item.document_code || "Không có mã"}</small><ValidityBadge period={item.validity} /></td>
               <td>{documentMasterDataPresentation(item.category_id, categories)}</td>
@@ -291,21 +293,20 @@ export default function AdminDocumentsPage() {
             </tr>)}</tbody>
           </table>
         </div>}
-        <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>Trang {meta.page}/{Math.max(meta.total_pages, 1)}</span><div><button type="button" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}><AnimatedIcon name="arrow" direction="left" size={16} />Trước</button><button type="button" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Sau<AnimatedIcon name="arrow" size={16} /></button></div></nav>
+        <nav className="user-pagination" aria-label="Phân trang tài liệu"><span>{listBusy ? "—" : `${meta.total} tài liệu · Trang ${meta.page}/${Math.max(meta.total_pages, 1)}`}</span><div><button type="button" disabled={listBusy || page <= 1} onClick={() => setPage((current) => current - 1)}><AnimatedIcon name="arrow" direction="left" size={16} />Trước</button><button type="button" disabled={listBusy || page >= meta.total_pages} onClick={() => setPage((current) => current + 1)}>Sau<AnimatedIcon name="arrow" size={16} /></button></div></nav>
         </>}
       </div>
 
       {isUploadOpen && (
         <WorkspaceFormDialog titleId="admin-upload-title" busy={uploadProgress !== null} onClose={() => setIsUploadOpen(false)}>
-          <form className="modal upload-grid" onSubmit={upload}>
-            <h3 id="admin-upload-title">Tải tài liệu mới</h3>
+          <form className="modal upload-grid" onChange={event => setUploadValid(event.currentTarget.matches(":valid"))} onSubmit={upload}>
+            <h3 id="admin-upload-title">Tải tài liệu mới <span className="submission-version">{INITIAL_DOCUMENT_VERSION}</span></h3>
+            <div className="upload-body">
             <label>Tệp đính kèm *
-              <input name="file" type="file" accept="application/pdf,.docx,.doc,.xls,.xlsx,.txt,.md" required disabled={uploadProgress !== null} />
+              <UploadFileField required disabled={uploadProgress !== null} />
             </label>
-            <label>Phiên bản đầu tiên
-              <input type="text" value={INITIAL_DOCUMENT_VERSION} readOnly aria-readonly="true" aria-describedby="upload-initial-version-hint" />
-            </label>
-            <p id="upload-initial-version-hint">Phiên bản đầu tiên tự động là {INITIAL_DOCUMENT_VERSION}.</p>
+
+
             <details><summary>Thời hạn hiệu lực (tùy chọn)</summary><ValidityFields /></details>
             {uploadError && <p className="error" role="alert">{uploadError}</p>}
             {error && <p className="error" role="alert">{error}</p>}
@@ -355,6 +356,7 @@ export default function AdminDocumentsPage() {
               </div>
             )}
             
+            </div>
             {uploadProgress !== null ? (
               <div style={{ marginTop: "24px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.85rem", color: "var(--ws-text, #cbd5e1)" }}>
@@ -367,7 +369,7 @@ export default function AdminDocumentsPage() {
             ) : (
               <div className="modal-actions">
                 <button type="button" className="btn-cancel" onClick={() => setIsUploadOpen(false)}>Hủy bỏ</button>
-                <button type="submit" className="btn-submit">Tải lên tài liệu</button>
+                <button type="submit" className="btn-submit" disabled={!uploadValid}>Tải lên tài liệu</button>
               </div>
             )}
           </form>

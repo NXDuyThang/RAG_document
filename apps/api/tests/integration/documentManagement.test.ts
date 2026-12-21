@@ -93,17 +93,18 @@ describe("F03 document lifecycle API", () => {
     const user = { Authorization: "Bearer " + userToken };
     const upload = (until: string) => request(app).post("/api/v1/documents").set(admin)
       .field("title", "Validity").field("document_code", "VALIDITY-TEST").field("category_id", categoryId).field("department_id", departmentId)
-      .field("access_level", "PUBLIC").field("valid_from", "2024-02-29").field("valid_until", until)
+      .field("access_level", "PUBLIC").field("valid_until", until)
       .attach("file", Buffer.from("%PDF-1.7 validity"), { filename: "valid.pdf", contentType: "application/pdf" });
     await upload("2024-02-28").expect(400);
-    const { body } = await upload("2024-02-29").expect(201);
-    expect(body.data.validity).toEqual({ from: "2024-02-29", until: "2024-02-29" });
+    const { body } = await upload("2099-12-31").expect(201);
+    const from = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(body.data.created_at));
+    expect(body.data.validity).toEqual({ from, until: "2099-12-31" });
     const path = "/api/v1/documents/" + body.data.id;
     const record = await documents.findById(body.data.id);
     record!.status = "READY";
     const read = await request(app).get(path).set(user).expect(200);
     expect(read.body.data.validity).toEqual(body.data.validity);
-    const patch = { validity: { from: null, until: "2027-12-31" } };
+    const patch = { validity: { from, until: "2098-12-31" } };
     await request(app).patch(path).send(patch).expect(401);
     await request(app).patch(path).set(user).send(patch).expect(403);
     await request(app).patch("/api/v1/documents/" + new ObjectId().toHexString()).set(admin).send(patch).expect(404);
@@ -116,7 +117,7 @@ describe("F03 document lifecycle API", () => {
       expect(saved.body.data).toMatchObject({ ...patch, access_level: "PUBLIC", status: "READY" });
     }
     const cleared = await request(app).patch(path).set(admin).send({ validity: null }).expect(200);
-    expect(cleared.body.data.validity).toBeNull();
+    expect(cleared.body.data.validity).toEqual({ from, until: null });
   });
   it("keeps server processing after JWT expiry and exposes progress safely after login", async () => {
     const queue = new InMemoryProcessingQueue();

@@ -1309,8 +1309,7 @@ paths:
                 - department_id
                 - access_level
               properties:
-                valid_from: { type: string, format: date, description: Ngày bắt đầu hiệu lực theo giờ Việt Nam }
-                valid_until: { type: string, format: date, description: Có hiệu lực đến hết ngày này và không trước valid_from }
+                valid_until: { type: string, format: date, description: Có hiệu lực đến hết ngày này và không trước ngày tải lên }
                 file:
                   type: string
                   format: binary
@@ -2480,6 +2479,48 @@ paths:
         '503':
           $ref: '#/components/responses/DependencyUnavailable'
 
+  /upload-limits:
+    get:
+      operationId: getUploadLimits
+      summary: Dung lượng tối đa cho một tệp của người dùng đã đăng nhập
+      responses:
+        '200':
+          description: Giới hạn tính bằng byte
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      max_bytes: { type: integer, minimum: 1 }
+        '401': { description: Chưa đăng nhập }
+  /chat-sessions/{id}:
+    patch:
+      tags: [History]
+      operationId: changeChatSession
+      summary: Đổi tên, ghim, ẩn hoặc khôi phục hội thoại của chính mình trong thời gian lưu
+      parameters:
+        - { name: id, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 100} }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              maxProperties: 1
+              additionalProperties: false
+              properties:
+                title: {type: string, minLength: 1, maxLength: 120}
+                pinned: {type: boolean}
+                deleted: {type: boolean}
+      responses:
+        '204': {description: Đã cập nhật}
+        '400': {description: Thao tác không hợp lệ}
+        '401': {description: Chưa đăng nhập}
+        '404': {description: Không tìm thấy hội thoại phù hợp}
   /chat-sessions:
     get:
       tags: [History]
@@ -2487,6 +2528,7 @@ paths:
       summary: Danh sách cuộc trò chuyện của tài khoản hiện tại
       description: Gom theo session_id trước khi phân trang, chỉ lấy các lượt của owner còn TTL. Tiêu đề là câu hỏi đầu tiên còn lưu, cập nhật thời gian và số lượt khi hỏi tiếp. Admin cũng chỉ thấy lịch sử của chính mình. Mở transcript bằng GET /chats với session_id.
       parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 120 } }
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
         - name: session_id
@@ -3155,7 +3197,7 @@ components:
       type: object
       nullable: true
       additionalProperties: false
-      description: Ngày theo giờ Việt Nam, gồm cả hai đầu mốc. Khi khác null cần ít nhất một ngày và from không sau until. PATCH thay cả khoảng, gửi null để xóa.
+      description: Ngày theo giờ Việt Nam, gồm cả hai đầu mốc. Khi khác null cần ít nhất một ngày và from không sau until. Máy chủ cố định from theo ngày tải trực tiếp hoặc ngày duyệt. PATCH gửi null để bỏ hạn kết thúc.
       required: [from, until]
       properties:
         from: { type: string, format: date, nullable: true }
@@ -3761,6 +3803,7 @@ components:
             type: object
             required: [session_id, title, turn_count, created_at, updated_at]
             properties:
+              pinned: { type: boolean }
               session_id: { type: string }
               title: { type: string }
               turn_count: { type: integer, minimum: 1 }

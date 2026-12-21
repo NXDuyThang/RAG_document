@@ -681,3 +681,8 @@ file_versions?: Array<{
 Các ObjectId hiện có giữ nguyên; actor trong metadata snapshot file dùng string ID. Mỗi CAS thay current và push snapshot cũ; không lưu raw canonical/chunk/audio vào array này. Active checksum/code unique index giữ nguyên. content_revision reset0 vì nguồn mới chưa chỉnh tay; processing_attempts không reset. Tài liệu PENDING/PROCESSING/FAILED không tham gia RAG. Chunk/canonical được worker tạo lại và loại bỏ chunk attempt cũ trước READY.
 
 Trong `chats` thêm `source_read_at?: Date` nội bộ do server đặt lúc bắt đầu request, không đưa vào DTO/nhận từ client. Dùng cùng documents.file_updated_at để ngăn ngữ cảnh bản cũ sau thay file; dữ liệu cũ dùng created_at. Catalog SearchDocument nội bộ mang file_revision/file_updated_at/chunk_count, không mở thêm field bảo mật trong response. Lịch sử trả DTO file version không có storage_key, checksum hoặc actor nội bộ.
+
+## Hiệu lực và tùy chọn hội thoại
+
+Ngày bắt đầu hiệu lực của tài liệu mới được tính theo Asia/Ho_Chi_Minh từ created_at khi tải trực tiếp hoặc reviewed_at khi duyệt. Chưa duyệt thì chưa có hiệu lực. Chỉ cho sửa ngày kết thúc.
+Các lượt trong cùng hội thoại của một chủ sở hữu có thể có session_title (chuỗi), pinned và hidden (boolean, mặc định false). Ẩn không thay đổi thời hạn lưu. Khôi phục chỉ áp dụng với lượt đã ẩn còn hạn.

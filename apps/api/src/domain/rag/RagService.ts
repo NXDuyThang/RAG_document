@@ -625,8 +625,11 @@ function prioritizeDurationRows(ranked: SearchCandidate[], question: string) {
   const duration = durations[0]!;
   const preferred = new Map<string, SearchCandidate[]>();
   for (const item of ranked) {
-    const text = normalizeMetadata(item.content);
-    if ((" " + text + " ").includes(" " + duration + " ")) {
+    // Match the condition, never the notice period in the next column.
+    const condition = item.content.split(/\r?\n/u).map(normalizeMetadata)
+      .find(line => /^(truong hop|dieu kien)\s*:/u.test(line));
+    const text = condition ?? normalizeMetadata(item.content.split("|")[0] ?? "");
+    if (text.match(/\b\d+\s+(?:ngay|tuan|thang|gio)\b/gu)?.includes(duration)) {
       const rows = preferred.get(item.document_id) ?? [];
       rows.push(item);
       preferred.set(item.document_id, rows);

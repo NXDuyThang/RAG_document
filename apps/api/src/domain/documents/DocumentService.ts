@@ -1,3 +1,4 @@
+import { publicationDay, documentPeriod } from "./types";
 import crypto from "crypto";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import fs from "fs";
@@ -189,7 +190,7 @@ export class DocumentService {
     if (!decision || decision === "APPROVED") Object.assign(values, { title: input.title ?? previous.title, document_code: input.document_code ?? previous.document_code, description: input.description ?? previous.description, version: input.version ?? previous.version, category_id: category, department_id: department, access_level: accessLevel, allowed_department_ids: acl!.allowedDepartmentIds, allowed_user_ids: acl!.allowedUserIds });
     if (decision) {
       if ((previous.submission_history?.length ?? 0) >= 100) throw new ConflictError("Bản gửi đã đạt giới hạn lịch sử kiểm duyệt");
-      Object.assign(values, { status: decision === "APPROVED" ? "PENDING" : decision, review_decision: decision, review_reason: reason?.trim() ?? "", reviewed_at: now, reviewed_by: actor.id, submission_history: [...previous.submission_history ?? [], { action: decision, actor_user_id: actor.id, at: now, ...(reason?.trim() ? { reason: reason.trim() } : {}) }] });
+      Object.assign(values, { validity: decision === "APPROVED" ? { from: publicationDay(now), until: null } : null, status: decision === "APPROVED" ? "PENDING" : decision, review_decision: decision, review_reason: reason?.trim() ?? "", reviewed_at: now, reviewed_by: actor.id, submission_history: [...previous.submission_history ?? [], { action: decision, actor_user_id: actor.id, at: now, ...(reason?.trim() ? { reason: reason.trim() } : {}) }] });
     }
     const updated = await this.repo.updateSubmission(previous, values);
     if (!updated) throw new ConflictError("Bản gửi đã thay đổi hoặc đã được xử lý; hãy tải lại");
@@ -248,7 +249,9 @@ export class DocumentService {
     try {
       await this.currentUser(actor);
       if (!submission) await this.currentAdmin(actor);
-      const created = await this.repo.create({ validity: input.validity ?? null, document_code: input.document_code, title: input.title, description: input.description, original_file_name: input.original_file_name, storage_key, file_type, mime_type: storedMime(file_type, input.mime_type), file_size: fileSize, checksum_sha256, category_id: input.category_id, department_id: input.department_id, access_level: input.access_level, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, version: INITIAL_DOCUMENT_VERSION, status: submission ? "PENDING_REVIEW" : "PENDING", ...(submission ? { submitted_at: now } : {}), processing_attempts: 0, chunk_count: 0, created_by: actor.id, created_at: now, updated_at: now });
+      const from = publicationDay(now);
+      if (input.validity?.until && input.validity.until < from) throw new ValidationError("Ngày hết hạn không được trước ngày tải lên");
+      const created = await this.repo.create({ validity: submission ? null : { from, until: input.validity?.until ?? null }, document_code: input.document_code, title: input.title, description: input.description, original_file_name: input.original_file_name, storage_key, file_type, mime_type: storedMime(file_type, input.mime_type), file_size: fileSize, checksum_sha256, category_id: input.category_id, department_id: input.department_id, access_level: input.access_level, allowed_department_ids: acl.allowedDepartmentIds, allowed_user_ids: acl.allowedUserIds, version: INITIAL_DOCUMENT_VERSION, status: submission ? "PENDING_REVIEW" : "PENDING", ...(submission ? { submitted_at: now } : {}), processing_attempts: 0, chunk_count: 0, created_by: actor.id, created_at: now, updated_at: now });
       committed = true;
       // A private submission never enters processing, summaries, search or RAG.
       let result = created;
@@ -266,6 +269,14 @@ export class DocumentService {
   async removeBookmark(id: string, actor: UserRecord) { if (!this.bookmarks) throw new DependencyUnavailableError("Đánh dấu tài liệu chưa được bật"); await this.bookmarks.remove(actor.id, id); }
   async listBookmarks(limit: number, actor: UserRecord) { if (!this.bookmarks) throw new DependencyUnavailableError("Đánh dấu tài liệu chưa được bật"); const context = actor.role === "ADMIN" ? "MANAGE" : "CONSUME"; const accessFilter = this.accessFilterFactory ? this.accessFilterFactory(actor, context) : this.access.buildReadableDocumentFilter(actor, context); return this.bookmarks.list(actor.id, limit, accessFilter); }
   async update(id: string, values: Partial<DocumentRecord>, actor: UserRecord) { if (actor.role !== "ADMIN") throw new ForbiddenError(); const existing = await this.repo.findById(id); if (!existing || existing.deleted_at) throw new NotFoundError("Không tìm thấy tài liệu");
+    if (values.validity !== undefined) {
+      const from = documentPeriod(existing)?.from;
+      const until = values.validity?.until ?? null;
+      if (!from || (values.validity?.from && values.validity.from !== from) || (until && until < from)) {
+        throw new ValidationError("Ngày bắt đầu cố định. Ngày hết hạn phải từ ngày có hiệu lực trở đi.");
+      }
+      values = { ...values, validity: { from, until } };
+    }
     if (Object.keys(values).length === 1 && values.validity !== undefined) {
       const updated = await this.repo.update(id, { validity: values.validity, updated_at: new Date() });
       if (!updated) throw new NotFoundError("Không tìm thấy tài liệu");

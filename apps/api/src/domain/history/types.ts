@@ -7,19 +7,24 @@ export interface StoredChatRecord extends ChatRecordInput {
 }
 
 export interface ChatListQuery {
+  q?: string;
   page: number;
   limit: number;
   session_id?: string;
   user_id?: string;
 }
 
+export type SessionChange = { pinned?: boolean; title?: string; deleted?: boolean };
+
 export interface ChatHistoryRepository {
+  changeSession?(owner: string, id: string, change: SessionChange): Promise<boolean>;
   listSessions?(query: ChatListQuery & { owner_user_id: string }): Promise<{ sessions: ChatSessionRecord[]; total: number }>;
   list(query: ChatListQuery & { owner_user_id?: string }): Promise<{ chats: StoredChatRecord[]; total: number }>;
   findById(id: string): Promise<StoredChatRecord | null>;
 }
 
 export interface ChatSessionRecord {
+  pinned?: boolean;
   session_id: string;
   title: string;
   turn_count: number;

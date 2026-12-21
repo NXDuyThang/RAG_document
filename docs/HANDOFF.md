@@ -748,3 +748,6 @@ Build/deploy API và frontend cùng phiên bản, restart API. Không chạy mig
 USER chỉ copy nội bộ. Admin list/status API có state APPROVAL_REQUIRED/approval_required; link bị chặn không có URL đểcopy, có thể thu hồi. Nguồn/ACL/phiên bản/updated_at/title thay đổi, khóa/hạ quyền/xóa Admin duyệt hoặc token_version đổi cũng đòi duyệt lại. Cập nhật settings của link còn hợp lệ giữ URL; linkexpired hoặc cần duyệt lại được xoay URL mới. Giữ expiry tùy chọn và quyền download/audio tách biệt như cũ; không bật original viewer.
 
 Không có biến môi trường, dependency, index mới. Rollback API cũ có thể làm legacy link hoạt động trở lại vì API cũ không biết stamp; cần giữ bản hardening hoặc cô lập public endpoints nếu rollback, không chỉ rollback frontend.
+
+## Đường dẫn kho tệp
+Với cấu hình tương đối mặc định var/private-files, khi không thấy tệp, API thử thêm thư mục tương ứng ở gốc dự án hoặc apps/api. Không tự di chuyển tệp. Khi triển khai nên đặt STORAGE_LOCAL_ROOT tuyệt đối trỏ đến kho đang dùng.

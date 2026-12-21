@@ -1,3 +1,10 @@
+import { publicationDay } from "../../src/domain/documents/types";
+
+test("publication uses midnight in Vietnam", () => {
+  expect(publicationDay(new Date("2026-12-20T16:59:59Z"))).toBe("2026-12-20");
+  expect(publicationDay(new Date("2026-12-20T17:00:00Z"))).toBe("2026-12-21");
+});
+
 import { validityStatus } from "@document-rag/contracts";
 
 const period = { from: "2026-12-01", until: "2026-12-14" };

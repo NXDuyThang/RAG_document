@@ -145,7 +145,7 @@ function UserCreateForm({ departments, onCreated, apiBase, close }: Props & { cl
         <button type="button" aria-pressed={mode === "single"} disabled={working} onClick={() => switchMode("single")}>Thêm một tài khoản</button>
         <button type="button" aria-pressed={mode === "bulk"} disabled={working} onClick={() => switchMode("bulk")}>Thêm hàng loạt</button>
       </div>
-      <fieldset disabled={working}>
+      <div className="account-scroll"><fieldset disabled={working}>
         {mode === "single" && <>
           <label>Tên đăng nhập *<input type="text" name="username" autoComplete="off" required minLength={3} maxLength={64} pattern={"[A-Za-z0-9._\\-]{3,64}"} /></label>
           <label>Họ tên *<input type="text" name="display_name" required maxLength={200} /></label>
@@ -163,12 +163,12 @@ function UserCreateForm({ departments, onCreated, apiBase, close }: Props & { cl
           <p id="bulk-users-format">Tối đa {MAX_BULK_USERS} dòng. Nhập tệp UTF-8 với thứ tự cột username, display_name, password, email (không bắt buộc). CSV dùng dấu phẩy. Có thể dán cột từ Excel bằng Tab, bỏ hàng tiêu đề. Mỗi tài khoản nằm trên một dòng và tệp chỉ được đọc trong trình duyệt.</p>
           <textarea id="bulk-users-input" aria-describedby="bulk-users-format" rows={6} maxLength={maxImportBytes} value={text} onChange={event => { setText(event.target.value); setImported(""); setResult(undefined); setError(""); }} spellCheck={false} autoComplete="off" />
           {validationError && <p role="alert" className="error">{validationError}</p>}
-          {preview.length > 0 && <div className="bulk-users-preview" aria-label="Xem trước tài khoản"><table><thead><tr><th>Dòng</th><th>Tên đăng nhập</th><th>Họ tên</th></tr></thead><tbody>{preview.map((row, index) => <tr key={index}><td>{index + 1}</td><td>{row.username}</td><td>{row.display_name}</td></tr>)}</tbody></table></div>}
+          {preview.length > 0 && <div className="bulk-users-preview" aria-label="Xem trước tài khoản"><p>{preview.length} dòng hợp lệ</p><table><thead><tr><th>Dòng</th><th>Tên đăng nhập</th><th>Họ tên</th></tr></thead><tbody>{preview.map((row, index) => <tr key={index}><td>{index + 1}</td><td>{row.username}</td><td>{row.display_name}</td></tr>)}</tbody></table></div>}
         </>}
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
       {mode === "bulk" && result && <section aria-label="Kết quả tạo tài khoản"><p role="status">Đã tạo {result.created_count} tài khoản. Còn {result.failed_count} dòng cần kiểm tra.</p><ul>{result.results.map(row => <li key={row.row}>Dòng {row.row} · {row.user?.username ?? names[row.row - 1]}: {row.status === "CREATED" ? "Đã tạo" : row.message}</li>)}</ul></section>}
-      <div className="modal-actions"><button type="button" className="btn-cancel" disabled={working} onClick={close}>Đóng</button><button type="submit" className="btn-submit" disabled={working || (mode === "single" ? !valid : !preview.length || (role === "USER" && !department))}>{busy ? "Đang tạo…" : mode === "bulk" ? "Tạo các tài khoản" : "Tạo tài khoản"}</button></div>
+      </div><div className="modal-actions"><button type="button" className="btn-cancel" disabled={working} onClick={close}>Đóng</button><button type="submit" className="btn-submit" disabled={working || (mode === "single" ? !valid : !preview.length || (role === "USER" && !department))}>{busy ? "Đang tạo…" : mode === "bulk" ? "Tạo các tài khoản" : "Tạo tài khoản"}</button></div>
     </form>
   </WorkspaceFormDialog>;
 }

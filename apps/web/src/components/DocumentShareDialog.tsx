@@ -168,7 +168,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
     {open && createPortal(<div className="share-dialog-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
       <section className="share-dialog-modal share-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
         <div className="share-dialog-heading"><h3 id={`${id}-title`}>{editShare ? "Chỉnh sửa chia sẻ" : "Chia sẻ tài liệu"}</h3><button ref={closeButton} type="button" className="share-dialog-close" onClick={() => setOpen(false)} disabled={busy} aria-label="Đóng cửa sổ chia sẻ"><AnimatedIcon name="close" size={20} /></button></div>
-        <p className="share-dialog-description">{editShare ? editShare.title : "Chọn người được xem và các phiên bản được chia sẻ."}</p>
+        <div className="share-scroll"><p className="share-dialog-description">{editShare ? editShare.title : "Chọn người được xem và các phiên bản được chia sẻ."}</p>
         {!editShare && <fieldset className="share-audience"><legend>Ai có thể xem?</legend>
           <label className={audience === "INTERNAL" ? "is-selected" : ""}><input type="radio" name="share-audience" checked={audience === "INTERNAL"} onChange={() => setAudience("INTERNAL")} /><span><strong>Chỉ người trong hệ thống</strong><small>Đăng nhập và có quyền xem tài liệu</small></span></label>
           <label className={audience === "PUBLIC" ? "is-selected" : ""}><input type="radio" name="share-audience" checked={audience === "PUBLIC"} disabled={!canCreatePublic} onChange={() => setAudience("PUBLIC")} /><span><strong>Người có liên kết</strong><small>Xem qua trang chia sẻ công khai</small></span></label>
@@ -202,7 +202,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
         </>}
         {message && <p className="public-share-message" aria-live="polite">{message}</p>}
         {error && <p className="share-dialog-error" role="alert">{error}</p>}
-        <div className="share-dialog-actions">
+        </div><div className="share-dialog-actions">
           {!editShare && audience === "PUBLIC" && status.active && status.can_manage && <button type="button" className="danger-btn" disabled={busy} onClick={() => void revoke()}>Ngừng chia sẻ</button>}
           <button type="button" className="btn-cancel" disabled={busy} onClick={() => setOpen(false)}>Đóng</button>
           {audience === "PUBLIC" && canCreatePublic && !editUnavailable && (!status.active || status.can_manage) && <button type="button" className="btn-submit" disabled={busy || !statusReady || !approved || !status.document_updated_at} onClick={() => void savePublicShare()}>{busy ? "Đang lưu…" : editShare ? "Lưu cài đặt" : status.approval_required ? "Duyệt và tạo liên kết mới" : status.active ? "Lưu cài đặt" : "Tạo liên kết"}</button>}

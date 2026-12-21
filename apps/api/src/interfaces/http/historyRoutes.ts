@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Router } from "express";
 import { getRequestId } from "../../common/middleware/requestLogger";
 import { AuthService } from "../../domain/auth/AuthService";
@@ -9,7 +10,19 @@ import { schemas, validate } from "./validation";
 export function createHistoryRouter(auth: AuthService, service: HistoryService): Router {
   const router = Router();
   const logged = authenticate(auth);
-  router.get("/chat-sessions", logged, validate("query", schemas.listChats), async (req, res, next) => {
+  const change = z.strictObject({
+    title: z.string().trim().min(1).max(120).optional(),
+    pinned: z.boolean().optional(),
+    deleted: z.boolean().optional(),
+  }).refine(value => Object.keys(value).length === 1);
+  router.patch("/chat-sessions/:id", logged, validate("params", z.strictObject({ id: z.string().trim().min(1).max(100) })),
+    validate("body", change), async (req, res, next) => {
+      try {
+        await service.changeSession(String(req.params.id).trim(), req.validated as z.infer<typeof change>, req.currentUser!);
+        res.status(204).end();
+      } catch (error) { next(error); }
+    });
+  router.get("/chat-sessions", logged, validate("query", schemas.listChats.extend({ q: z.string().trim().max(120).optional() })), async (req, res, next) => {
     try {
       const query = req.validated as ChatListQuery;
       const result = await service.listSessions(query, req.currentUser!, getRequestId(req));

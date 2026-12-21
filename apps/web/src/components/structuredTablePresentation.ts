@@ -66,7 +66,11 @@ export function normalizedPresentationRows(element: PresentationTableElement): P
         type: "header",
         cells: mergedHeaders.length && !banner ? mergedHeaders : headers.map((header) => ({ column: header.column, text: header.text, rowspan: 1, colspan: 1 })),
       },
-      ...element.normalized_rows.map((row) => ({
+      ...element.normalized_rows.filter((row, index) => {
+        if (!banner || index !== 0 || row.type !== "group_header") return true;
+        const labels = row.cells.map(cell => cell.text.trim()).filter(Boolean);
+        return labels.length !== 1 || labels[0] !== mergedHeaders[0]!.text.trim();
+      }).map((row) => ({
         id: row.id,
         type: row.type,
         page: row.page,

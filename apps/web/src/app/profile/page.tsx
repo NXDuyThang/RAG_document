@@ -16,6 +16,7 @@ const configuredProfileImageMaxBytes = Number(process.env.NEXT_PUBLIC_NKS_PROFIL
 const profileImageMaxBytes = Number.isSafeInteger(configuredProfileImageMaxBytes) && configuredProfileImageMaxBytes > 0 ? configuredProfileImageMaxBytes : DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES;
 
 export default function ProfilePage() {
+  const [dirty, setDirty] = useState(false);
   const [profile, setProfile] = useState<AccountProfile>(emptyProfile);
   const [role, setRole] = useState<"ADMIN" | "USER">("USER");
   const [authSource, setAuthSource] = useState<"LOCAL" | "NKS">("LOCAL");
@@ -57,6 +58,7 @@ export default function ProfilePage() {
     event.preventDefault();
     try {
       await mutate("/auth/profile", Object.fromEntries(new FormData(event.currentTarget).entries()), "Đã cập nhật thông tin hồ sơ.");
+      setDirty(false);
     } catch { /* mutate displays the error */ }
   }
 
@@ -155,7 +157,7 @@ export default function ProfilePage() {
       {authSource === "NKS" && <dl>
         <ProfileValue label="Email" value={profile.email} />
         <ProfileValue label="Điện thoại" value={profile.phone} />
-        <ProfileValue label="Ngày sinh" value={profile.dob} />
+        <ProfileValue label="Ngày sinh" value={dateInputValue(profile.dob).split("-").reverse().join("/") || profile.dob} />
         <ProfileValue label="Nơi sinh" value={profile.pob} />
       </dl>}
       {message && <p className="success" aria-live="polite">{message}</p>}
@@ -164,7 +166,11 @@ export default function ProfilePage() {
 
     {authSource === "NKS" && <>
       <div className="account-profile-forms">
-        <form key={`info-${profile.display_name}-${profile.phone ?? ""}`} onSubmit={submitInfo}><div className="account-profile-form-heading"><h3>Thông tin cá nhân</h3><button type="submit" disabled={busy}>Lưu thông tin</button></div><div className="account-profile-form-grid">
+        <form key={`info-${profile.display_name}-${profile.phone ?? ""}`} onSubmit={submitInfo} onChange={event => {
+          setDirty(Array.from(event.currentTarget.elements).some(field =>
+            field instanceof HTMLInputElement && field.type === "radio" ? field.checked !== field.defaultChecked
+            : (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value !== field.defaultValue));
+        }}><div className="account-profile-form-heading"><h3>Thông tin cá nhân</h3><button type="submit" disabled={busy || !dirty}>Lưu thông tin</button></div><div className="account-profile-form-grid">
           <label>Họ<input name="firstname" defaultValue={profile.firstname ?? ""} maxLength={100} /></label><label>Tên<input name="lastname" defaultValue={profile.lastname ?? ""} maxLength={100} /></label>
           <label>Điện thoại<input name="phone" defaultValue={profile.phone ?? ""} maxLength={30} /></label><fieldset className="account-profile-gender"><legend>Giới tính</legend><label><input name="gender" type="radio" value="0" defaultChecked={isGender(profile.gender, "male")} /> Nam</label><label><input name="gender" type="radio" value="1" defaultChecked={isGender(profile.gender, "female")} /> Nữ</label></fieldset>
           <label>Ngày sinh<input name="dob" type="date" defaultValue={dateInputValue(profile.dob)} maxLength={30} /></label><label>Nơi sinh<input name="pob" defaultValue={profile.pob ?? ""} maxLength={300} /></label>

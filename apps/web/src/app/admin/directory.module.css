@@ -147,4 +147,4 @@
 .panel, .filters, .summary { max-width: 1500px; margin-inline: auto; }
 .table tbody td { height: auto; padding-block: 9px; }
 .table thead th { position: sticky; top: 0; background: var(--ws-raised); z-index: 1; }
-.summary > div { padding: 12px; min-height: 0; }
+.summary > div { padding-block: 12px; min-height: 72px; }

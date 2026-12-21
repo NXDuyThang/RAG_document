@@ -438,8 +438,8 @@ test("wraps database failure safely and never returns its raw message", async ()
 });
 
 test("keeps the matching leave duration and both answer columns in a limited context", async () => {
-  const row = { ...chunk, key: "64e000000000000000000002", content: "Nghỉ 3 ngày | Trước 5 ngày làm việc | Quản lý và HCNS" };
-  const other = { ...chunk, content: "Nghỉ 13 ngày | Trước 20 ngày | Giám đốc" };
+  const row = { ...chunk, key: "64e000000000000000000002", content: "Bảng dữ liệu.\nBản ghi:\nTrường hợp: Từ 3 ngày.\nThời điểm gửi dự kiến: Trước 5 ngày làm việc.\nNgười xử lý: Quản lý và HCNS." };
+  const other = { ...chunk, content: "Trường hợp: Nghỉ ½–2 ngày.\nThời điểm gửi dự kiến: Trước 3 ngày làm việc.\nNgười xử lý: Quản lý trực tiếp." };
   const { service, llm } = fixture({
     repository: new Repository([other, row], [other, row]), config: { topK: 1 },
     outputs: [JSON.stringify({ status: "COMPLETED", answer: "Báo trước 5 ngày làm việc qua Quản lý và HCNS.", citation_keys: ["C1"] })],

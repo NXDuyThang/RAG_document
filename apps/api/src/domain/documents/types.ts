@@ -68,6 +68,19 @@ export interface DocumentBookmarkRepository {
   remove(userId: string, documentId: string): Promise<void>;
   list(userId: string, limit: number, accessFilter: Record<string, unknown>): Promise<Array<{ document: DocumentRecord; bookmarked_at: Date }>>;
 }
+const vietnamCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+export function publicationDay(date: Date) { return vietnamCalendar.format(date); }
+
+export function documentPeriod(d: DocumentRecord) {
+  if (["PENDING_REVIEW", "REJECTED", "WITHDRAWN"].includes(d.status)) return null;
+  if (d.validity?.from) return d.validity;
+  const published = d.submitted_at ? d.reviewed_at : d.created_at;
+  if (!published) return d.validity ?? null;
+  const from = publicationDay(published);
+  if (d.validity?.until && d.validity.until < from) return d.validity;
+  return { from, until: d.validity?.until ?? null };
+}
+
 export function toDocumentDto(d: DocumentRecord, includeAdminFields = false, includeReviewFields = includeAdminFields) {
   const summaryIsCurrent = d.status === "READY";
   const summaryIsReady = summaryIsCurrent && d.ai_summary_status === "READY";
@@ -77,7 +90,7 @@ export function toDocumentDto(d: DocumentRecord, includeAdminFields = false, inc
     document_code: d.document_code ?? null,
     title: d.title,
     description: d.description ?? null,
-    validity: d.validity ?? null,
+    validity: documentPeriod(d),
     original_file_name: d.original_file_name,
     file_type: d.file_type,
     mime_type: d.mime_type,

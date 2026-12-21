@@ -461,6 +461,7 @@ export interface ChatListResponse {
 }
 
 export interface ChatSessionDto {
+  pinned?: boolean;
   session_id: string;
   title: string;
   turn_count: number;

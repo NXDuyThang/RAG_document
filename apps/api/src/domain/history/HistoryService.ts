@@ -15,6 +15,11 @@ export class HistoryService {
     private readonly audits: AuditRepository,
   ) {}
 
+  async changeSession(id: string, change: import("./types").SessionChange, actor: UserRecord) {
+    if (!this.chats.changeSession) throw new DependencyUnavailableError("Không thể cập nhật hội thoại");
+    if (!await this.chats.changeSession(actor.id, id, change)) throw new NotFoundError("Không tìm thấy hội thoại");
+  }
+
   async listSessions(query: ChatListQuery, actor: UserRecord, requestId: string) {
     if (query.user_id) throw new ForbiddenError();
     if (!this.chats.listSessions) throw new DependencyUnavailableError("Không thể tải danh sách cuộc trò chuyện");

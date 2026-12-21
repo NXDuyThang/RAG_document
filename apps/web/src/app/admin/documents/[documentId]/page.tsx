@@ -619,7 +619,7 @@ export default function AdminDocumentDetailPage() {
             <div className="document-relation-dialog-actions"><button type="button" className="btn-secondary" disabled={busy} onClick={closeRelationForm}>Hủy</button><button type="submit" className="btn-action" disabled={busy || !relationValid}>{busy ? "Đang tạo…" : "Tạo liên kết"}</button></div>
           </form></dialog>}
           
-          <div className="card">
+          <div className="card" style={{display: relations.length ? undefined : "none"}}>
             <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết hiện có</h2>
             {relations.length === 0 && <p style={{ color: "var(--ws-muted, #94a3b8)" }}>Chưa có liên kết nào.</p>}
             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>

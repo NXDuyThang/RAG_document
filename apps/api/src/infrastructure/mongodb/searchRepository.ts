@@ -79,7 +79,11 @@ export class MongoSearchRepository implements SearchRepository {
     const ids = documentIds.map((id) => new ObjectId(id));
     const safeQuery = keywordTextQuery(query);
     if (!safeQuery) return [];
-    const identifierPattern = identifierTerms(query).map(escapeRegex).join("|");
+    const periods = query.toLowerCase().match(/\b\d+\s+(?:ngày|ngay|tuần|tháng|giờ)(?!\p{L})/gu);
+    const condition = periods?.length === 1
+      ? "(?:Trường hợp|Điều kiện):[^\\r\\n]{0,80}(?<![0-9])" + escapeRegex(periods[0]!) + "(?![\\p{L}0-9])"
+      : "";
+    const identifierPattern = [...identifierTerms(query).map(escapeRegex), condition].filter(Boolean).join("|");
     const projection = { document_id: 1, chunk_index: 1, content: 1, page_from: 1, source_location: 1, heading_path: 1, section_number: 1, section_title: 1, element_ids: 1, table_id: 1, source_row_ids: 1, content_type: 1, source_type: 1, sheet_name: 1, range: 1, row_from: 1, row_to: 1, column_from: 1, column_to: 1, token_count: 1, word_count: 1, document_version: 1, content_revision: 1 } as const;
     const [metadata, chunks, literalChunks] = await Promise.all([
       this.documents.find(
@@ -97,7 +101,7 @@ export class MongoSearchRepository implements SearchRepository {
     const candidates: SearchCandidate[] = [
       ...metadata.map((document) => ({ key: `metadata:${document._id.toHexString()}`, match_type: "METADATA" as const, document_id: document._id.toHexString(), content: document.description || document.title, raw_score: Number((document as Document).score ?? 0) })),
       ...chunks.map((chunk) => this.chunkCandidate(chunk, Number((chunk as Document).score ?? 0), countLiteralOccurrences(chunk.content, query))),
-      ...literalChunks.map((chunk) => { const occurrences = countLiteralOccurrences(chunk.content, query); return this.chunkCandidate(chunk, Math.max(1, occurrences), occurrences); }),
+      ...literalChunks.map((chunk) => { const occurrences = countLiteralOccurrences(chunk.content, query); return this.chunkCandidate(chunk, condition && new RegExp(condition, "iu").test(chunk.content) ? Math.max(1, ...chunks.map(row => Number((row as Document).score ?? 0))) + 1 : Math.max(1, occurrences), occurrences); }),
     ];
     const unique = new Map<string, SearchCandidate>();
     for (const candidate of candidates) {

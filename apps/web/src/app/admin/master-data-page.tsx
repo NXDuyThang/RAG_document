@@ -65,6 +65,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   }
 
   async function toggle(record: MasterRecord) {
+    if (record.status === "ACTIVE" && !confirm("Khóa " + record.name + "? Mục này sẽ ngừng hoạt động và không thể chọn cho tài liệu mới.")) return;
     const status = record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     setError("");
     setUpdatingId(record.id);
@@ -81,6 +82,10 @@ export default function MasterDataPage({ kind, title }: Props) {
   }
 
   const isDepartment = kind === "departments";
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const filtered = records.filter(record => (!statusFilter || record.status === statusFilter) &&
+    (record.name + " " + record.code).toLowerCase().includes(search.trim().toLowerCase()));
   const activeCount = records.filter((record) => record.status === "ACTIVE").length;
   const createAction = isAdmin && (
     <button className="primary-btn" type="button" onClick={() => { setError(""); setValid(false); setIsCreateOpen(true); }}>
@@ -92,7 +97,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   return (
     <Layout
       title={title}
-      count={records.length}
+      count={loading ? undefined : filtered.length}
       activePath={`/admin/${kind}`}
       pageActions={createAction}
     >
@@ -103,6 +108,12 @@ export default function MasterDataPage({ kind, title }: Props) {
           <div><dt><span className={styles.mark}><ControlIcon name="lock" /></span>Ngừng hoạt động</dt><dd>{loading ? "…" : records.length - activeCount}</dd></div>
         </dl>
       )}
+      {isDepartment && <div className="share-register-filters">
+        <input type="search" placeholder="Tìm tên hoặc mã phòng ban" aria-label="Tìm phòng ban" value={search} onChange={event => setSearch(event.target.value)} />
+        <select aria-label="Trạng thái phòng ban" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+          <option value="">Tất cả trạng thái</option><option value="ACTIVE">Đang hoạt động</option><option value="INACTIVE">Ngừng hoạt động</option>
+        </select>
+      </div>}
       <div className={isDepartment ? styles.panel : "table-view"} aria-busy={isDepartment ? loading : undefined}>
         <table className={isDepartment ? `${styles.table} ${styles.departments}` : "data-table"}>
           <thead>
@@ -115,10 +126,10 @@ export default function MasterDataPage({ kind, title }: Props) {
             </tr>
           </thead>
           <tbody>
-            {records.map((record) => (
+            {filtered.map((record) => (
               <tr key={record.id}>
                 {isDepartment ? (
-                  <td><div className={styles.identity}><span className={styles.mark}><ControlIcon name="building" /></span><div><strong>{record.name}</strong><small>{record.code}</small></div></div></td>
+                  <td><div className={styles.identity}><span className={styles.mark}><ControlIcon name="building" /></span><div><strong>{record.name}</strong><small>{record.code} · {records.find(parent => parent.id === record.parent_id)?.name ?? "Cấp gốc"}</small></div></div></td>
                 ) : (
                   <><td style={{ fontWeight: 500, color: "var(--ws-text, white)" }}>{record.code}</td><td style={{ color: "var(--ws-text, #cbd5e1)" }}>{record.name}</td></>
                 )}
@@ -137,7 +148,7 @@ export default function MasterDataPage({ kind, title }: Props) {
                 )}
               </tr>
             ))}
-            {records.length === 0 && (
+            {filtered.length === 0 && (
               <tr>
                 <td colSpan={isDepartment ? (isAdmin ? 3 : 2) : (isAdmin ? 5 : 4)} className={isDepartment ? styles.empty : undefined} style={isDepartment ? undefined : { textAlign: "center", padding: "32px", color: "var(--ws-muted, #94a3b8)" }}>
                   {isDepartment ? <div role="status"><ControlIcon name="building" />{loading ? "Đang tải phòng ban…" : error ? "Không thể hiển thị danh sách phòng ban." : "Chưa có phòng ban."}</div> : "Chưa có dữ liệu nào."}

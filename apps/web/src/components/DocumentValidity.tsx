@@ -29,9 +29,9 @@ export function ValidityBadge({ period, detail = false }: { period?: DocumentVal
 }
 
 export function ValidityFields({ period }: { period?: DocumentValidity | null }) {
-  const [start, setStart] = useState(period?.from ?? "");
+  const start = period?.from;
   return <div className={styles.fields}>
-    <label>Ngày có hiệu lực<input type="date" name="valid_from" defaultValue={start} onChange={e => setStart(e.target.value)} /></label>
+    <span>{start ? "Có hiệu lực từ " + date(start) : "Có hiệu lực từ ngày tải lên theo giờ Việt Nam"}</span>
     <label>Ngày hết hạn<input type="date" name="valid_until" min={start || undefined} defaultValue={period?.until ?? ""} /></label>
   </div>;
 }
@@ -50,7 +50,7 @@ export function ValidityEditor({ period, url, token, onSaved }: {
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget);
-    const from = String(form.get("valid_from") || "") || null;
+    const from = period?.from ?? null;
     const until = String(form.get("valid_until") || "") || null;
     setBusy(true);
     setMessage("");
@@ -79,7 +79,7 @@ export function ValidityEditor({ period, url, token, onSaved }: {
       <form onSubmit={save}>
         <strong>Sửa thời hạn tài liệu</strong>
         <ValidityFields period={period} />
-        <p>Ngày hết hạn được tính đến hết ngày theo giờ Việt Nam. Để trống cả hai ô để xóa thời hạn.</p>
+        <p>Ngày hết hạn được tính đến hết ngày theo giờ Việt Nam. Để trống ngày hết hạn nếu tài liệu không hết hạn.</p>
         <div className={styles.line}>
           <button className="btn-action" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thời hạn"}</button>
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setMessage(""); }}>Hủy</button>

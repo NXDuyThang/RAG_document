@@ -185,3 +185,17 @@ test.each(["days=0", "days=1", "days=366", "days=-7", "days=7.5", "days=", "days
   const { app, adminToken } = await fixture();
   expect((await request(app).get(`/api/v1/admin/metrics?${query}`).set("authorization", `Bearer ${adminToken}`)).status).toBe(400);
 });
+
+test("session mutations validate one action and pass the authenticated owner", async () => {
+  const { app, chats, userAToken, adminToken } = await fixture();
+  const changeSession = jest.fn(async (owner: string, id: string) => owner === userAId && id === "session-a");
+  Object.assign(chats, {changeSession});
+  const patch = (token: string, id = "session-a") => request(app).patch("/api/v1/chat-sessions/" + id).set("authorization", "Bearer " + token);
+  expect((await request(app).patch("/api/v1/chat-sessions/session-a").send({pinned:true})).status).toBe(401);
+  expect((await patch(userAToken).send({title:"  "})).status).toBe(400);
+  expect((await patch(userAToken).send({deleted:true,pinned:false})).status).toBe(400);
+  expect((await patch(adminToken).send({deleted:true})).status).toBe(404);
+  expect((await patch(userAToken,"missing").send({deleted:true})).status).toBe(404);
+  expect((await patch(userAToken).send({title:"  Báo cáo  "})).status).toBe(204);
+  expect(changeSession).toHaveBeenCalledWith(userAId,"session-a",{title:"Báo cáo"});
+});

@@ -554,3 +554,6 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 - `StructuredDocumentSheetView.tsx`: non-spreadsheet reflow thành một luồng tất cả trang; sheet selection/public non-reflow giữ nguyên.
 - `documentReadingLayout.ts`: giữ buildReadingElements/provenance và typography; bỏ readingPageCount cũ không còn dùng. `styles.css`: document-continuous-view/content thay vùng giấy phân trang trong tab Nội dung.
 - `apps/api/tests/unit/documentReadingLayout.test.ts`: regression20trang, aliases trang cuối, thứ tự và bất biến canonical; Browser QA kiểm tra luồng User/Admin, highlight đoạn/bảng, điều hướng, clear, sheet và Bản gốc qua dữ liệu giả lập.
+
+## Biểu mẫu tải tệp
+- apps/web/src/components/UploadFileField.tsx hiển thị tên tệp, định dạng và dung lượng từ GET /upload-limits cho cả hai vai trò.

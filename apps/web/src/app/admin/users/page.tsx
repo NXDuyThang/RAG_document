@@ -42,7 +42,7 @@ export default function UsersPage() {
 
   function applySearch(event: FormEvent) { event.preventDefault(); setPage(1); setSubmittedQuery(query.trim()); }
 
-  return <AdminLayout title="Tài khoản" count={meta.total} activePath="/admin/users" pageActions={<UserCreateDialog apiBase={apiBase} departments={departments} onCreated={load} />}>
+  return <AdminLayout title="Tài khoản" count={loading ? undefined : meta.total} activePath="/admin/users" pageActions={<UserCreateDialog apiBase={apiBase} departments={departments} onCreated={load} />}>
     <form className={styles.filters} onSubmit={applySearch} aria-label="Tìm và lọc tài khoản">
       <div className={styles.search}>
         <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email hoặc tên đăng nhập" maxLength={200} /></label>
@@ -66,7 +66,7 @@ export default function UsersPage() {
       {(loading || users.length === 0) && <tr><td colSpan={5} className={styles.empty}><div role="status"><ControlIcon name="users" />{loading ? "Đang tải danh sách…" : error ? "Không thể hiển thị danh sách tài khoản." : "Không có tài khoản phù hợp."}</div></td></tr>}
       </tbody></table></div>
       <nav className={styles.pagination} aria-label="Phân trang tài khoản">
-        <span>Trang {meta.page} / {Math.max(meta.total_pages, 1)}</span>
+        <span>{loading ? "—" : `${meta.total} tài khoản · Trang ${meta.page}/${Math.max(meta.total_pages, 1)}`}</span>
         <div>
           <button type="button" className={styles.iconButton} aria-label="Trang trước" title="Trang trước" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}><ControlIcon name="previous" /></button>
           <button type="button" className={styles.iconButton} aria-label="Trang sau" title="Trang sau" disabled={page >= meta.total_pages || loading} onClick={() => setPage((value) => value + 1)}><ControlIcon name="next" /></button>

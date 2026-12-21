@@ -212,11 +212,10 @@ declare global {
 export const resubmitDocument = schemas.editSubmission.extend({ document_code: requiredDocumentCode });
 
 export const adminDocumentUpload = schemas.uploadDocument.extend({
-  valid_from: z.iso.date().optional(),
   valid_until: z.iso.date().optional()
-}).transform(({ valid_from, valid_until, ...fields }) => ({
+}).transform(({ valid_until, ...fields }) => ({
   ...fields,
-  validity: valid_from || valid_until ? { from: valid_from ?? null, until: valid_until ?? null } : null
+  validity: valid_until ? { from: null, until: valid_until ?? null } : null
 })).refine(v => !v.validity || documentValidity.safeParse(v.validity).success, "Khoảng hiệu lực không hợp lệ");
 
 export function validate(source: "body" | "params" | "query", schema: ZodType): RequestHandler {

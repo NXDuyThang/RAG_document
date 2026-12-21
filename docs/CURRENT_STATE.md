@@ -2111,3 +2111,9 @@ Atlas semantic acceptance BLOCKED (phụ thuộc document READY/index vận hàn
 ## Rà soát giao diện 21/12/2026
 
 Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọc liên kết, tìm trong trang lịch sử, lọc thông báo chưa đọc, mở nguồn theo trang và trình đọc PDF dự phòng. RAG ưu tiên đoạn khớp thời lượng trong từng tài liệu. Cần kiểm tra lại LH-02, LH-11 và LH-25 trên VPS với tệp gốc và mô hình thực.
+
+## Kiểm tra UI/UX lần 2 (21/12/2026)
+
+- Cập nhật biểu mẫu gửi, duyệt, chia sẻ, quản lý phòng ban và tài khoản. Ngày bắt đầu hiệu lực do API xác định theo giờ Việt Nam.
+- Lịch sử có tìm kiếm theo tiêu đề, ghim, đổi tên, ẩn và hoàn tác. Có thể điều chỉnh chiều rộng trên máy tính.
+- Truy xuất ưu tiên điều kiện thời lượng trong hàng bảng. Cần kiểm tra lại câu trả lời với mô hình thật và các bản xem trước trên máy triển khai.
