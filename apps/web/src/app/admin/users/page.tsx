@@ -3,7 +3,7 @@
 
 import type { UserDto } from "@document-rag/contracts";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import AdminLayout from "../../../components/AdminLayout";
 import UserCreateDialog from "../../../components/UserCreateDialog";
 import { ControlIcon } from "../../../components/ControlIcon";
@@ -17,6 +17,15 @@ export default function UsersPage() {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [meta, setMeta] = useState<Meta>({ page: 1, limit: 10, total: 0, total_pages: 0 });
+  const filterSheet = useRef<HTMLDialogElement>(null);
+  const [compactFilters, setCompactFilters] = useState(false);
+  useEffect(() => {
+    const media = matchMedia("(max-width:1099px)");
+    const update = () => setCompactFilters(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [query, setQuery] = useState(""); const [submittedQuery, setSubmittedQuery] = useState("");
   const [department, setDepartment] = useState(""); const [role, setRole] = useState(""); const [status, setStatus] = useState("");
   const [sort, setSort] = useState("last_activity_at:desc"); const [page, setPage] = useState(1);
@@ -42,16 +51,29 @@ export default function UsersPage() {
 
   function applySearch(event: FormEvent) { event.preventDefault(); setPage(1); setSubmittedQuery(query.trim()); }
 
-  return <AdminLayout title="Tài khoản" count={loading ? undefined : meta.total} activePath="/admin/users" pageActions={<UserCreateDialog apiBase={apiBase} departments={departments} onCreated={load} />}>
-    <form className={styles.filters} onSubmit={applySearch} aria-label="Tìm và lọc tài khoản">
-      <div className={styles.search}>
-        <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email hoặc tên đăng nhập" maxLength={200} /></label>
-        <button type="submit" className="primary-btn">Tìm</button>
-      </div>
+  const filterOptions = <>
       <Filter label="Phòng ban" icon="building" value={department} onChange={(value) => { setDepartment(value); setPage(1); }} options={departments.map((item) => ({ value: item.id, label: `${item.name}${item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}` }))} empty="Tất cả" />
       <Filter label="Vai trò" icon="shield" value={role} onChange={(value) => { setRole(value); setPage(1); }} options={[{ value: "ADMIN", label: "Quản trị viên" }, { value: "USER", label: "Nhân viên" }]} empty="Tất cả" />
       <Filter label="Trạng thái" icon="check" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "ACTIVE", label: "Hoạt động" }, { value: "LOCKED", label: "Bị khóa" }]} empty="Tất cả" />
       <Filter label="Sắp xếp" icon="sort" value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={[{ value: "last_activity_at:desc", label: "Mới hoạt động" }, { value: "display_name:asc", label: "Tên A–Z" }, { value: "display_name:desc", label: "Tên Z–A" }]} />
+      <button type="button" className="btn-secondary" onClick={() => {
+        setQuery(""); setSubmittedQuery(""); setRole(""); setStatus(""); setDepartment(""); setPage(1); setSort("last_activity_at:desc");
+      }}>Đặt lại</button>
+  </>;
+  return <AdminLayout title="Tài khoản" count={loading ? undefined : meta.total} activePath="/admin/users" pageActions={<UserCreateDialog apiBase={apiBase} departments={departments} onCreated={load} />}>
+    <form className={styles.filters + " account-filters"} onSubmit={applySearch} aria-label="Tìm và lọc tài khoản">
+      <div className={styles.search}>
+        <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email hoặc tên đăng nhập" maxLength={200} /></label>
+        <button type="submit" className="primary-btn">Tìm</button>
+      </div>
+      {compactFilters ? <>
+        <button type="button" className="account-filter-toggle" aria-haspopup="dialog" onClick={() => filterSheet.current?.showModal()}>Bộ lọc</button>
+        <dialog ref={filterSheet} className="account-filter-sheet" aria-label="Bộ lọc tài khoản">
+          <h2>Bộ lọc tài khoản</h2>
+          {filterOptions}
+          <button type="button" className="primary-btn" onClick={() => filterSheet.current?.close()}>Xem kết quả</button>
+        </dialog>
+      </> : filterOptions}
     </form>
     {error && <p className="error" role="alert">{error}</p>}
     <section className={styles.panel} aria-label="Danh sách tài khoản">

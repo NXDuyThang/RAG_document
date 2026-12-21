@@ -103,12 +103,12 @@ export default function MasterDataPage({ kind, title }: Props) {
     >
       {error && <p className="error" role="alert">{error}</p>}
       {isDepartment && !loading && (!error || records.length > 0) && (
-        <dl className={styles.summary}>
+        <dl className={styles.summary + " directory-totals"}>
           <div><dt><span className={styles.mark}><ControlIcon name="check" /></span>Đang hoạt động</dt><dd>{loading ? "…" : activeCount}</dd></div>
           <div><dt><span className={styles.mark}><ControlIcon name="lock" /></span>Ngừng hoạt động</dt><dd>{loading ? "…" : records.length - activeCount}</dd></div>
         </dl>
       )}
-      {isDepartment && <div className="share-register-filters">
+      {isDepartment && <div className="share-register-filters department-search">
         <input type="search" placeholder="Tìm tên hoặc mã phòng ban" aria-label="Tìm phòng ban" value={search} onChange={event => setSearch(event.target.value)} />
         <select aria-label="Trạng thái phòng ban" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
           <option value="">Tất cả trạng thái</option><option value="ACTIVE">Đang hoạt động</option><option value="INACTIVE">Ngừng hoạt động</option>

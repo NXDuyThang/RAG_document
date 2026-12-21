@@ -100,7 +100,7 @@ export default function DocumentsPage() {
   }
 
   return (
-    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={loading || filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents" pageActions={<Link className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</Link>}>
+    <UserLayout title={filters.personalView === "recent" ? "Tài liệu gần đây" : filters.personalView === "bookmarks" ? "Tài liệu đã đánh dấu" : isSearching ? "Kết quả tìm kiếm" : "Kho tài liệu"} count={loading || filters.personalView ? undefined : isSearching ? searchMeta.total_documents : meta.total} activePath="/documents" pageActions={<>{!filters.personalView && !isSearching && <DocumentViewToggle value={viewMode} disabled={busy} onChange={changeView} />}<Link className="primary-btn" href="/documents/submissions?upload=1">Gửi tài liệu</Link></>}>
       <div className="document-list-page">
 
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} searchContent busy={busy} searchInput={searchInput}
@@ -112,7 +112,7 @@ export default function DocumentsPage() {
         {filters.personalView ? <RecentlyOpenedDocuments view={filters.personalView} /> : <>
         {!busy && !error && (isSearching ? searchResults.length === 0 : documents.length === 0) && <DocumentSearchEmpty searchInput={searchInput} hasQuery={isSearching}
           onClearFilters={countDocumentFilterFacets(filters) > 0 ? () => applyDocumentFilters(clearDocumentFilterFacets(filters)) : undefined} />}
-        {!isSearching && <DocumentViewToggle value={viewMode} disabled={busy} onChange={changeView} />}
+
         {!isSearching && viewMode === "grid" && <div className="grid-view">
           {documents.map((item) => {
             const fileType = documentFileTypePresentation(item.file_type, item.original_file_name);

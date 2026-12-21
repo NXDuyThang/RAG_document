@@ -77,6 +77,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const historyPanel = useRef<HTMLDialogElement>(null);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [question, setQuestion] = useState("");
@@ -122,7 +123,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       if (sequence !== historySequence.current) return;
       if (page > Math.max(1, body.meta.total_pages)) { setPage(Math.max(1, body.meta.total_pages)); return; }
       setChats(body.data); setTotalPages(Math.max(body.meta.total_pages, 1));
-    } catch { setHistoryError("Không thể tải lịch sử hỏi đáp."); }
+    } catch { if (sequence === historySequence.current) setHistoryError("Không thể tải lịch sử hỏi đáp."); }
     finally { if (sequence === historySequence.current) setHistoryLoading(false); }
   }, [page, token, historyQuery]);
 
@@ -144,8 +145,9 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
 
   useEffect(() => {
     if (documentScope) return;
+    historySequence.current++;
     const timer = setTimeout(() => void loadHistory(), historyQuery ? 250 : 0);
-    return () => { clearTimeout(timer); historySequence.current++; };
+    return () => { clearTimeout(timer); };
   }, [documentScope, loadHistory, historyQuery]);
   const fetchChatPage = useCallback(async (id: string, pageNumber: number, signal?: AbortSignal) => {
     const response = await fetch(`${apiBase}/chats?session_id=${encodeURIComponent(id)}&page=${pageNumber}&limit=100`, {
@@ -178,7 +180,30 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     return () => controller.abort();
   }, [documentId, owner, fetchChatPage]);
 
-  useEffect(() => { conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns, selected]);
+  useEffect(() => {
+    const messages = conversationEndRef.current?.parentElement;
+    if (messages) messages.scrollTop = messages.scrollHeight;
+  }, [turns, selected]);
+
+  useEffect(() => {
+    const panel = historyPanel.current;
+    if (!panel) return;
+    const mobile = window.matchMedia("(max-width: 900px)");
+    const syncPanel = () => {
+      if (mobile.matches) {
+        if (panel.open && !panel.matches(":modal")) panel.removeAttribute("open");
+        if (mobileHistoryOpen && !panel.open) panel.showModal();
+        if (!mobileHistoryOpen && panel.open) panel.close();
+      } else {
+        if (panel.matches(":modal")) panel.close();
+        panel.setAttribute("open", "");
+        setMobileHistoryOpen(false);
+      }
+    };
+    syncPanel();
+    mobile.addEventListener("change", syncPanel);
+    return () => mobile.removeEventListener("change", syncPanel);
+  }, [mobileHistoryOpen, documentScope]);
   useEffect(() => {
     const textarea = questionRef.current;
     if (!textarea) return;
@@ -366,7 +391,8 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
         <button type="button" aria-expanded={mobileHistoryOpen} aria-controls="qa-session-history" onClick={() => setMobileHistoryOpen(open => !open)}><AnimatedIcon name="replay" size={18} />Lịch sử</button>
         <button type="button" disabled={asking || openingHistory} onClick={() => { setMobileHistoryOpen(false); startNewConversation(); }}><AnimatedIcon name="add" size={18} />Hỏi mới</button>
       </div>}
-      {!documentScope && <section id="qa-session-history" className={`qa-history${mobileHistoryOpen ? " is-mobile-open" : ""}`} aria-label="Lịch sử hỏi đáp">
+      {!documentScope && <dialog ref={historyPanel} onCancel={() => setMobileHistoryOpen(false)} id="qa-session-history" className={`qa-history${mobileHistoryOpen ? " is-mobile-open" : ""}`} aria-label="Lịch sử hỏi đáp">
+        <button type="button" className="history-close" onClick={() => setMobileHistoryOpen(false)}>Đóng lịch sử</button>
         <div className="history-resize" role="separator" tabIndex={0} aria-label="Độ rộng lịch sử" aria-orientation="vertical"
           aria-valuemin={220} aria-valuemax={440} aria-valuenow={historyWidth}
           onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
@@ -401,7 +427,7 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
           </details>
         </div>)}</div>
         {chats.length > 0 && <nav className="qa-pagination" aria-label="Phân trang lịch sử hỏi đáp"><button type="button" aria-label="Trang trước" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}><AnimatedIcon name="arrow" size={16} direction="left" /></button><span>{page}/{totalPages}</span><button type="button" aria-label="Trang sau" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}><AnimatedIcon name="arrow" size={16} /></button></nav>}
-      </section>}
+      </dialog>}
 
       <section className={`qa-conversation-panel${documentScope ? " qa-document-question-panel" : ""}`} aria-label={documentScope ? `Hỏi đáp về ${documentScope.title}` : "Hỏi đáp tài liệu"}>
         <header className="qa-conversation-heading"><div className="qa-conversation-intro"><span className="feature-icon"><AnimatedIcon name="chat" size={22} /></span><div><h3>{documentScope ? "Hỏi đáp về tài liệu này" : "Hỏi đáp tài liệu"}</h3><p>{documentScope ? `Câu trả lời chỉ sử dụng nội dung của “${documentScope.title}”.` : "Hỏi kiến thức chung hoặc tra cứu tài liệu bạn có quyền đọc."}</p></div></div>{documentScope && sessionId && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}><AnimatedIcon name="add" size={17} />Hỏi mới</button>}</header>

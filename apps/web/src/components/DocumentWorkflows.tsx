@@ -56,7 +56,7 @@ export function Trash({ onChange }: {onChange: () => void}) {
     } catch(e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
-  return <section className={styles.panel}>
+  return <section className="library-tools">
     <div className={styles.libraryTools}>
       <Link className="doc-secondary" href="/admin/documents/submissions"><AnimatedIcon name="check" size={18}/>Duyệt tài liệu</Link>
       <button className="doc-secondary" aria-expanded={open} onClick={() => { setFilter(""); toggle(!open); setError(""); reload(); }}><AnimatedIcon name="trash" size={18}/>Thùng rác</button>

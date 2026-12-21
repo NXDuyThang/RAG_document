@@ -140,7 +140,12 @@ test("admin chooses final ACL and approval queues exactly once; only READY becom
   const f = await fixture(), d = (await f.upload()).body.data;
   const input = { expected_updated_at: d.updated_at, decision: "APPROVED", access_level: "RESTRICTED", allowed_user_ids: [f.user.id], allowed_department_ids: [] };
   expect((await f.action(d.id, "review", f.userToken, input)).status).toBe(403);
+  expect(d.validity).toBeNull();
   const approved = await f.action(d.id, "review", f.adminToken, input);
+  expect(approved.body.data.validity).toEqual({
+    from: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(approved.body.data.reviewed_at)),
+    until: null,
+  });
   expect(approved.status).toBe(200); expect(approved.body.data.status).toBe("PENDING"); expect(approved.body.data.reviewed_by).toBe(f.admin.id);
   expect(f.queue.enqueue).toHaveBeenCalledTimes(1);
   const tracking = await request(f.app).get("/api/v1/document-submissions").set("authorization", `Bearer ${f.userToken}`);

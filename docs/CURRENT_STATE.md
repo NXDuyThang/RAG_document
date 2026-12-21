@@ -2117,3 +2117,10 @@ Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọ
 - Cập nhật biểu mẫu gửi, duyệt, chia sẻ, quản lý phòng ban và tài khoản. Ngày bắt đầu hiệu lực do API xác định theo giờ Việt Nam.
 - Lịch sử có tìm kiếm theo tiêu đề, ghim, đổi tên, ẩn và hoàn tác. Có thể điều chỉnh chiều rộng trên máy tính.
 - Truy xuất ưu tiên điều kiện thời lượng trong hàng bảng. Cần kiểm tra lại câu trả lời với mô hình thật và các bản xem trước trên máy triển khai.
+
+## Kiểm tra UI/UX lần 3 (22/12/2026)
+
+- Khung hỏi đáp giới hạn trong viewport, cuộn tin nhắn và lịch sử riêng. Mobile dùng dialog, giữ vùng soạn thảo. Dùng màu nhập liệu và focus chung cho hai giao diện.
+- Form gửi và tải tệp cuộn ở phần nội dung, có ngày hết hạn tùy chọn theo dd/MM/yyyy. Kiểm thử API xác nhận ngày duyệt được sử dụng cho bản nhân viên gửi.
+- Trang /shares dùng GET /documents với bộ lọc READY và sao chép URL nội bộ, không tạo chia sẻ công khai. Danh sách dùng thẻ trên mobile. Tinh gọn công cụ quản trị và các bảng.
+- Đã chạy Chrome với dữ liệu mô phỏng Admin/User và API kiểm thử riêng. Chưa kiểm chứng thiết bị có bàn phím ảo, tệp thật hay triển khai VPS. Không thay đổi phân quyền.

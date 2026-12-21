@@ -110,7 +110,7 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
           <h2 id="share-list-heading">{admin ? "Liên kết chia sẻ ra ngoài" : "Liên kết của bạn"}</h2>
           <div className="share-management-toolbar">
             <label htmlFor="share-sort"><AnimatedIcon name="list" size={16} />Sắp xếp</label>
-            <select id="share-sort" value={sort} onChange={(event) => setSort(event.target.value as ShareSort)}><option value="created_desc">Mới nhất</option><option value="created_asc">Cũ nhất</option><option value="title_asc">Tên tài liệu A–Z</option><option value="title_desc">Tên tài liệu Z–A</option><option value="state">Theo trạng thái</option><option value="expires_asc">Hết hạn gần nhất</option></select>
+            <select id="share-sort" value={sort} onChange={(event) => { setSort(event.target.value as ShareSort); setPage(1); }}><option value="created_desc">Mới nhất</option><option value="created_asc">Cũ nhất</option><option value="title_asc">Tên tài liệu A–Z</option><option value="title_desc">Tên tài liệu Z–A</option><option value="state">Theo trạng thái</option><option value="expires_asc">Hết hạn gần nhất</option></select>
           </div>
         </div>
         <div className="share-register-filters">

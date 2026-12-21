@@ -226,8 +226,10 @@ export default function AdminDocumentsPage() {
         <header className="admin-page-intro">
           <div className="admin-page-title">
             <span className="admin-page-icon"><AnimatedIcon name="folder" size={25} /></span>
-            <div><h1>Kho tài liệu</h1><p>Tìm, phân loại và quản lý tài liệu nội bộ.</p></div>
+            <div><h1>Kho tài liệu <span className="workspace-count">{listBusy ? "—" : meta.total}</span></h1><p>Tìm, phân loại và quản lý tài liệu nội bộ.</p></div>
           </div>
+          {!filters.personalView && <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />}
+          <Trash key={meta.total} onChange={() => { void loadDocuments(); notifyDocumentsChanged(); }} />
           <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setUploadDepartmentId(null); setUploadValid(false); setIsUploadOpen(true); }}>
             <AnimatedIcon name="upload" size={19} />Tải tài liệu lên
           </button>
@@ -235,14 +237,10 @@ export default function AdminDocumentsPage() {
         <DocumentFiltersPanel values={filters} departments={departments} categories={categories} showStatus busy={listBusy} searchInput={searchInput}
           total={listBusy || error || filters.personalView ? undefined : meta.total}
           onApply={applyDocumentFilters} onReset={() => applyDocumentFilters(emptyDocumentListFilters)} />
-        <Trash key={meta.total} onChange={() => { void loadDocuments(); notifyDocumentsChanged(); }} />
+
         {error && !isUploadOpen && <p className="error">{error}</p>}
         {bookmarks.error && <p className="document-bookmark-error" aria-live="polite">{bookmarks.error}</p>}
         {filters.personalView ? <RecentlyOpenedDocuments admin view={filters.personalView} /> : <>
-        <div className="admin-library-results">
-          <h2>Danh sách tài liệu <span className="admin-count" aria-live="polite">{listBusy ? "—" : meta.total.toLocaleString("vi-VN")}</span></h2>
-          <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />
-        </div>
         {listBusy && documents.length === 0 && <p className="admin-page-empty" role="status">Đang tải tài liệu…</p>}
         {!listBusy && documents.length === 0 && !error && <DocumentSearchEmpty searchInput={searchInput} hasQuery={Boolean(filters.query.trim())}
           onClearFilters={countDocumentFilterFacets(filters) > 0 ? () => applyDocumentFilters(clearDocumentFilterFacets(filters)) : undefined} />}
@@ -299,7 +297,7 @@ export default function AdminDocumentsPage() {
 
       {isUploadOpen && (
         <WorkspaceFormDialog titleId="admin-upload-title" busy={uploadProgress !== null} onClose={() => setIsUploadOpen(false)}>
-          <form className="modal upload-grid" onChange={event => setUploadValid(event.currentTarget.matches(":valid"))} onSubmit={upload}>
+          <form className="modal upload-grid" onChange={event => { const form = event.currentTarget; queueMicrotask(() => setUploadValid(form.matches(":valid"))); }} onSubmit={upload}>
             <h3 id="admin-upload-title">Tải tài liệu mới <span className="submission-version">{INITIAL_DOCUMENT_VERSION}</span></h3>
             <div className="upload-body">
             <label>Tệp đính kèm *
@@ -317,7 +315,7 @@ export default function AdminDocumentsPage() {
               <input name="title" type="text" required pattern=".*\S.*" maxLength={300} disabled={uploadProgress !== null} placeholder="Nhập tên tài liệu..." />
             </label>
             
-            <label>Mã tài liệu
+            <label>Mã tài liệu *
               <input name="document_code" type="text" required pattern=".*\S.*" maxLength={100} disabled={uploadProgress !== null} placeholder="Nhập mã tài liệu..." />
             </label>
             

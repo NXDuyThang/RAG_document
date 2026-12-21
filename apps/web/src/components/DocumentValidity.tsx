@@ -29,10 +29,32 @@ export function ValidityBadge({ period, detail = false }: { period?: DocumentVal
 }
 
 export function ValidityFields({ period }: { period?: DocumentValidity | null }) {
-  const start = period?.from;
+  const start = period?.from ?? calendar.format(new Date());
+  const [typed, setTyped] = useState(period?.until ? date(period.until) : "");
+  const picker = useRef<HTMLInputElement>(null);
+  const end = typed.split("/").reverse().join("-");
+  const valid = /^\d{4}-\d{2}-\d{2}$/u.test(end) && !Number.isNaN(Date.parse(end))
+    && new Date(end).toISOString().slice(0,10) === end;
+  const error = !typed ? "" : !valid ? "Nhập ngày hợp lệ theo dạng dd/MM/yyyy."
+    : end < start ? "Ngày hết hạn phải từ " + date(start) + " trở đi." : "";
   return <div className={styles.fields}>
-    <span>{start ? "Có hiệu lực từ " + date(start) : "Có hiệu lực từ ngày tải lên theo giờ Việt Nam"}</span>
-    <label>Ngày hết hạn<input type="date" name="valid_until" min={start || undefined} defaultValue={period?.until ?? ""} /></label>
+    <span>Có hiệu lực từ {date(start)}{!period && " (ngày tải lên theo giờ Việt Nam)"}</span>
+    <div>
+      <label>Ngày hết hạn (tùy chọn)
+        <input placeholder="dd/MM/yyyy" maxLength={10} value={typed}
+          onChange={event => {
+            const value = event.target.value;
+            const next = /^\d{8}$/u.test(value) ? value.slice(0,2)+"/"+value.slice(2,4)+"/"+value.slice(4) : value;
+            setTyped(next);
+          }}
+          ref={input => { input?.setCustomValidity(error); }} aria-invalid={Boolean(error)} />
+      </label>
+      <input type="hidden" name="valid_until" value={error ? "" : end} />
+      <button type="button" className="btn-secondary" onClick={() => picker.current?.showPicker?.()}>Chọn từ lịch</button>
+      <input type="date" className="sr-only" tabIndex={-1} ref={picker} aria-label="Lịch ngày hết hạn"
+        min={start} value={valid ? end : ""} onChange={event => setTyped(date(event.target.value))} />
+      {error && <small role="alert">{error}</small>}
+    </div>
   </div>;
 }
 

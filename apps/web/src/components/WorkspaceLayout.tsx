@@ -39,6 +39,13 @@ const adminNavigation: typeof userNavigation = [
   { href: "/admin/audit-logs", label: "Nhật ký hoạt động", icon: "list" },
 ];
 
+export function PageHeader({title, count, children}: {title: string; count?: number; children?: ReactNode}) {
+  return <header className="workspace-page-heading">
+    <h1>{title}{count !== undefined && <span className="workspace-count">{count}</span>}</h1>
+    {children && <div className="workspace-page-actions">{children}</div>}
+  </header>;
+}
+
 export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, pageActions, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
@@ -122,7 +129,7 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
         <div className="workspace-header-actions"><NotificationCenter /><ThemeControl /><div className="header-account"><AccountIdentity fallbackName={admin ? "Quản trị viên" : "Người dùng"} fallbackInitial={admin ? "A" : "U"} /></div></div>
       </header>
       <div id="workspace-content" className="content" tabIndex={-1}>
-        {!hideTitle && <div className="workspace-page-heading"><div><p className="workspace-eyebrow">{admin ? "QUẢN LÝ & VẬN HÀNH" : "KHÁM PHÁ TRI THỨC"}</p><h1>{title}{count !== undefined && <span className="workspace-count">{count}</span>}</h1></div>{pageActions && <div className="workspace-page-actions">{pageActions}</div>}</div>}
+        {!hideTitle && <PageHeader title={title} count={count}>{pageActions}</PageHeader>}
         {children}
       </div>
     </main>
