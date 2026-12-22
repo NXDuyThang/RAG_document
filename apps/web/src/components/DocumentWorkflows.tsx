@@ -2,7 +2,7 @@
 import { confirmAction } from "./confirmAction";
 import Link from "next/link";
 
-import WorkspaceFormDialog from "./WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 import { useEffect, useState } from "react";
 import type { DocumentFileVersionDto } from "@document-rag/contracts";
 import styles from "./DocumentWorkflows.module.css";
@@ -69,7 +69,7 @@ export function Trash({ onChange }: {onChange: () => void}) {
     </div>
     {open && <WorkspaceFormDialog titleId="trash-title" busy={busy} onClose={() => toggle(false)}>
       <section className="hub-trash">
-        <header><h2 id="trash-title">Thùng rác</h2><button disabled={busy} aria-label="Đóng thùng rác" onClick={() => toggle(false)}><AnimatedIcon name="close" size={18}/></button></header>
+        <WorkspaceDialogHeader titleId="trash-title" closeLabel="Đóng thùng rác" busy={busy} onClose={() => toggle(false)}>Thùng rác</WorkspaceDialogHeader>
         <input type="search" aria-label="Tìm trên trang thùng rác" placeholder="Tìm trên trang này" value={filter} onChange={event => setFilter(event.target.value)} />
         {(error || loadError) && <p role="alert">{error || loadError} <button onClick={reload}>Thử lại</button></p>}
         <div className="trash-list" aria-busy={busy || (!value && !loadError)}>

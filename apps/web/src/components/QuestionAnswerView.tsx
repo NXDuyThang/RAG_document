@@ -1,14 +1,15 @@
+// Lucian UX/UI Prompt #452 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#452
 "use client";
 import { storeSearchNavigation } from "./SearchDocumentNavigation";
 
-import WorkspaceFormDialog from "./WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 import AnimatedIcon from "./AnimatedIcon";
 import AnswerContent from "./AnswerContent";
 import AnswerFeedback from "./AnswerFeedback";
 import DocumentQuestionSuggestions from "./DocumentQuestionSuggestions";
 import QuestionPrompts from "./QuestionPrompts";
 
-import { ClipboardEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ClipboardEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AttachmentAnswerResponse, ChatDto, ChatListResponse, ChatSessionDto, ChatSessionListResponse, RagCitationDto, RagResponse, RagProgressStage } from "@document-rag/contracts";
 import AdminLayout from "./AdminLayout";
 import UserLayout from "./UserLayout";
@@ -16,6 +17,19 @@ import { buildRagQuestionRequest, createChatSessionId, type RagQuestionRequest }
 import { forgetDocumentChatSession, readDocumentChatSession, rememberDocumentChatSession } from "./documentChatSession";
 import { RagRequestError, ragStageLabels, readRagResponse, retryAfterSeconds } from "./ragTransport";
 import { SESSION_EXPIRING_EVENT, clearQuestionDraft, expireSession, restoreQuestionDraft, saveQuestionDraft, tokenOwner } from "./sessionRecovery";
+
+function resizeQuestionField(field: HTMLTextAreaElement) {
+  const scrollTop = field.scrollTop;
+  const limit = Number.parseFloat(window.getComputedStyle(field).maxHeight);
+  field.style.overflowY = "hidden";
+  field.style.height = "0px";
+  const contentHeight = field.scrollHeight;
+  field.style.height = `${Math.min(contentHeight, limit)}px`;
+  if (contentHeight > limit) {
+    field.style.overflowY = "auto";
+    field.scrollTop = scrollTop;
+  }
+}
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 const attachmentAccept = ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg";
@@ -235,12 +249,21 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     mobile.addEventListener("change", syncPanel);
     return () => mobile.removeEventListener("change", syncPanel);
   }, [mobileHistoryOpen, documentScope]);
-  useEffect(() => {
-    const textarea = questionRef.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+  useLayoutEffect(() => {
+    if (questionRef.current) resizeQuestionField(questionRef.current);
   }, [question]);
+  useEffect(() => {
+    const field = questionRef.current;
+    if (!field) return;
+    let width = field.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === field.offsetWidth) return;
+      width = field.offsetWidth;
+      resizeQuestionField(field);
+    });
+    observer.observe(field, { box: "border-box" });
+    return () => observer.disconnect();
+  }, []);
 
   async function openChat(id: string, older = false) {
     if (asking || openingHistory) return;
@@ -464,16 +487,18 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
           setActionError("");
           void changeSession(action.chat.session_id, action.remove ? {deleted:true} : {title});
         }}>
-          <h2 id="qa-action-title">{action.remove ? "Xóa hội thoại?" : "Đổi tên hội thoại"}</h2>
+          <WorkspaceDialogHeader titleId="qa-action-title" busy={changing} onClose={() => setAction(undefined)}>
+            {action.remove ? "Xóa hội thoại?" : "Đổi tên hội thoại"}
+          </WorkspaceDialogHeader>
           {action.remove ? <p>Hội thoại “{action.chat.title}” sẽ được xóa khỏi lịch sử của bạn.</p> :
             <label>Tên hội thoại (tối đa 120 ký tự)
-              <input autoFocus onFocus={event => event.currentTarget.select()}
+              <input data-dialog-autofocus="" onFocus={event => event.currentTarget.select()}
                 value={name} disabled={changing} aria-invalid={!!actionError}
                 onChange={event => { setName(event.target.value); setActionError(""); }} />
             </label>}
           {actionError && <p role="alert">{actionError}</p>}
-          <div><button type="button" disabled={changing} onClick={() => setAction(undefined)}>Hủy</button>
-            <button type="submit" disabled={changing} data-remove={action.remove}>{action.remove ? "Xóa" : "Lưu"}</button></div>
+          <div className="workspace-dialog-actions"><button type="button" data-dialog-autofocus={action.remove ? "" : undefined} disabled={changing} onClick={() => setAction(undefined)}>Hủy</button>
+            <button type="submit" disabled={changing} data-dialog-action={action.remove ? "danger" : "primary"}>{action.remove ? "Xóa" : "Lưu"}</button></div>
         </form>
       </WorkspaceFormDialog>}
 

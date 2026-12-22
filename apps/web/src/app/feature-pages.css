@@ -146,11 +146,9 @@ html[data-theme] .workspace .qa-conversation-heading {
 .workspace .qa-conversation-heading p { color: var(--ws-muted); line-height: 1.5; }
 .workspace .qa-conversation { min-width: 0; background: var(--ws-canvas); }
 .workspace .qa-workspace .qa-welcome {
-  width: min(100%, 640px);
-  padding: clamp(16px, 3vw, 28px);
-  border: 1px solid var(--ws-line);
-  border-radius: 18px;
-  background: var(--ws-surface);
+  width: min(100%, 600px);
+  margin: clamp(16px, 6vh, 48px) auto 8px;
+  padding: 0;
 }
 
 .workspace .qa-workspace .qa-welcome h4 { margin-bottom: 8px; font-size: clamp(1.3rem, 2.1vw, 1.75rem); }

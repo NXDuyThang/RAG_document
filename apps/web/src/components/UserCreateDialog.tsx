@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { MAX_BULK_USERS, type BulkUsersResponse } from "@document-rag/contracts";
-import WorkspaceFormDialog from "./WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 import { ControlIcon } from "./ControlIcon";
 import { formatBulkUserInput, parseBulkUserInput } from "./bulkUserInput";
 
@@ -140,7 +140,7 @@ function UserCreateForm({ departments, onCreated, apiBase, close }: Props & { cl
       const form = event.currentTarget;
       queueMicrotask(() => setValid(form.matches(":valid")));
     }}>
-      <h3 id="create-user-title">Thêm tài khoản</h3>
+      <WorkspaceDialogHeader titleId="create-user-title" busy={working} onClose={close}>Thêm tài khoản</WorkspaceDialogHeader>
       <div className="user-create-modes" role="group" aria-label="Cách thêm tài khoản">
         <button type="button" aria-pressed={mode === "single"} disabled={working} onClick={() => switchMode("single")}>Thêm một tài khoản</button>
         <button type="button" aria-pressed={mode === "bulk"} disabled={working} onClick={() => switchMode("bulk")}>Thêm hàng loạt</button>
@@ -168,7 +168,7 @@ function UserCreateForm({ departments, onCreated, apiBase, close }: Props & { cl
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
       {mode === "bulk" && result && <section aria-label="Kết quả tạo tài khoản"><p role="status">Đã tạo {result.created_count} tài khoản. Còn {result.failed_count} dòng cần kiểm tra.</p><ul>{result.results.map(row => <li key={row.row}>Dòng {row.row} · {row.user?.username ?? names[row.row - 1]}: {row.status === "CREATED" ? "Đã tạo" : row.message}</li>)}</ul></section>}
-      </div><div className="modal-actions"><button type="button" className="btn-cancel" disabled={working} onClick={close}>Đóng</button><button type="submit" className="btn-submit" disabled={working || (mode === "single" ? !valid : !preview.length || (role === "USER" && !department))}>{busy ? "Đang tạo…" : mode === "bulk" ? "Tạo các tài khoản" : "Tạo tài khoản"}</button></div>
+      </div><div className="modal-actions workspace-dialog-actions"><button type="button" className="btn-cancel" disabled={working} onClick={close}>Hủy</button><button type="submit" className="btn-submit" data-dialog-action="primary" disabled={working || (mode === "single" ? !valid : !preview.length || (role === "USER" && !department))}>{busy ? "Đang tạo…" : mode === "bulk" ? "Tạo các tài khoản" : "Tạo tài khoản"}</button></div>
     </form>
   </WorkspaceFormDialog>;
 }

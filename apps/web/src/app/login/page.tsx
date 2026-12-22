@@ -2,7 +2,7 @@
 "use client";
 import Link from "next/link";
 import ThemeControl from "../../components/ThemeControl";
-import WorkspaceFormDialog from "../../components/WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "../../components/WorkspaceFormDialog";
 import { KnowledgeMark } from "../../components/KnowledgeHubBrand";
 import "./lucian-login-feedback.css";
 import "./login.css";
@@ -179,9 +179,8 @@ export default function LoginPage() {
       </section>
     </div>
     {helpOpen && <WorkspaceFormDialog titleId="help-title" onClose={() => setHelpOpen(false)}>
-      <section className="hub-confirm"><h2 id="help-title">Quên mật khẩu?</h2>
+      <section className="hub-confirm"><WorkspaceDialogHeader titleId="help-title" onClose={() => setHelpOpen(false)}>Quên mật khẩu?</WorkspaceDialogHeader>
         <p>Hãy liên hệ quản trị viên hoặc bộ phận phụ trách tài khoản nội bộ để đặt lại mật khẩu. Hệ thống không gửi mật khẩu qua email.</p>
-        <footer><button onClick={() => setHelpOpen(false)}>Đóng</button></footer>
       </section>
     </WorkspaceFormDialog>}
   </main>;

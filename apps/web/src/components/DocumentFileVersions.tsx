@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { DocumentFileVersionDto } from "@document-rag/contracts";
 import { requestDocumentUpload } from "./documentUpload";
 import { notifyDocumentsChanged } from "./documentEvents";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 
 interface Props {
   document: { id: string; version: string | null; updated_at: string; status: string };
@@ -20,18 +21,11 @@ export default function DocumentFileVersions({ document: current, apiBase, token
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState<number | null>(null);
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const submitting = useRef(false);
   const titleId = useId(); const hintId = useId();
   const canUpload = ["READY", "FAILED"].includes(current.status);
 
-  useEffect(() => {
-    if (!open || !dialog.current) return;
-    const modal = dialog.current; const returnFocus = opener.current; modal.showModal();
-    const overflow = window.document.body.style.overflow; window.document.body.style.overflow = "hidden";
-    return () => { if (modal.open) modal.close(); window.document.body.style.overflow = overflow; returnFocus?.focus(); };
-  }, [open]);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController(); setLoading(true); setVersions([]);
@@ -69,8 +63,8 @@ export default function DocumentFileVersions({ document: current, apiBase, token
 
   return <>
     <button ref={opener} type="button" className="doc-secondary" title="Phiên bản tài liệu" aria-label="Phiên bản tài liệu" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setError(""); setExpectedUpdatedAt(current.updated_at); setOpen(true); }}><ControlIcon name="versions"/>Phiên bản</button>
-    {open && <dialog ref={dialog} className="document-version-dialog" aria-labelledby={titleId} aria-describedby={hintId} onCancel={(event) => { event.preventDefault(); close(); }}>
-      <div className="document-version-heading"><h2 id={titleId}>Phiên bản tài liệu</h2><button type="button" className="btn-secondary" disabled={progress !== null || downloading !== null} onClick={close} aria-label="Đóng lịch sử phiên bản" title="Đóng"><AnimatedIcon name="close" size={19}/></button></div>
+    {open && <WorkspaceFormDialog dialogClassName="document-version-dialog" titleId={titleId} descriptionId={hintId} returnFocus={opener} busy={progress !== null || downloading !== null} onClose={close}>
+      <WorkspaceDialogHeader titleId={titleId} busy={progress !== null || downloading !== null} closeLabel="Đóng lịch sử phiên bản" onClose={close}>Phiên bản tài liệu</WorkspaceDialogHeader>
       <p id={hintId}>Tải tệp mới cho cùng tài liệu. Mã, quyền truy cập và liên kết được giữ nguyên; bản cũ vẫn có thể tải lại tại đây.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <details className="doc-upload" open={progress !== null || Boolean(error)}>
@@ -81,7 +75,7 @@ export default function DocumentFileVersions({ document: current, apiBase, token
             <label>Tên phiên bản mới<input name="version" type="text" required maxLength={50} placeholder="Ví dụ: v2 hoặc Tháng 12/2026" autoComplete="off" /></label>
             <label>Tệp thay thế<input name="file" type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.md" /></label>
             <p className="document-version-note">Tệp mới cần có nội dung khác bản hiện tại. Sau khi tải, tài liệu sẽ được phân tích lại; hỏi đáp chỉ hoạt động khi bản mới sẵn sàng.</p>
-            <button type="submit" className="btn-action">Tải lên phiên bản mới</button>
+            <div className="workspace-dialog-actions"><button type="submit" className="btn-action" data-dialog-action="primary">Tải lên phiên bản mới</button></div>
           </fieldset>
           {progress !== null && <div role="status"><p>{progress < 100 ? `Đang tải tệp: ${progress}%` : "Đã gửi tệp, đang lưu phiên bản…"}</p><progress max={100} value={progress} aria-label="Tiến độ tải phiên bản mới" /></div>}
         </form>
@@ -93,6 +87,6 @@ export default function DocumentFileVersions({ document: current, apiBase, token
           <button type="button" className="btn-secondary" title="Tải tệp phiên bản" disabled={progress !== null || downloading !== null} onClick={() => void download(version)} aria-label={`Tải phiên bản ${version.version || "đầu tiên"}`}>{downloading === version.revision ? "Đang tải…" : <AnimatedIcon name="download" size={19}/>}</button>
         </li>)}</ol>}
       </section>
-    </dialog>}
+    </WorkspaceFormDialog>}
   </>;
 }

@@ -127,7 +127,7 @@ export default function DocumentsPage() {
                 </div>
               </div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
-              <ValidityBadge period={item.validity} />
+              <ValidityBadge period={item.validity} compact />
               <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>{formatDocumentFileSize(item.file_size)}</span><AccessBadge level={item.access_level}/></div>
             </div>;
           })}

@@ -1,5 +1,11 @@
 # Current State
 
+## UI/UX lần 6
+
+Ô nhập Hỏi đáp chiếm chiều rộng vùng chat đến 840 px và tự tăng chiều cao theo nội dung. Trang hội thoại mới hiển thị bốn câu gợi ý dạng danh sách. Lưới tài liệu giảm khoảng cách giữa các hàng thông tin và giữ vùng chạm 44 px. Các hộp thao tác dùng chung tiêu đề, nút đóng, thứ tự nút và xử lý bàn phím.
+
+[Báo cáo QA lần 6](UIUX_REVIEW_6.md) ghi kết quả theo mã và phạm vi kiểm thử.
+
 ## UI/UX lần 5
 
 Bản UI/UX lần 5 có form đăng nhập mới, menu nổi của lịch sử hỏi đáp, badge phân biệt quyền với trạng thái, cùng các điều chỉnh cho bản đọc, biểu mẫu, thông báo và màn hình quản trị. Admin có thể xóa vĩnh viễn tài liệu từ thùng rác sau khi xác nhận. API dùng thời điểm đưa vào thùng rác để kiểm tra thao tác, chặn tài liệu và âm thanh đang xử lý, đồng thời giữ thông tin dọn dẹp để thử lại khi lỗi.

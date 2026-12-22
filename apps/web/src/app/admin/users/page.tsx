@@ -6,6 +6,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import AdminLayout from "../../../components/AdminLayout";
 import UserCreateDialog from "../../../components/UserCreateDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "../../../components/WorkspaceFormDialog";
 import { ControlIcon } from "../../../components/ControlIcon";
 import styles from "../directory.module.css";
 
@@ -17,11 +18,16 @@ export default function UsersPage() {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [meta, setMeta] = useState<Meta>({ page: 1, limit: 10, total: 0, total_pages: 0 });
-  const filterSheet = useRef<HTMLDialogElement>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const filterTitle = useId();
+  const [filterOpen, setFilterOpen] = useState(false);
   const [compactFilters, setCompactFilters] = useState(false);
   useEffect(() => {
     const media = matchMedia("(max-width:1099px)");
-    const update = () => setCompactFilters(media.matches);
+    const update = () => {
+      setCompactFilters(media.matches);
+      if (!media.matches) setFilterOpen(false);
+    };
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
@@ -67,12 +73,11 @@ export default function UsersPage() {
         <button type="submit" className="primary-btn">Tìm</button>
       </div>
       {compactFilters ? <>
-        <button type="button" className="account-filter-toggle" aria-haspopup="dialog" onClick={() => filterSheet.current?.showModal()}>Bộ lọc</button>
-        <dialog ref={filterSheet} className="account-filter-sheet" aria-label="Bộ lọc tài khoản">
-          <h2>Bộ lọc tài khoản</h2>
+        <button ref={filterTrigger} type="button" className="account-filter-toggle" aria-haspopup="dialog" aria-expanded={filterOpen} onClick={() => setFilterOpen(true)}>Bộ lọc</button>
+        {filterOpen && <WorkspaceFormDialog dialogClassName="account-filter-sheet" titleId={filterTitle} onClose={() => setFilterOpen(false)} returnFocus={filterTrigger}>
+          <WorkspaceDialogHeader titleId={filterTitle} onClose={() => setFilterOpen(false)}>Bộ lọc tài khoản</WorkspaceDialogHeader>
           {filterOptions}
-          <button type="button" className="primary-btn" onClick={() => filterSheet.current?.close()}>Xem kết quả</button>
-        </dialog>
+        </WorkspaceFormDialog>}
       </> : filterOptions}
     </form>
     {error && <p className="error" role="alert">{error}</p>}

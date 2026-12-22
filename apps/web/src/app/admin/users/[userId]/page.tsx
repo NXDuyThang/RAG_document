@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import AdminLayout from "../../../../components/AdminLayout";
-import WorkspaceFormDialog from "../../../../components/WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "../../../../components/WorkspaceFormDialog";
 
 interface Department { id: string; name: string; status: "ACTIVE" | "INACTIVE" }
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
@@ -89,7 +89,7 @@ export default function UserDetailPage() {
       <section className="user-detail-card"><h3>Hoạt động gần đây</h3>{activityLoading ? <p className="user-activity-empty">Đang tải hoạt động...</p> : activityError ? <p className="error" role="alert">{activityError}</p> : recentDocuments.length === 0 ? <p className="user-activity-empty">Người dùng chưa xem tài liệu nào gần đây.</p> : <div className="user-activity-list">{recentDocuments.map((document) => <Link key={document.id} href={`/admin/documents/${document.id}`} className="user-activity-item"><span><strong>{document.title}</strong><small>{document.document_code || document.file_type}</small></span><time dateTime={document.recently_opened_at}>{relativeDate(document.recently_opened_at)}</time></Link>)}</div>}</section>
     </div>}
     {user && editOpen && <WorkspaceFormDialog titleId="user-edit-title" busy={busy} onClose={() => { setEditOpen(false); setError(""); }}><form className="modal user-edit-form" onSubmit={updateUser}>
-      <h3 id="user-edit-title">Chỉnh sửa tài khoản</h3>
+      <WorkspaceDialogHeader titleId="user-edit-title" busy={busy} onClose={() => { setEditOpen(false); setError(""); }}>Chỉnh sửa tài khoản</WorkspaceDialogHeader>
       <p className="form-help">Bỏ trống mật khẩu mới nếu không muốn thay đổi mật khẩu hiện tại.</p>
       <label>Username<input value={user.username} disabled /></label>
       <label>Họ tên<input name="display_name" defaultValue={user.display_name} required maxLength={200} /></label>
@@ -98,7 +98,7 @@ export default function UserDetailPage() {
       <label>Phòng ban<select name="department_id" defaultValue={user.department_id ?? ""} required={editRole === "USER"} disabled={editRole === "ADMIN"}><option value="">{editRole === "USER" ? "Chọn phòng ban" : "Không áp dụng"}</option>{departments.filter((item) => item.status === "ACTIVE" || item.id === user.department_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "INACTIVE" ? " (Ngừng hoạt động)" : ""}</option>)}</select></label>
       <label>Mật khẩu mới<input name="password" type="password" minLength={8} maxLength={128} autoComplete="new-password" /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="modal-actions"><button type="button" className="btn-cancel" disabled={busy} onClick={() => { setEditOpen(false); setError(""); }}>Hủy</button><button type="submit" className="btn-submit" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thay đổi"}</button></div>
+      <div className="modal-actions workspace-dialog-actions"><button type="button" className="btn-cancel" disabled={busy} onClick={() => { setEditOpen(false); setError(""); }}>Hủy</button><button type="submit" className="btn-submit" data-dialog-action="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thay đổi"}</button></div>
     </form></WorkspaceFormDialog>}
   </AdminLayout>;
 }

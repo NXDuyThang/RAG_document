@@ -1,5 +1,10 @@
 # Codebase Map
 
+## Hộp thoại và ô nhập Hỏi đáp
+
+- `apps/web/src/components/WorkspaceFormDialog.tsx` cung cấp dialog gốc, quản lý focus, Escape và tiêu đề dùng chung cho các biểu mẫu. `apps/web/src/app/hub.css` chứa kiểu nút đóng, footer và màu thao tác.
+- `apps/web/src/components/QuestionAnswerView.tsx` quản lý chiều cao ô nhập theo nội dung. `QuestionPrompts.tsx` hiển thị danh sách gợi ý trong hội thoại mới.
+
 ## UI/UX lần 5
 
 - `apps/web/src/app/login/login.css` định dạng bố cục đăng nhập, biểu mẫu và bộ chọn tài khoản. `apps/web/src/app/hub.css` cung cấp màu và kiểu dùng chung trong workspace.

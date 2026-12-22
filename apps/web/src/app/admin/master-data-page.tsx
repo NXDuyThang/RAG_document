@@ -3,7 +3,7 @@
 import { confirmAction } from "../../components/confirmAction";
 import AnimatedIcon from "../../components/AnimatedIcon";
 import { ControlIcon } from "../../components/ControlIcon";
-import WorkspaceFormDialog from "../../components/WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "../../components/WorkspaceFormDialog";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import styles from "./directory.module.css";
 
@@ -164,11 +164,11 @@ export default function MasterDataPage({ kind, title }: Props) {
       {isCreateOpen && isAdmin && (
         <WorkspaceFormDialog titleId="master-data-create-title" busy={creating} onClose={() => setIsCreateOpen(false)}>
           <form className="modal" onSubmit={create} onChange={event => setValid(event.currentTarget.matches(":valid"))}>
-            <h3 id="master-data-create-title">Tạo {title.toLowerCase()} mới</h3>
+            <WorkspaceDialogHeader titleId="master-data-create-title" busy={creating} onClose={() => setIsCreateOpen(false)}>Tạo {title.toLowerCase()} mới</WorkspaceDialogHeader>
             {error && <p className="error" role="alert">{error}</p>}
             
             <label>Tên *
-              <input type="text" name="name" required maxLength={200} disabled={creating} placeholder={`Nhập tên ${title.toLowerCase()}...`} />
+              <input data-dialog-autofocus="" type="text" name="name" required maxLength={200} disabled={creating} placeholder={`Nhập tên ${title.toLowerCase()}...`} />
             </label>
             
             <label>Mã *
@@ -188,9 +188,9 @@ export default function MasterDataPage({ kind, title }: Props) {
               </label>
             )}
             
-            <div className="modal-actions">
+            <div className="modal-actions workspace-dialog-actions">
               <button type="button" className="btn-cancel" disabled={creating} onClick={() => setIsCreateOpen(false)}>Hủy bỏ</button>
-              <button type="submit" className="btn-submit" disabled={creating || !valid}>{creating ? "Đang tạo…" : "Tạo mới"}</button>
+              <button type="submit" className="btn-submit" data-dialog-action="primary" disabled={creating || !valid}>{creating ? "Đang tạo…" : "Tạo mới"}</button>
             </div>
           </form>
         </WorkspaceFormDialog>

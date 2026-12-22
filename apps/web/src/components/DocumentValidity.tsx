@@ -1,16 +1,17 @@
 "use client";
 
-import { useRef, useEffect, useState, type FormEvent } from "react";
+import { useRef, useEffect, useId, useState, type FormEvent } from "react";
 import { validityStatus, type DocumentValidity } from "@document-rag/contracts";
 import { notifyDocumentsChanged } from "./documentEvents";
 import styles from "./DocumentValidity.module.css";
 import { ControlIcon } from "./ControlIcon";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 
 const labels = { UNSPECIFIED: "Chưa đặt thời hạn", UPCOMING: "Chưa có hiệu lực", ACTIVE: "Đang có hiệu lực", EXPIRED: "Đã hết hiệu lực" };
 const calendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 const date = (value: string) => value.split("-").reverse().join("/");
 
-export function ValidityBadge({ period, detail = false }: { period?: DocumentValidity | null; detail?: boolean }) {
+export function ValidityBadge({ period, detail = false, compact = false }: { period?: DocumentValidity | null; detail?: boolean; compact?: boolean }) {
   const [today, setToday] = useState(() => calendar.format(new Date()));
   useEffect(() => {
     if (!period) return;
@@ -19,11 +20,11 @@ export function ValidityBadge({ period, detail = false }: { period?: DocumentVal
   }, [period]);
   const state = validityStatus(period, today);
   if (!detail && state === "UNSPECIFIED") return null;
-  return <div className={styles.line}>
+  return <div className={compact ? `${styles.line} ${styles.compact}` : styles.line}>
     <span className={styles.badge} data-state={state}>{labels[state]}</span>
     {detail && period?.from && period.until ? <span aria-label={`Từ ${date(period.from)} đến hết ${date(period.until)}`}>{date(period.from)} – {date(period.until)}</span> : <>
       {detail && period?.from && <span>Từ {date(period.from)}</span>}
-      {period?.until && <span>Đến hết {date(period.until)}</span>}
+      {period?.until && <time dateTime={period.until} title={compact ? `Đến hết ${date(period.until)}` : undefined}>{compact ? "Đến " : "Đến hết "}{date(period.until)}</time>}
     </>}
   </div>;
 }
@@ -63,13 +64,15 @@ export function ValidityFields({ period }: { period?: DocumentValidity | null })
 export function ValidityEditor({ period, url, token, onSaved }: {
   period?: DocumentValidity | null; url: string; token: string; onSaved: (value: DocumentValidity | null, updated: string) => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const opener = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
-  useEffect(() => {
-    if (editing) dialog.current?.showModal();
-  }, [editing]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  function close() {
+    setEditing(false);
+    setMessage("");
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -95,21 +98,19 @@ export function ValidityEditor({ period, url, token, onSaved }: {
   }
   return <div className={styles.editor}>
     <ValidityBadge period={period} detail />
-    {!editing ? <button type="button" title="Sửa thời hạn" aria-label="Sửa thời hạn" className={styles.edit} onClick={() => { setMessage(""); setEditing(true); }}><ControlIcon name="edit" /></button> :
-      <dialog className="hub-validity" ref={dialog} aria-label="Sửa thời hạn" onCancel={event => {
-        event.preventDefault();
-        if (!busy) setEditing(false);
-      }}>
+    <button ref={opener} type="button" title="Sửa thời hạn" aria-label="Sửa thời hạn" aria-haspopup="dialog" className={styles.edit} onClick={() => { setMessage(""); setEditing(true); }}><ControlIcon name="edit" /></button>
+    {editing && <WorkspaceFormDialog dialogClassName="hub-validity" titleId={titleId} busy={busy} onClose={close} returnFocus={opener}>
       <form onSubmit={save}>
-        <strong>Sửa thời hạn tài liệu</strong>
+        <WorkspaceDialogHeader titleId={titleId} busy={busy} onClose={close}>Sửa thời hạn tài liệu</WorkspaceDialogHeader>
         <ValidityFields period={period} />
         <p>Ngày hết hạn được tính đến hết ngày theo giờ Việt Nam. Để trống ngày hết hạn nếu tài liệu không hết hạn.</p>
-        <div className={styles.line}>
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setMessage(""); }}>Hủy</button>
-          <button className="btn-action" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thời hạn"}</button>
+        {message && <p role="alert">{message}</p>}
+        <div className="workspace-dialog-actions">
+          <button type="button" className="btn-secondary" disabled={busy} onClick={close}>Hủy</button>
+          <button type="submit" className="btn-action" data-dialog-action="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thời hạn"}</button>
         </div>
-              {message && <p role="alert">{message}</p>}
-      </form></dialog>}
-    {!editing && message && <p role="status">{message}</p>}
+      </form>
+    </WorkspaceFormDialog>}
+    {!editing && message && <p role="status" data-feedback="success">{message}</p>}
   </div>;
 }

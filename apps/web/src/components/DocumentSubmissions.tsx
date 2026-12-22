@@ -3,6 +3,7 @@ import UploadFileField from "./UploadFileField";
 import Link from "next/link";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import AnimatedIcon from "./AnimatedIcon";
 import DocumentReloadButton from "./DocumentReloadButton";
@@ -35,7 +36,7 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
   const [validSubmission, setValidSubmission] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [reviewDecision, setReviewDecision] = useState("APPROVED");
-  const dialog = useRef<HTMLDialogElement>(null), returnFocus = useRef<HTMLElement | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const dialogTitle = useId();
   const dialogOpen = uploadOpen || Boolean(editing || reviewing);
 
@@ -71,14 +72,6 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
     }).catch(() => { if (active) setError("Không tải được phòng ban hiện tại. Bạn có thể chọn phòng ban khi gửi tài liệu."); });
     return () => { active = false; };
   }, [admin, request]);
-  useEffect(() => {
-    if (!dialogOpen || !dialog.current) return;
-    const modal = dialog.current;
-    const focus = returnFocus.current;
-    modal.showModal();
-    const overflow = document.body.style.overflow; document.body.style.overflow = "hidden";
-    return () => { if (modal.open) modal.close(); document.body.style.overflow = overflow; focus?.focus(); };
-  }, [dialogOpen]);
   function openEditor(event: { currentTarget: HTMLElement }, row?: Submission, reviewMode = false) {
     returnFocus.current = event.currentTarget; setError("");
     setFormDepartmentId(null);
@@ -158,7 +151,7 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
       </div>
       <label>Mô tả<textarea name="description" maxLength={2000} defaultValue={editing?.description ?? ""} /></label>
     </fieldset></div>
-      <div className="submission-dialog-footer"><button type="button" className="submission-button" disabled={busy} onClick={closeEditor}>Hủy</button><button className="submission-button is-primary" disabled={busy || (!editing && !validSubmission) || !categories.length || !departments.length}>{busy ? "Đang gửi…" : editing?.status === "REJECTED" ? "Gửi lại để duyệt" : editing ? "Lưu thông tin" : "Gửi duyệt"}</button></div>
+      <div className="submission-dialog-footer workspace-dialog-actions"><button type="button" className="submission-button" disabled={busy} onClick={closeEditor}>Hủy</button><button type="submit" className="submission-button is-primary" data-dialog-action="primary" disabled={busy || (!editing && !validSubmission) || !categories.length || !departments.length}>{busy ? "Đang gửi…" : editing?.status === "REJECTED" ? "Gửi lại để duyệt" : editing ? "Lưu thông tin" : "Gửi duyệt"}</button></div>
     {progress !== null && <div role="status"><progress max={100} value={progress} aria-label="Tiến độ tải tệp" /> {progress}% đã tải lên</div>}
   </form>;
   const statusSelect = <label className="submission-filter">Trạng thái bản gửi<select value={statusFilter} disabled={busy} onChange={e => { setStatusFilter(e.target.value); setPage(1); }}><option value="">Tất cả trạng thái</option><option value="PENDING_REVIEW">Chờ duyệt</option><option value="REJECTED">Đã từ chối</option><option value="WITHDRAWN">Đã hủy gửi</option><option value="PENDING">Đã duyệt, chờ xử lý</option><option value="PROCESSING">Đang xử lý</option><option value="READY">Sẵn sàng</option><option value="FAILED">Xử lý thất bại</option></select></label>;
@@ -175,8 +168,10 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
 
     </>}
     {!dialogOpen && error && <p role="alert" className="submission-notice is-error">{error}</p>}{message && <p role="status" className="submission-notice">{message}</p>}
-    {dialogOpen && <dialog ref={dialog} className="submission-dialog" aria-labelledby={dialogTitle} onCancel={event => { event.preventDefault(); closeEditor(); }}>
-      <div className="submission-dialog-heading"><div><span className="submission-eyebrow">{reviewing ? "Kiểm duyệt" : editing ? "Bản gửi của bạn" : "Đóng góp tài liệu"}</span><h2 id={dialogTitle}>{reviewing ? "Duyệt tài liệu" : editing?.status === "REJECTED" ? "Sửa và gửi lại tài liệu" : editing ? "Sửa thông tin bản gửi" : "Gửi tài liệu mới"}{!editing && !reviewing && <span className="submission-version"> {INITIAL_DOCUMENT_VERSION}</span>}</h2></div><button type="button" className="submission-button" aria-label="Đóng hộp thoại tài liệu" disabled={busy} onClick={closeEditor}>Đóng</button></div>
+    {dialogOpen && <WorkspaceFormDialog dialogClassName="submission-dialog" titleId={dialogTitle} busy={busy} onClose={closeEditor} returnFocus={returnFocus}>
+      <WorkspaceDialogHeader titleId={dialogTitle} busy={busy} onClose={closeEditor} closeLabel="Đóng hộp thoại tài liệu">
+        {reviewing ? "Duyệt tài liệu" : editing?.status === "REJECTED" ? "Sửa và gửi lại tài liệu" : editing ? "Sửa thông tin bản gửi" : "Gửi tài liệu mới"}{!editing && !reviewing && <span className="submission-version"> {INITIAL_DOCUMENT_VERSION}</span>}
+      </WorkspaceDialogHeader>
       {error && <p role="alert" className="submission-notice is-error">{error}</p>}
       {reviewing ? <form className="submission-form" onSubmit={review} aria-label="Duyệt bản gửi"><div className="submission-scroll" onFocusCapture={event => {
         const body = event.currentTarget, target = event.target;
@@ -193,9 +188,9 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
         <label>Phạm vi sau khi duyệt<select name="access_level" defaultValue={reviewing.access_level}><option value="DEPARTMENT">Theo phòng ban</option><option value="PUBLIC">Công khai</option><option value="RESTRICTED">Hạn chế — người gửi</option></select></label></div>
         <label>{reviewDecision === "REJECTED" ? "Lý do từ chối (bắt buộc)" : "Ghi chú cho người gửi"}<textarea name="reason" required={reviewDecision === "REJECTED"} maxLength={2000} placeholder={reviewDecision === "REJECTED" ? "Nêu nội dung cần bổ sung hoặc điều chỉnh…" : "Thêm ghi chú nếu cần…"} /></label>
       </fieldset></div>
-      <div className="submission-dialog-footer"><button type="button" className="submission-button" disabled={busy} onClick={closeEditor}>Hủy</button><button disabled={busy} className={`submission-button ${reviewDecision === "REJECTED" ? "is-danger" : "is-primary"}`}>{busy ? "Đang lưu…" : "Xác nhận quyết định"}</button></div>
+      <div className="submission-dialog-footer workspace-dialog-actions"><button type="button" className="submission-button" disabled={busy} onClick={closeEditor}>Hủy</button><button type="submit" disabled={busy} data-dialog-action={reviewDecision === "REJECTED" ? "danger" : "primary"} className={`submission-button ${reviewDecision === "REJECTED" ? "is-danger" : "is-primary"}`}>{busy ? "Đang lưu…" : "Xác nhận quyết định"}</button></div>
       </form> : metadataForm}
-    </dialog>}
+    </WorkspaceFormDialog>}
     <div className="submission-list-heading">
       {admin ? <h2>Danh sách bản gửi <span className="admin-count" aria-live="polite">{loading ? "—" : total.toLocaleString("vi-VN")}</span></h2> : <h3>Các bản gửi của bạn<span>{loading ? "—" : total}</span></h3>}
       <div className="submission-list-controls">{statusSelect}{reloadButton}{!admin && <details className="submission-help"><summary>Quy trình gửi tài liệu</summary><div className="submission-process" aria-label="Quy trình gửi tài liệu"><span><b>1</b>Gửi tài liệu</span><span><b>2</b>Admin kiểm duyệt</span><span><b>3</b>Xử lý và tra cứu</span></div></details>}</div>

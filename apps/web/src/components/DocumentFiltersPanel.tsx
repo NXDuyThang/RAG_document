@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { FILE_TYPE_FILTER_GROUPS } from "@document-rag/contracts";
 import AnimatedIcon from "./AnimatedIcon";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "./WorkspaceFormDialog";
 import { countDocumentFilterFacets, emptyDocumentListFilters, shouldShowDocumentFilterReset, type DocumentListFilterValues } from "./documentListFilters";
 import "./lucian-document-filters.css";
 
@@ -23,7 +24,6 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
   const [mode, setMode] = useState<"inline" | "dialog" | null>(null);
   const fieldsId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const previousDraft = useRef(values);
   useEffect(() => setDraft(values), [values]);
 
@@ -37,20 +37,6 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
     };
     media.addEventListener("change", closeOnResize);
     return () => media.removeEventListener("change", closeOnResize);
-  }, [mode]);
-
-  useEffect(() => {
-    const sheet = dialog.current;
-    const opener = trigger.current;
-    if (mode !== "dialog" || !sheet) return;
-    const overflow = document.body.style.overflow;
-    sheet.showModal();
-    document.body.style.overflow = "hidden";
-    return () => {
-      sheet.close();
-      document.body.style.overflow = overflow;
-      opener?.focus();
-    };
   }, [mode]);
 
   function toggleFilters() {
@@ -119,17 +105,19 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
       </div>
     </div>
     {mode === "inline" && <div id={fieldsId}>{fields}</div>}
-    {mode === "dialog" && <dialog ref={dialog} id={fieldsId} className="u305-sh" aria-labelledby={`${fieldsId}-title`}
-      onCancel={event => { event.preventDefault(); cancelSheet(); }}>
+    {mode === "dialog" && <WorkspaceFormDialog dialogId={fieldsId} dialogClassName="u305-sh" titleId={`${fieldsId}-title`} returnFocus={trigger} onClose={cancelSheet}>
       <div className="u305-gr" aria-hidden="true" />
-      <header><h2 id={`${fieldsId}-title`}>Bộ lọc tài liệu</h2><button type="button" className="secondary u305-rs" onClick={cancelSheet}>Hủy</button></header>
+      <WorkspaceDialogHeader titleId={`${fieldsId}-title`} onClose={cancelSheet}>Bộ lọc tài liệu</WorkspaceDialogHeader>
       {fields}
       <footer>
         <p role="status">{draftCount > 0 ? `${draftCount} điều kiện đã chọn` : "Chưa chọn điều kiện lọc"}</p>
         {total !== undefined && <p className="u305-total">Kết quả hiện tại: {total.toLocaleString("vi-VN")} tài liệu</p>}
-        <button type="submit" className="u305-ap" disabled={busy}>Áp dụng</button>
+        <div className="workspace-dialog-actions">
+          <button type="button" onClick={cancelSheet}>Hủy</button>
+          <button type="submit" data-dialog-action="primary" disabled={busy}>Áp dụng</button>
+        </div>
       </footer>
-    </dialog>}
+    </WorkspaceFormDialog>}
     {activeCount > 0 && <div className="u305-ac" role="group" aria-label="Bộ lọc đang áp dụng">
       {facets.map(({ key, value }) => value && <button key={key} type="button" disabled={busy} aria-label={`Bỏ lọc ${value}`} onClick={() => { trigger.current?.focus(); onApply({ ...values, [key]: "" }); }}>{value}<span aria-hidden="true">×</span></button>)}
     </div>}

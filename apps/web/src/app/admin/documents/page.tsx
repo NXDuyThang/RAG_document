@@ -7,7 +7,7 @@ import { ValidityBadge, ValidityFields } from "../../../components/DocumentValid
 
 import AnimatedIcon from "../../../components/AnimatedIcon";
 import DocumentReloadButton from "../../../components/DocumentReloadButton";
-import WorkspaceFormDialog from "../../../components/WorkspaceFormDialog";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "../../../components/WorkspaceFormDialog";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 import DocumentProcessingStatus from "../../../components/DocumentProcessingStatus";
 import type { DocumentDto, ProcessingProgressDto } from "@document-rag/contracts";
@@ -263,7 +263,7 @@ export default function AdminDocumentsPage() {
                 </div>
               </div>
               <a href={`/admin/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
-              <ValidityBadge period={item.validity} />
+              <ValidityBadge period={item.validity} compact />
               <div className="card-meta">
                 <span>{item.document_code || "Không có mã"}</span><span>{formatDocumentFileSize(item.file_size)}</span>
                 <AccessBadge level={item.access_level}/>
@@ -301,7 +301,9 @@ export default function AdminDocumentsPage() {
       {isUploadOpen && (
         <WorkspaceFormDialog titleId="admin-upload-title" busy={uploadProgress !== null} onClose={() => setIsUploadOpen(false)}>
           <form className="modal upload-grid" onChange={event => { const form = event.currentTarget; queueMicrotask(() => setUploadValid(form.matches(":valid"))); }} onSubmit={upload}>
-            <h3 id="admin-upload-title">Tải tài liệu mới <span className="submission-version">{INITIAL_DOCUMENT_VERSION}</span></h3>
+            <WorkspaceDialogHeader titleId="admin-upload-title" busy={uploadProgress !== null} onClose={() => setIsUploadOpen(false)}>
+              Tải tài liệu mới <span className="submission-version">{INITIAL_DOCUMENT_VERSION}</span>
+            </WorkspaceDialogHeader>
             <div className="upload-body">
             <label>Tệp đính kèm *
               <UploadFileField required disabled={uploadProgress !== null} />
@@ -368,9 +370,9 @@ export default function AdminDocumentsPage() {
                 <p className="document-processing-note">Sau khi máy chủ nhận tệp, phân tích sẽ chạy nền. Bạn có thể rời trang hoặc đăng nhập lại để xem tiến độ.</p>
               </div>
             ) : (
-              <div className="modal-actions">
-                <button type="button" className="btn-cancel" onClick={() => setIsUploadOpen(false)}>Hủy bỏ</button>
-                <button type="submit" className="btn-submit" disabled={!uploadValid}>Tải lên tài liệu</button>
+              <div className="modal-actions workspace-dialog-actions">
+                <button type="button" className="btn-cancel" onClick={() => setIsUploadOpen(false)}>Hủy</button>
+                <button type="submit" className="btn-submit" data-dialog-action="primary" disabled={!uploadValid}>Tải lên tài liệu</button>
               </div>
             )}
           </form>

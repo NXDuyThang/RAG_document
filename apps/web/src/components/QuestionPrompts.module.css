@@ -26,3 +26,8 @@
   .prompts ul li { border: 1px solid var(--ws-line); border-radius: 10px; }
   .prompts li button { height: 100%; padding: 10px; font-size: .92rem; gap: 8px; }
 }
+
+.quick ul { display:block; margin:6px 0 0; }
+.quick ul li { border:0; border-radius:0; }
+.quick li + li { border-top:1px solid var(--ws-line); }
+.quick li button { min-height:44px; padding:8px; height:auto; }

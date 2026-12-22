@@ -1,4 +1,5 @@
 "use client";
+import WorkspaceFormDialog, { WorkspaceDialogHeader } from "../../../../components/WorkspaceFormDialog";
 import { confirmAction } from "../../../../components/confirmAction";
 import { useParams, useSearchParams } from "next/navigation";
 import { DocumentModes, DocumentToolbar } from "../../../../components/DocumentControls";
@@ -113,7 +114,6 @@ export default function AdminDocumentDetailPage() {
   const [relationValid, setRelationValid] = useState(false);
   const [showRelationForm, setShowRelationForm] = useState(false);
   const [relationError, setRelationError] = useState("");
-  const relationDialogRef = useRef<HTMLDialogElement>(null);
   const relationSubmitting = useRef(false);
   const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc) && !isEditing);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
@@ -132,21 +132,11 @@ export default function AdminDocumentDetailPage() {
   const relationTargets = useMemo(() => allDocs.filter(document => document.id !== documentId && document.status === "READY"), [allDocs, documentId]);
   const relationTargetOptions = useMemo(() => relationTargets.map(relationTargetLabel), [relationTargets]);
 
-  useEffect(() => {
-    const dialog = relationDialogRef.current;
-    if (!showRelationForm || viewMode !== "TEXT" || !dialog) return;
-    dialog.showModal();
-    dialog.querySelector<HTMLInputElement>("[name=target_document_name], [name=target_url]")?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      if (dialog.open) dialog.close();
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [showRelationForm, viewMode]);
-
   function closeRelationForm() {
-    if (!relationSubmitting.current) setRelationValid(false); setShowRelationForm(false);
+    if (relationSubmitting.current) return;
+    setRelationValid(false);
+    setShowRelationForm(false);
+    setRelationError("");
   }
 
   const load = useCallback(async () => {
@@ -554,20 +544,7 @@ export default function AdminDocumentDetailPage() {
 
         {/* Cột phải: Thêm & Xem liên kết */}
         <div style={{ display: isEditing || viewMode === "AUDIO" || viewMode === "QA" ? "none" : "flex", flexDirection: "column", gap: "24px" }}>
-          {viewMode === "TEXT" && <dialog id="add-document-relation-dialog" ref={relationDialogRef} className="document-relation-dialog" aria-labelledby="relation-dialog-title" aria-describedby="relation-dialog-description" onCancel={(event) => { event.preventDefault(); closeRelationForm(); }} onClose={() => { setRelationValid(false); setShowRelationForm(false); setRelationError(""); relationDialogRef.current?.querySelector("form")?.reset(); }} onClick={(event) => {
-            if (event.target !== event.currentTarget) return;
-            const bounds = event.currentTarget.getBoundingClientRect();
-            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeRelationForm();
-          }} onKeyDown={(event) => {
-            if (event.key !== "Tab") return;
-            const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled, textarea:enabled, select:enabled, [tabindex='0']"));
-            const first = controls[0];
-            const last = controls[controls.length - 1];
-            if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
-              event.preventDefault();
-              (event.shiftKey ? last : first)?.focus();
-            }
-          }}>
+          {viewMode === "TEXT" && showRelationForm && <WorkspaceFormDialog dialogId="add-document-relation-dialog" dialogClassName="document-relation-dialog" titleId="relation-dialog-title" descriptionId="relation-dialog-description" busy={busy} onClose={closeRelationForm} dismissOnBackdrop>
           <form id="add-document-relation-form" className="document-relation-form" onSubmit={createRelation} onInput={event => {
             const form = event.currentTarget;
             const data = new FormData(form);
@@ -577,10 +554,8 @@ export default function AdminDocumentDetailPage() {
               : Boolean(safeExternalUrl(String(data.get("target_url") ?? "")));
             setRelationValid(validTarget && form.matches(":valid"));
           }} aria-busy={busy}>
-            <div className="document-relation-dialog-heading">
-              <div><h2 id="relation-dialog-title">Thêm liên kết</h2><p id="relation-dialog-description">Liên kết tài liệu này với tài liệu nội bộ hoặc URL công khai.</p></div>
-              <button type="button" className="document-relation-dialog-close" disabled={busy} onClick={closeRelationForm} aria-label="Đóng cửa sổ thêm liên kết"><AnimatedIcon name="close" size={20} /></button>
-            </div>
+            <WorkspaceDialogHeader titleId="relation-dialog-title" busy={busy} onClose={closeRelationForm} closeLabel="Đóng cửa sổ thêm liên kết">Thêm liên kết</WorkspaceDialogHeader>
+            <p id="relation-dialog-description">Liên kết tài liệu này với tài liệu nội bộ hoặc URL công khai.</p>
             {relationError && <p className="error" role="alert">{relationError}</p>}
             <fieldset className="document-relation-fields" disabled={busy}>
             <fieldset className="document-relation-mode">
@@ -617,8 +592,8 @@ export default function AdminDocumentDetailPage() {
               <SuggestionInput id="relation-note" name="note" options={extractedKeywords} maxLength={1000} placeholder="VD: 233/QĐ hoặc Kế hoạch phát động..." />
             </div>
             </fieldset>
-            <div className="document-relation-dialog-actions"><button type="button" className="btn-secondary" disabled={busy} onClick={closeRelationForm}>Hủy</button><button type="submit" className="btn-action" disabled={busy || !relationValid}>{busy ? "Đang tạo…" : "Tạo liên kết"}</button></div>
-          </form></dialog>}
+            <div className="document-relation-dialog-actions workspace-dialog-actions"><button type="button" className="btn-secondary" disabled={busy} onClick={closeRelationForm}>Hủy</button><button type="submit" className="btn-action" data-dialog-action="primary" disabled={busy || !relationValid}>{busy ? "Đang tạo…" : "Tạo liên kết"}</button></div>
+          </form></WorkspaceFormDialog>}
           
           <div className="card" style={{display: relations.length ? undefined : "none"}}>
             <h2 style={{ fontSize: "1.2rem", borderBottom: "1px solid var(--ws-line, #334155)", paddingBottom: "16px", margin: "0 0 16px 0" }}>Các liên kết hiện có</h2>
