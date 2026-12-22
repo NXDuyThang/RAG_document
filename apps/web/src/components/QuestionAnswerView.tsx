@@ -712,9 +712,9 @@ function HistoryOptions({chat, busy, blockDelete, pin, edit}: {
           items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
         }
       }}>
-      <button role="menuitem" onClick={() => { close(); pin(); }}>{chat.pinned ? "Bỏ ghim" : "Ghim"}</button>
-      <button role="menuitem" onClick={() => { close(); edit(false); }}>Đổi tên</button>
-      <button role="menuitem" disabled={blockDelete} onClick={() => { close(); edit(true); }}>Xóa</button>
+      <button role="menuitem" onClick={() => { close(); pin(); }}><AnimatedIcon name="pin" size={18} crossed={chat.pinned}/>{chat.pinned ? "Bỏ ghim" : "Ghim"}</button>
+      <button role="menuitem" onClick={() => { close(); edit(false); }}><AnimatedIcon name="pencil" size={18}/>Đổi tên</button>
+      <button role="menuitem" disabled={blockDelete} onClick={() => { close(); edit(true); }}><AnimatedIcon name="trash" size={18}/>Xóa</button>
     </div>
   </>;
 }

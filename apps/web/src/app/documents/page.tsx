@@ -1,4 +1,5 @@
 "use client";
+import AccessBadge from "../../components/AccessBadge";
 import Link from "next/link";
 import { ValidityBadge } from "../../components/DocumentValidity";
 
@@ -127,7 +128,7 @@ export default function DocumentsPage() {
               </div>
               <a href={`/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <ValidityBadge period={item.validity} />
-              <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>Quyền: <span className="badge active">{item.access_level === "PUBLIC" ? "Toàn công ty" : item.access_level === "DEPARTMENT" ? "Phòng ban" : "Hạn chế"}</span></span><span>{formatDocumentFileSize(item.file_size)}</span></div>
+              <div className="card-meta"><span>Mã: {item.document_code ?? "Không có"}</span><span>{formatDocumentFileSize(item.file_size)}</span><AccessBadge level={item.access_level}/></div>
             </div>;
           })}
         </div>}
@@ -141,7 +142,7 @@ export default function DocumentsPage() {
               <td><span className={`document-file-type ${item.file_type.toLowerCase()}`}>{item.file_type}</span></td>
               <td>{formatDocumentFileSize(item.file_size)}</td>
               <td>{formatDocumentDate(item.updated_at)}</td>
-              <td><span className="badge active">{item.access_level === "PUBLIC" ? "Toàn công ty" : item.access_level === "DEPARTMENT" ? "Phòng ban" : "Hạn chế"}</span></td>
+              <td><AccessBadge level={item.access_level}/></td>
               <td><div className="document-list-actions">
                 {item.status === "READY" && <DocumentShareDialog apiBase={apiBase} documentId={item.id} token={token} canCreatePublic={false} listTitle={item.title} />}
                 <DocumentBookmarkButton documentId={item.id} title={item.title} bookmarked={bookmarks.bookmarkedIds.has(item.id)} busy={bookmarks.busyId === item.id} onToggle={bookmarks.toggle} />

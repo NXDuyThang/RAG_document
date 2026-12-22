@@ -116,10 +116,10 @@ export default function LoginAccountSwitcher({ accounts, selectedId, disabled, o
         >
           <button type="button" className="u037-it" role="menuitemradio" aria-checked={selectedId === account.id} tabIndex={open ? 0 : -1} onClick={() => choose(account.id)}>
             <SavedAccountAvatar name={account.name} url={account.avatarUrl} />
-            <span className="u037-copy">{account.name}</span>
+            <span className="u037-copy">{account.name}<small>{account.id}</small></span>
             <svg className="u037-ck" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9.5l3.5 3.5L14 6" /></svg>
           </button>
-          <button type="button" className="u037-remove" role="menuitem" tabIndex={open ? 0 : -1} aria-label={`Xóa tài khoản đã ghi nhớ ${account.name}`} onClick={() => remove(account.id)}><AnimatedIcon name="close" size={18} /></button>
+          <button type="button" className="u037-remove" title="Xóa khỏi danh sách đã nhớ" role="menuitem" tabIndex={open ? 0 : -1} aria-label={`Xóa tài khoản đã ghi nhớ ${account.name}`} onClick={() => remove(account.id)}><AnimatedIcon name="close" size={18} /></button>
         </li>)}
         <li className="u037-sep" role="separator" />
         <li className="u037-row" role="none" style={{ "--i": accounts.length } as CSSProperties} onPointerEnter={event => showHighlight(event.currentTarget)} onFocus={event => showHighlight(event.currentTarget)}>

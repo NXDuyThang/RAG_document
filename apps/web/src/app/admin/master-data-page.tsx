@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "../../components/confirmAction";
 import AnimatedIcon from "../../components/AnimatedIcon";
 import { ControlIcon } from "../../components/ControlIcon";
 import WorkspaceFormDialog from "../../components/WorkspaceFormDialog";
@@ -65,7 +66,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   }
 
   async function toggle(record: MasterRecord) {
-    if (record.status === "ACTIVE" && !confirm("Khóa " + record.name + "? Mục này sẽ ngừng hoạt động và không thể chọn cho tài liệu mới.")) return;
+    if (record.status === "ACTIVE" && !await confirmAction("Khóa " + record.name + "? Mục này sẽ ngừng hoạt động và không thể chọn cho tài liệu mới.")) return;
     const status = record.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     setError("");
     setUpdatingId(record.id);

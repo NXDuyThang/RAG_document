@@ -12,7 +12,7 @@ interface Props {
   ariaLabel?: string;
 }
 
-export default function DocumentReloadButton({ onReload, disabled, loading, label = "Tải lại", busyLabel = "Đang tải…", ariaLabel }: Props) {
+export default function DocumentReloadButton({ onReload, disabled, loading, label = "Làm mới", busyLabel = "Đang tải…", ariaLabel }: Props) {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const active = busy || loading;
@@ -22,7 +22,7 @@ export default function DocumentReloadButton({ onReload, disabled, loading, labe
     try { await onReload(); }
     finally { pending.current = false; setBusy(false); }
   }
-  return <button type="button" className="document-reload-button" disabled={disabled || active} aria-busy={active} aria-label={ariaLabel} onClick={() => void reload()}>
+  return <button type="button" className="document-reload-button" disabled={disabled || active} aria-busy={active} title={ariaLabel || label} aria-label={ariaLabel} onClick={() => void reload()}>
     <span className={active ? "document-action-spinner" : undefined}><AnimatedIcon name="reload" size={18} /></span>
     <span>{active ? busyLabel : label}</span>
   </button>;

@@ -1,4 +1,5 @@
 "use client";
+import { confirmAction } from "../../../../components/confirmAction";
 import { useParams, useSearchParams } from "next/navigation";
 import { DocumentModes, DocumentToolbar } from "../../../../components/DocumentControls";
 import { ControlIcon } from "../../../../components/ControlIcon";
@@ -290,7 +291,7 @@ export default function AdminDocumentDetailPage() {
   }
 
   async function removeRelation(id: string) {
-    if (!confirm("Bạn có chắc muốn xóa liên kết này?")) return;
+    if (!await confirmAction("Bạn có chắc muốn xóa liên kết này?")) return;
     try {
       const res = await fetch(`${apiBase}/document-relations/${id}`, {
         method: "DELETE",
@@ -333,8 +334,8 @@ export default function AdminDocumentDetailPage() {
     setIsEditing(true);
   }
 
-  function cancelEditing() {
-    if (!confirm("Hủy các thay đổi chưa lưu?")) return;
+  async function cancelEditing() {
+    if (!await confirmAction("Hủy các thay đổi chưa lưu?")) return;
     setDraftDocument(null);
     setIsEditing(false);
   }

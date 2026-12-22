@@ -9,7 +9,7 @@ export default function QuestionPrompts({ prompts, disabled, onSelect, draft = f
   onSelect: (text: string) => void;
   draft?: boolean;
 }) {
-  return <div className={styles.prompts}>
+  return <div className={styles.prompts} data-prompts>
     <p>{draft ? "Chọn một câu để chỉnh sửa trước khi gửi" : "Chọn một câu để hỏi ngay"}</p>
     <ul>
       {prompts.map(({ text, icon }) => (

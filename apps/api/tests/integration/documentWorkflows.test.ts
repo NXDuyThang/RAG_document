@@ -17,7 +17,11 @@ async function fixture() {
   const follows = new Set<string>();
   let trashed = false;
   const workflows: DocumentWorkflows = {
-    trashList: async () => ({more:false,items:trashed ? [{id,title:"Example",deleted_at:now.toISOString()}] : []}),
+    purge: async (target, actor, at) => {
+      if (!trashed || target !== id || at.getTime() !== now.getTime()) throw new NotFoundError("missing");
+      trashed = false;
+    },
+    trashList: async () => ({more:false,items:trashed ? [{id,title:"Example",purge_started:false,deleted_at:now.toISOString()}] : []}),
     move: async (target,actor,restore) => {
       if (target !== id || restore !== trashed) throw new NotFoundError("missing");
       trashed = !restore;
@@ -87,4 +91,19 @@ test("comparison checks both file revisions and only accepts admin",async()=>{
   const result=await api.get(url+"?from=1&to=2").set(admin).expect(200);
   expect(result.body.data.changes.added.items).toEqual([{line:2,text:"three"}]);
   expect(result.body.data.changes.removed.items).toEqual([{line:2,text:"two"}]);
+});
+
+test("purge requires admin, valid id and exact deletion timestamp", async()=>{
+  const {api,admin,user,now}=await fixture();
+  const route="/api/v1/admin/trash/"+id, body={deleted_at:now.toISOString()};
+  await api.delete(route).send(body).expect(401);
+  await api.delete(route).set(user).send(body).expect(403);
+  await api.delete("/api/v1/admin/trash/not-an-id").set(admin).send(body).expect(400);
+  await api.delete(route).set(admin).send({deleted_at:"bad"}).expect(400);
+  await api.delete(route).set(admin).send(body).expect(404);
+  await api.post(path+"/trash").set(admin).expect(200);
+  await api.delete(route).set(admin).send({deleted_at:new Date(0).toISOString()}).expect(404);
+  await api.delete(route).set(admin).send(body).expect(200);
+  await api.delete(route).set(admin).send(body).expect(404);
+  await api.post(path+"/restore").set(admin).expect(404);
 });

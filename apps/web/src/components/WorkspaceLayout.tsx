@@ -28,7 +28,7 @@ const userNavigation: { href: string; label: string; icon: AnimatedIconName }[] 
   { href: "/shares", label: "Chia sẻ nội bộ", icon: "share" },
 ];
 const adminNavigation: typeof userNavigation = [
-  { href: "/admin/metrics", label: "Dashboard", icon: "chart" },
+  { href: "/admin/metrics", label: "Tổng quan", icon: "chart" },
   { href: "/admin/documents", label: "Kho tài liệu", icon: "document" },
   { href: "/admin/documents/submissions", label: "Duyệt tài liệu", icon: "upload" },
   { href: "/admin/ask", label: "Hỏi đáp", icon: "chat" },

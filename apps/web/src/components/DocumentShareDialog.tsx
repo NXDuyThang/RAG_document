@@ -1,9 +1,10 @@
 "use client";
 
+import { confirmAction } from "./confirmAction";
 import AnimatedIcon from "./AnimatedIcon";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import WorkspaceFormDialog from "./WorkspaceFormDialog";
 import type { DocumentAudioResponse } from "@document-rag/contracts";
 import { ControlIcon } from "./ControlIcon";
 
@@ -88,22 +89,6 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
     return () => controller.abort();
   }, [apiBase, canCreatePublic, documentId, open, refresh, token]);
 
-  useEffect(() => {
-    if (!open) return;
-    const opener = trigger.current;
-    closeButton.current?.focus();
-    return () => { if (opener?.isConnected) opener.focus(); };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && !busy) setOpen(false); };
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", closeOnEscape);
-    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", closeOnEscape); };
-  }, [busy, open]);
-
   const allAvailablePermissionsSelected = allowDownload && (!canManageAudio || !audioReady || allowAudio && allowAudioDownload);
 
   function selectAllPermissions() {
@@ -152,7 +137,7 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
   }
 
   async function revoke() {
-    if (!window.confirm("Ngừng chia sẻ tài liệu?\nNhững người đang có liên kết này sẽ không thể truy cập nữa.")) return;
+    if (!await confirmAction("Ngừng chia sẻ tài liệu?\nNhững người đang có liên kết này sẽ không thể truy cập nữa.")) return;
     setBusy(true); setError("");
     try {
       const response = await fetch(`${apiBase}/documents/${documentId}/public-share`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
@@ -165,8 +150,8 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
 
   return <>
     <button ref={trigger} type="button" className={editShare ? "btn-secondary share-edit-button" : listTitle ? "document-share-button" : "doc-share"} title={editShare ? "Chỉnh sửa chia sẻ" : "Chia sẻ tài liệu"} aria-label={editShare ? `Chỉnh sửa chia sẻ ${editShare.title}` : listTitle ? `Chia sẻ ${listTitle}` : "Chia sẻ tài liệu"} aria-haspopup="dialog" disabled={editShare?.disabled} onClick={() => { setOpen(true); setAudience(editShare ? "PUBLIC" : "INTERNAL"); setStatusReady(false); setMessage(""); setError(""); }}>{editShare ? <><ControlIcon name="edit" />Chỉnh sửa</> : <AnimatedIcon name="share" size={19} />}</button>
-    {open && createPortal(<div className="share-dialog-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
-      <section className="share-dialog-modal share-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+    {open && <WorkspaceFormDialog titleId={id + "-title"} busy={busy} onClose={() => setOpen(false)}>
+      <section className="share-dialog-modal share-dialog" data-internal-only={!canCreatePublic}>
         <div className="share-dialog-heading"><h3 id={`${id}-title`}>{editShare ? "Chỉnh sửa chia sẻ" : "Chia sẻ tài liệu"}</h3><button ref={closeButton} type="button" className="share-dialog-close" onClick={() => setOpen(false)} disabled={busy} aria-label="Đóng cửa sổ chia sẻ"><AnimatedIcon name="close" size={20} /></button></div>
         <div className="share-scroll"><p className="share-dialog-description">{editShare ? editShare.title : "Chọn người được xem và các phiên bản được chia sẻ."}</p>
         {!editShare && <fieldset className="share-audience"><legend>Ai có thể xem?</legend>
@@ -208,6 +193,6 @@ export default function DocumentShareDialog({ apiBase, documentId, token, canCre
           {audience === "PUBLIC" && canCreatePublic && !editUnavailable && (!status.active || status.can_manage) && <button type="button" className="btn-submit" disabled={busy || !statusReady || !approved || !status.document_updated_at} onClick={() => void savePublicShare()}>{busy ? "Đang lưu…" : editShare ? "Lưu cài đặt" : status.approval_required ? "Duyệt và tạo liên kết mới" : status.active ? "Lưu cài đặt" : "Tạo liên kết"}</button>}
         </div>
       </section>
-    </div>, document.body)}
+    </WorkspaceFormDialog>}
   </>;
 }

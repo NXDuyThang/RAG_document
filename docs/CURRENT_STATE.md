@@ -1,5 +1,11 @@
 # Current State
 
+## UI/UX lần 5
+
+Bản UI/UX lần 5 có form đăng nhập mới, menu nổi của lịch sử hỏi đáp, badge phân biệt quyền với trạng thái, cùng các điều chỉnh cho bản đọc, biểu mẫu, thông báo và màn hình quản trị. Admin có thể xóa vĩnh viễn tài liệu từ thùng rác sau khi xác nhận. API dùng thời điểm đưa vào thùng rác để kiểm tra thao tác, chặn tài liệu và âm thanh đang xử lý, đồng thời giữ thông tin dọn dẹp để thử lại khi lỗi.
+
+[Báo cáo QA lần 5](UIUX_REVIEW_5.md) ghi kết quả theo mã từ workbook và môi trường đã dùng để kiểm thử.
+
 ## Gia hạn phiên theo hoạt động
 
 Khi người dùng đang thao tác, API gia hạn mốc bất hoạt và cấp JWT mới trước khi JWT hiện tại hết hạn. Mốc bất hoạt vẫn là 5 phút. `JWT_ACCESS_TTL` là thời hạn của từng JWT trong phiên. MongoDB giữ hạn bất hoạt qua các tiến trình API. Nút **Đăng xuất** thu hồi phiên hiện tại và Web vẫn giữ nháp hỏi đáp trong luồng hết phiên như trước.

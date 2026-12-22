@@ -43,7 +43,7 @@ export default function AuditLogList() {
   function apply(event:FormEvent){event.preventDefault();setPage(1);setFilters({...draft});}
   return <section className="audit-log-page" aria-label="Tra cứu nhật ký hoạt động">
     <div className="feature-panel">
-    <div className="feature-panel-heading"><div className="feature-inline"><span className="feature-icon"><AnimatedIcon name="search" size={20} /></span><h2>Tra cứu hoạt động</h2></div><DocumentReloadButton onReload={()=>load()} loading={loading} /></div>
+    <div className="feature-panel-heading"><div className="feature-inline"><span className="feature-icon"><AnimatedIcon name="search" size={20} /></span><h2>Tra cứu hoạt động</h2></div><DocumentReloadButton ariaLabel="Làm mới nhật ký hoạt động" onReload={()=>load()} loading={loading} /></div>
     <form className="audit-log-filters" onSubmit={apply}>
       <label>Thao tác<select aria-label="Thao tác" value={draft.action} onChange={e=>setDraft({...draft,action:e.target.value})}><option value="">Tất cả thao tác</option>{Object.entries(actions).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
       <label>Kết quả<select aria-label="Kết quả" value={draft.outcome} onChange={e=>setDraft({...draft,outcome:e.target.value})}><option value="">Tất cả kết quả</option><option value="SUCCESS">Thành công</option><option value="FAILURE">Thất bại</option></select></label>

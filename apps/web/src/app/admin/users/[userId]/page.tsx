@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "../../../../components/confirmAction";
 import AnimatedIcon from "../../../../components/AnimatedIcon";
 /* eslint-disable @next/next/no-img-element -- NKS avatar URLs are runtime-owned external media. */
 
@@ -62,7 +63,7 @@ export default function UserDetailPage() {
     if (!user || user.auth_source !== "LOCAL") return;
     const nextStatus = user.status === "ACTIVE" ? "LOCKED" : "ACTIVE";
     const action = nextStatus === "LOCKED" ? "khóa" : "mở khóa";
-    if (!window.confirm(`Bạn có chắc muốn ${action} tài khoản ${user.display_name}?`)) return;
+    if (!await confirmAction(`Bạn có chắc muốn ${action} tài khoản ${user.display_name}?`)) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const updated = await requestUser(`/users/${user.id}/status`, "PATCH", { status: nextStatus });

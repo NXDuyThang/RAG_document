@@ -686,3 +686,7 @@ Trong `chats` thêm `source_read_at?: Date` nội bộ do server đặt lúc b�
 
 Ngày bắt đầu hiệu lực của tài liệu mới được tính theo Asia/Ho_Chi_Minh từ created_at khi tải trực tiếp hoặc reviewed_at khi duyệt. Chưa duyệt thì chưa có hiệu lực. Chỉ cho sửa ngày kết thúc.
 Các lượt trong cùng hội thoại của một chủ sở hữu có thể có session_title (chuỗi), pinned và hidden (boolean, mặc định false). Ẩn không thay đổi thời hạn lưu. Khôi phục chỉ áp dụng với lượt đã ẩn còn hạn.
+
+## Xóa vĩnh viễn từ thùng rác
+
+Trong documents, purge_started đánh dấu việc xóa đã bắt đầu và chặn khôi phục. GET /admin/trash trả trường boolean này cho từng hàng. purge_until là thời hạn giữ quyền dọn tệp (Date, 5 phút). Khi lỗi giữ bản ghi để Admin thử lại. Chỉ xóa bản ghi cuối cùng sau khi dọn tệp, phiên bản, âm thanh và dữ liệu phụ thuộc. Giữ lịch sử kiểm toán và hội thoại theo chính sách riêng.

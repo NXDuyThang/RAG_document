@@ -367,8 +367,14 @@ export default function DocumentDetailPage() {
                 <DocumentProcessingStatus status={doc.status} />
               </div>
               <h1>{doc.title}</h1>
-              {doc.description && <p>{doc.description}</p>}
-              <ValidityBadge period={doc.validity} detail />
+              {viewMode === "TEXT" ? <details className="hub-meta">
+                <summary>Thông tin và thời hạn</summary>
+                {doc.description && <p>{doc.description}</p>}
+                <ValidityBadge period={doc.validity} detail />
+              </details> : <>
+                {doc.description && <p>{doc.description}</p>}
+                <ValidityBadge period={doc.validity} detail />
+              </>}
             </header>
 
             <DocumentModes value={viewMode} change={setViewMode} ready={doc.status === "READY"}

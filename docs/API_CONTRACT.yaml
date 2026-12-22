@@ -72,6 +72,31 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /admin/trash/{documentId}:
+    delete:
+      operationId: purgeTrashedDocument
+      summary: Xóa vĩnh viễn tài liệu trong thùng rác sau khi đối chiếu thời điểm xóa
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [deleted_at]
+              properties:
+                deleted_at: { type: string, format: date-time }
+      responses:
+        '200': { description: Đã dọn các phiên bản và tài nguyên của tài liệu }
+        '400': { description: Dữ liệu không hợp lệ }
+        '401': { description: Chưa xác thực }
+        '403': { description: Cần quyền quản trị }
+        '404': { description: Không nằm trong thùng rác }
+        '409': { description: Bản ghi đã thay đổi hoặc đang xử lý }
+        '500': { description: Chưa dọn xong. Có thể thử lại. }
   /documents/{documentId}/restore:
     post:
       operationId: restoreDocument

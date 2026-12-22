@@ -1,4 +1,6 @@
 "use client";
+import AccessBadge from "../../../components/AccessBadge";
+import { confirmAction } from "../../../components/confirmAction";
 import { Trash } from "../../../components/DocumentWorkflows";
 import UploadFileField from "../../../components/UploadFileField";
 import { ValidityBadge, ValidityFields } from "../../../components/DocumentValidity";
@@ -202,7 +204,7 @@ export default function AdminDocumentsPage() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Chuyển tài liệu vào thùng rác? Liên kết công khai sẽ bị thu hồi. Bạn có thể khôi phục tài liệu sau.")) return;
+    if (!await confirmAction("Chuyển tài liệu vào thùng rác? Liên kết công khai sẽ bị thu hồi. Bạn có thể khôi phục tài liệu sau.")) return;
     try {
       await request(`/documents/${id}/trash`, { method: "POST" });
       await loadDocuments();
@@ -229,7 +231,7 @@ export default function AdminDocumentsPage() {
             <div><h1>Kho tài liệu <span className="workspace-count">{listBusy ? "—" : meta.total}</span></h1><p>Tìm, phân loại và quản lý tài liệu nội bộ.</p></div>
           </div>
           {!filters.personalView && <DocumentViewToggle value={viewMode} disabled={listBusy} onChange={changeView} />}
-          <Trash key={meta.total} onChange={() => { void loadDocuments(); notifyDocumentsChanged(); }} />
+          <Trash onChange={() => { void loadDocuments(); notifyDocumentsChanged(); }} />
           <button type="button" className="admin-page-button is-primary" aria-haspopup="dialog" onClick={() => { setUploadError(""); setUploadDepartmentId(null); setUploadValid(false); setIsUploadOpen(true); }}>
             <AnimatedIcon name="upload" size={19} />Tải tài liệu lên
           </button>
@@ -263,7 +265,8 @@ export default function AdminDocumentsPage() {
               <a href={`/admin/documents/${item.id}`} className="card-title" title={item.title}>{item.title}</a>
               <ValidityBadge period={item.validity} />
               <div className="card-meta">
-                <span>{item.document_code || "Không có mã"}</span>
+                <span>{item.document_code || "Không có mã"}</span><span>{formatDocumentFileSize(item.file_size)}</span>
+                <AccessBadge level={item.access_level}/>
                 <DocumentProcessingStatus status={item.status} progress={item.processing_progress} />
                 {item.status === "FAILED" && <DocumentReloadButton onReload={() => retry(item.id)} label="Xử lý lại" busyLabel="Đang gửi…" ariaLabel={`Xử lý lại ${item.title}`} />}
               </div>

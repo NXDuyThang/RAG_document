@@ -47,7 +47,12 @@ export class MongoDocumentRepository implements DocumentRepository {
   }
   async softDelete(id: string, actor: string) { const _id = oid(id); const actorId = oid(actor); if (!_id || !actorId) return null; const d = await this.documents.findOneAndUpdate({ _id, deleted_at: { $exists: false } }, { $set: { deleted_at: new Date(), deleted_by: actorId, cleanup_pending: true, updated_at: new Date() }, $unset: { _active: "" } }, { returnDocument: "after" }); return d ? from(d) : null; }
   async retryFailed(id: string) { const _id = oid(id); if (!_id) return null; const d = await this.documents.findOneAndUpdate({ _id, status: "FAILED", deleted_at: { $exists: false } }, { $set: { status: "PENDING", processing_resume: true, processing_recoveries: 0, updated_at: new Date() }, $unset: { processing_progress: "", processing_error: "", processing_lease_id: "", processing_lease_expires_at: "" } }, { returnDocument: "after" }); return d ? from(d) : null; }
-  async cleanupResources(id: string) { const documentId = oid(id); if (!documentId) return; await Promise.all([this.chunks.deleteMany({ document_id: documentId }), this.relations.deleteMany({ $or: [{ source_document_id: documentId }, { target_document_id: documentId }] }), this.extractions.deleteMany({ document_id: documentId }), this.contents.deleteMany({ document_id: documentId }), this.recentlyOpened.deleteMany({ document_id: documentId }), this.bookmarks.deleteMany({ document_id: documentId }), this.publicShares.deleteMany({ document_id: documentId }), this.documents.deleteOne({ _id: documentId })]); }
+  async cleanupResources(id: string) {
+    await this.cleanupDependents(id);
+    const _id = oid(id);
+    if (_id) await this.documents.deleteOne({ _id, cleanup_pending: true });
+  }
+  async cleanupDependents(id: string) { const documentId = oid(id); if (!documentId) return; await Promise.all([this.chunks.deleteMany({ document_id: documentId }), this.relations.deleteMany({ $or: [{ source_document_id: documentId }, { target_document_id: documentId }] }), this.extractions.deleteMany({ document_id: documentId }), this.contents.deleteMany({ document_id: documentId }), this.recentlyOpened.deleteMany({ document_id: documentId }), this.bookmarks.deleteMany({ document_id: documentId }), this.publicShares.deleteMany({ document_id: documentId })]); }
   async completeCleanup() { /* No-op for hard delete */ }
   async failCleanup(id: string, error: { code: string; message: string }) { const _id = oid(id); if (!_id) return; await this.documents.updateOne({ _id, deleted_at: { $exists: true } }, { $set: { cleanup_pending: true, cleanup_error: error, updated_at: new Date() } }); }
 }

@@ -1,8 +1,11 @@
 // Lucian UX/UI Prompt #403 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#403
 "use client";
 import Link from "next/link";
-import "./lucian-sign-in.css";
+import ThemeControl from "../../components/ThemeControl";
+import WorkspaceFormDialog from "../../components/WorkspaceFormDialog";
+import { KnowledgeMark } from "../../components/KnowledgeHubBrand";
 import "./lucian-login-feedback.css";
+import "./login.css";
 import LoginAccountSwitcher from "./LoginAccountSwitcher";
 import LoginAlert from "./LoginAlert";
 
@@ -123,32 +126,14 @@ export default function LoginPage() {
     } catch (caught) { setError(caught instanceof LoginRequestTimeoutError ? AUTH_TIMEOUT_MESSAGE : AUTH_SERVICE_MESSAGE); } finally { setBusy(false); }
   }
 
-  return <>
-    <style dangerouslySetInnerHTML={{ __html: `
-      @keyframes loginFadeIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-      body { margin: 0; }
-      .login-wrapper { min-height: 100vh; display: grid; place-items: center; padding: 30px; color: #e2e8f0; background: radial-gradient(circle at 10% 0%, rgba(59,130,246,.16), transparent 35%), radial-gradient(circle at 100% 100%, rgba(79,70,229,.14), transparent 38%), #0f172a; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-      .login-layout { width: min(520px, 100%); animation: loginFadeIn .5s ease-out; }
-      .login-card { padding: clamp(27px, 5vw, 44px); border: 1px solid var(--ws-line); border-radius: 22px; background: var(--ws-surface); box-shadow: 0 24px 56px color-mix(in srgb, var(--ws-text) 14%, transparent); }
-      .login-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 28px; }
-      .login-card h2 { margin: 0; color: #f8fafc; font-size: 1.55rem; }
-      .login-card-header p { margin: 7px 0 0; color: #94a3b8; font-size: .85rem; }
-      .login-home-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid #475569; border-radius: 8px; color: #bfdbfe; background: rgba(15,23,42,.42); font-size: .78rem; text-decoration: none; white-space: nowrap; transition: border-color .2s, background .2s, color .2s; }
-      .login-home-link:hover { border-color: #60a5fa; color: #f8fafc; background: rgba(37,99,235,.16); }
-      .caps-lock-warning { display: block; margin-top: 7px; color: #fbbf24; font-size: .75rem; }
-      .login-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 3px 0 22px; padding-top: 1px; font-size: .78rem; }
-      .remember-label { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; margin: 0; color: var(--ws-muted); cursor: pointer; }
-      .remember-label input { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; accent-color: #3b82f6; }
-      .help-button { display: inline; flex: 0 0 auto; width: auto; max-width: 100%; min-width: 0; margin: 0 0 0 auto; padding: 3px 0; border: 0; color: #93c5fd; background: transparent !important; box-shadow: none !important; cursor: pointer; font: inherit; text-align: right; white-space: nowrap; }
-      .help-button:hover:not(:disabled) { color: #dbeafe; background: transparent !important; box-shadow: none !important; text-decoration: underline; transform: none; }
-      .help-panel { margin: -8px 0 18px; padding: 12px 13px; border: 1px solid #334155; border-radius: 9px; color: #cbd5e1; background: rgba(15,23,42,.62); font-size: .78rem; line-height: 1.55; }
-      .help-panel strong { display: block; margin-bottom: 3px; color: #f8fafc; }
-      @media (max-width: 760px) { .login-wrapper { padding: 20px 14px; }.login-card { padding: 28px 22px; }.login-card-header { align-items: flex-start; flex-wrap: wrap; } }
-      @media (prefers-reduced-motion: reduce) { .login-layout { animation: none; } }
-    ` }} />
-    <main className="login-wrapper"><div className="login-layout">
-      <section className="login-card" aria-labelledby="login-title"><div className="login-card-header"><h2 id="login-title">Đăng nhập hệ thống</h2><Link className="login-home-link" href="/"><AnimatedIcon name="arrow" direction="left" size={20} /> Trang chủ</Link></div>
-        <form className="ux u403" onSubmit={login}>
+  return <main className="hub-login">
+    <div className="sign-in-stack">
+      <nav aria-label="Điều hướng đăng nhập"><Link href="/"><AnimatedIcon name="arrow" direction="left" size={18}/>Trang chủ</Link><ThemeControl/></nav>
+      <section aria-labelledby="login-title">
+        <div className="login-identity"><KnowledgeMark/>AI Knowledge Hub</div>
+        <h1 id="login-title">Chào mừng trở lại</h1>
+        <p>Đăng nhập để truy cập kho tri thức nội bộ.</p>
+        <form onSubmit={login} aria-busy={busy}>
           {(sessionNotice || error) && <div className="u072">
             {sessionNotice && <LoginAlert
               tone="info"
@@ -175,23 +160,29 @@ export default function LoginPage() {
             onSelect={selectAccount}
             onRemove={removeAccount}
           />}
-          {usingSavedAccount ? <input type="hidden" name="username" value={username} autoComplete="username" /> : <div className="u403-f">
-            <input className="u403-in" id="login-username" name="username" value={username} onChange={(event) => { setUsername(event.target.value); setError(""); }} minLength={3} maxLength={254} required autoComplete="username" placeholder=" " spellCheck={false} />
-            <label htmlFor="login-username">Tên đăng nhập hoặc email</label>
+          {usingSavedAccount ? <input type="hidden" name="username" value={username} autoComplete="username" /> : <div className="sign-in-field"><label htmlFor="login-username">Email hoặc tên đăng nhập</label>
+            <input id="login-username" name="username" value={username} onChange={(event) => { setUsername(event.target.value); setError(""); }} minLength={3} maxLength={254} required autoComplete="username" placeholder=" " spellCheck={false} />
           </div>}
-          <div className={`u403-f u403-pw${error === INVALID_CREDENTIALS_MESSAGE ? " is-err is-shake" : ""}`}>
-            <input className="u403-in" id="login-password" name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} onKeyUp={(event) => setCapsLockOn(event.getModifierState("CapsLock"))} type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder=" " aria-invalid={error === INVALID_CREDENTIALS_MESSAGE || undefined} aria-describedby={error === INVALID_CREDENTIALS_MESSAGE ? "login-error" : undefined} />
-            <label htmlFor="login-password">Mật khẩu</label>
-            <button type="button" className="u403-eye" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><g className="lid"><path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10z" /><circle cx="10" cy="10" r="2.4" /></g><g className="lash"><path d="M3 10.4c2 2.4 4.4 3.4 7 3.4s5-1 7-3.4M6 13l-1 1.6M10 14v1.8M14 13l1 1.6" /></g></svg>
+          <div className="sign-in-field"><label htmlFor="login-password">Mật khẩu</label>
+            <input id="login-password" name="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} onKeyUp={(event) => setCapsLockOn(event.getModifierState("CapsLock"))} type={passwordVisible ? "text" : "password"} minLength={1} maxLength={128} required autoComplete="current-password" placeholder=" " aria-invalid={error === INVALID_CREDENTIALS_MESSAGE || undefined} aria-describedby={error === INVALID_CREDENTIALS_MESSAGE ? "login-error" : undefined} />
+            <button type="button" aria-label={passwordVisible ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>{passwordVisible && <path d="M3 3L21 21"/>}</svg>
             </button>
           </div>
           {capsLockOn && <small className="caps-lock-warning" role="status">Caps Lock đang bật</small>}
-          <div className="login-options"><label className="remember-label"><input type="checkbox" checked={rememberUsername} onChange={(event) => setRememberUsername(event.target.checked)} /> Ghi nhớ tài khoản</label><button type="button" className="help-button" onClick={() => setHelpOpen((open) => !open)}>{helpOpen ? "Đóng hỗ trợ" : "Quên mật khẩu?"}</button></div>
-          {helpOpen && <div className="help-panel" role="note"><strong>Cần đặt lại mật khẩu?</strong>Vui lòng liên hệ quản trị viên hoặc bộ phận phụ trách tài khoản nội bộ. Vì lý do bảo mật, hệ thống không gửi mật khẩu qua email.</div>}
-          <button type="submit" className={`u403-go${busy ? " is-busy" : ""}`} disabled={busy} aria-busy={busy} aria-label={busy ? "Đang xác thực" : undefined}><span>Đăng nhập</span><i aria-hidden="true" /></button>
+          <div className="login-options">
+            <label><input type="checkbox" checked={rememberUsername} onChange={event => setRememberUsername(event.target.checked)} /> Ghi nhớ tài khoản</label>
+            <button type="button" aria-expanded={helpOpen} onClick={() => setHelpOpen(true)}>Quên mật khẩu?</button>
+          </div>
+          <button type="submit" className="login-submit" disabled={busy} aria-busy={busy}>{busy ? "Đang xác thực…" : "Đăng nhập"}</button>
         </form>
       </section>
-    </div></main>
-  </>;
+    </div>
+    {helpOpen && <WorkspaceFormDialog titleId="help-title" onClose={() => setHelpOpen(false)}>
+      <section className="hub-confirm"><h2 id="help-title">Quên mật khẩu?</h2>
+        <p>Hãy liên hệ quản trị viên hoặc bộ phận phụ trách tài khoản nội bộ để đặt lại mật khẩu. Hệ thống không gửi mật khẩu qua email.</p>
+        <footer><button onClick={() => setHelpOpen(false)}>Đóng</button></footer>
+      </section>
+    </WorkspaceFormDialog>}
+  </main>;
 }

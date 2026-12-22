@@ -38,20 +38,20 @@ export default function AdminMetricsPage() {
     { label: `Người đọc trong ${periodLabel(days)}`, value: readership ? number(readership.unique_readers) : "—", detail: "Tài khoản khác nhau đã mở tài liệu", icon: "eye", tone: "rose" },
     { label: `Tài liệu được đọc trong ${periodLabel(days)}`, value: readership ? number(readership.documents_viewed) : "—", detail: "Chỉ tính tài liệu đang sẵn sàng", icon: "chart", tone: "green" },
   ];
-  return <AdminLayout title="Dashboard" activePath="/admin/metrics" hideTitle>
+  return <AdminLayout title="Tổng quan" activePath="/admin/metrics" hideTitle>
     <div className="admin-workspace-page dashboard-shell">
     <header className="admin-page-intro">
       <div className="admin-page-title">
         <span className="admin-page-icon"><AnimatedIcon name="chart" size={25} /></span>
-        <div><h1>Dashboard</h1><p>Tổng quan kho tài liệu, hỏi đáp và lượt đọc nội bộ.</p></div>
+        <div><h1>Tổng quan</h1><p>Tổng quan kho tài liệu, hỏi đáp và lượt đọc nội bộ.</p></div>
       </div>
-      <button type="button" className="admin-page-button" disabled={loading} aria-label="Làm mới Dashboard" aria-busy={loading} onClick={() => setRevision((value) => value + 1)}><AnimatedIcon name="reload" size={18} />{loading ? "Đang tải…" : "Làm mới"}</button>
+      <button type="button" className="admin-page-button" disabled={loading} aria-label="Làm mới tổng quan" aria-busy={loading} onClick={() => setRevision((value) => value + 1)}><AnimatedIcon name="reload" size={18} />{loading ? "Đang tải…" : "Làm mới"}</button>
     </header>
     {error && <p className="error" role="alert">{error}</p>}
     {loading && !metrics && <p className="dashboard-loading" role="status">Đang tải số liệu…</p>}
     {metrics && <>
       <section className="dashboard-group" aria-labelledby="dashboard-overview-title">
-        <h2 id="dashboard-overview-title">Chỉ số hệ thống</h2>
+        <h2 className="sr-only" id="dashboard-overview-title">Chỉ số hệ thống</h2>
         <MetricCards cards={summaryCards} />
       </section>
       <div className="metrics-charts">

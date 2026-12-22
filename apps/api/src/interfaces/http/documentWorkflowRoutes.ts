@@ -19,6 +19,14 @@ export function documentWorkflowRoutes(auth: AuthService, store: DocumentWorkflo
   const router = Router(), logged = authenticate(auth), admin = [logged, requireAdmin(auth)];
   const document = [validate("query", schemas.emptyQuery), validate("params", schemas.documentId)];
   router.get("/admin/trash", ...admin, validate("query", z.strictObject({ page })), run(req => store.trashList((req.validated as {page:number}).page)));
+  router.delete("/admin/trash/:documentId", ...admin, ...document,
+    validate("body", z.strictObject({ deleted_at: z.iso.datetime() })), run(async req => {
+      const id = String(req.params.documentId), actor = req.currentUser!;
+      await store.purge(id, actor, new Date((req.validated as { deleted_at: string }).deleted_at));
+      await audits.write({ actor_user_id: actor.id, action: "DOCUMENT_DELETED", resource_type: "DOCUMENT",
+        resource_id: id, request_id: randomUUID(), outcome: "SUCCESS", created_at: new Date() });
+      return { success: true };
+    }));
   for (const action of ["trash", "restore"]) {
     router.post("/documents/:documentId/" + action, ...admin, ...document, validate("body", z.strictObject({}).optional()), run(async req => {
       const id = String(req.params.documentId), actor = req.currentUser!;

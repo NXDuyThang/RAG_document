@@ -1,5 +1,11 @@
 # Codebase Map
 
+## UI/UX lần 5
+
+- `apps/web/src/app/login/login.css` định dạng bố cục đăng nhập, biểu mẫu và bộ chọn tài khoản. `apps/web/src/app/hub.css` cung cấp màu và kiểu dùng chung trong workspace.
+- `apps/web/src/components/AccessBadge.tsx` hiển thị nhãn và biểu tượng quyền truy cập. `apps/web/src/components/confirmAction.tsx` cung cấp xác nhận thao tác cho giao diện quản trị.
+- `apps/api/src/interfaces/http/documentWorkflowRoutes.ts` xác thực và kiểm tra đầu vào khi xóa vĩnh viễn từ thùng rác. `apps/api/src/infrastructure/mongodb/documentWorkflows.ts` quản lý lượt dọn dẹp và gọi `documentRepository.ts` để dọn dữ liệu phụ thuộc.
+
 ## Đăng nhập và hoạt động phiên
 
 - `apps/web/src/app/login/lucian-sign-in.css` chứa ô nhập, nút hiện mật khẩu và trạng thái gửi theo Lucian #403.

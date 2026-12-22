@@ -162,7 +162,7 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
     {progress !== null && <div role="status"><progress max={100} value={progress} aria-label="Tiến độ tải tệp" /> {progress}% đã tải lên</div>}
   </form>;
   const statusSelect = <label className="submission-filter">Trạng thái bản gửi<select value={statusFilter} disabled={busy} onChange={e => { setStatusFilter(e.target.value); setPage(1); }}><option value="">Tất cả trạng thái</option><option value="PENDING_REVIEW">Chờ duyệt</option><option value="REJECTED">Đã từ chối</option><option value="WITHDRAWN">Đã hủy gửi</option><option value="PENDING">Đã duyệt, chờ xử lý</option><option value="PROCESSING">Đang xử lý</option><option value="READY">Sẵn sàng</option><option value="FAILED">Xử lý thất bại</option></select></label>;
-  const reloadButton = <DocumentReloadButton disabled={busy} loading={loading} onReload={async () => { setError(""); await load(); }} label="Tải lại danh sách" />;
+  const reloadButton = <DocumentReloadButton disabled={busy} loading={loading} onReload={async () => { setError(""); await load(); }} label="Làm mới" ariaLabel="Làm mới danh sách bản gửi" />;
   return <section className={`document-submissions${admin ? " admin-workspace-page admin-submissions" : ""}`}>
     {admin ? <header className="admin-page-intro">
       <div className="admin-page-title">
@@ -208,7 +208,7 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
         <td role="cell"><div className="submission-title-line"><strong>{row.title}</strong><span className="submission-version">{row.version ?? INITIAL_DOCUMENT_VERSION}</span></div><small className="submission-code">{row.document_code || "Chưa có mã"} · {row.original_file_name}</small></td>
         <td role="cell"><span>{categories.find(c => c.id === row.category_id)?.name ?? "Chưa rõ danh mục"}</span><small className="submission-code">{departments.find(d => d.id === row.department_id)?.name ?? "Chưa rõ phòng ban"}</small></td>
         <td role="cell"><DocumentProcessingStatus status={row.status} /></td>
-        <td role="cell" className="submission-review-note">{admin && <span className="submission-mobile-label" aria-hidden="true">Phản hồi</span>}{row.review_reason || (row.review_decision === "APPROVED" ? "Đã duyệt" : "Chưa có phản hồi")}</td>
+        <td role="cell" className="submission-review-note">{admin && <span className="submission-mobile-label" aria-hidden="true">Phản hồi</span>}{row.review_reason && row.review_reason.length > 52 ? <details><summary>{row.review_reason.slice(0,39)}… Xem đầy đủ</summary>{row.review_reason}</details> : row.review_reason || (row.review_decision === "APPROVED" ? "Đã duyệt" : "Chưa có phản hồi")}</td>
         <td role="cell"><div className="submission-row-actions">
         {row.status === "READY" && <a className={admin ? "submission-button" : "submission-button is-primary"} href={`${admin ? "/admin" : ""}/documents/${row.id}`}>Mở tài liệu</a>}
         {admin && row.status === "PENDING_REVIEW" && <button type="button" className="submission-button is-primary" disabled={busy} onClick={event => openEditor(event, row, true)}><AnimatedIcon name="check" size={18} />Duyệt / Từ chối</button>}

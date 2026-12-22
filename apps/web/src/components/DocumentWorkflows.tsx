@@ -1,7 +1,9 @@
 "use client";
+import { confirmAction } from "./confirmAction";
 import Link from "next/link";
 
-import { useEffect, useRef, useState } from "react";
+import WorkspaceFormDialog from "./WorkspaceFormDialog";
+import { useEffect, useState } from "react";
 import type { DocumentFileVersionDto } from "@document-rag/contracts";
 import styles from "./DocumentWorkflows.module.css";
 import AnimatedIcon from "./AnimatedIcon";
@@ -36,43 +38,53 @@ function Pages({ page, more, set }: { page: number; more: boolean; set: (n:numbe
     <button aria-label="Trang sau" title="Trang sau" disabled={!more} onClick={() => set(page + 1)}><AnimatedIcon name="arrow" size={18}/></button>
   </div> : null;
 }
+type TrashItem = {id:string; title:string; deleted_at:string; purge_started?:boolean};
 export function Trash({ onChange }: {onChange: () => void}) {
-  const trashDialog = useRef<HTMLDialogElement>(null);
   const [filter, setFilter] = useState("");
   const [open, toggle] = useState(false), [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const {value, error: loadError, reload} = useResource<{more:boolean; items:{id:string;title:string;deleted_at:string}[]}>(open ? "/admin/trash?page=" + page : "");
-  useEffect(() => {
-    if (open) trashDialog.current?.showModal();
-  }, [open]);
-  async function restore(id: string) {
-    if (!confirm("Khôi phục tài liệu với quyền truy cập cũ? Liên kết chia sẻ công khai cũ sẽ không hoạt động lại.")) return;
-    setBusy(true); setError("");
+  const [notice, setNotice] = useState("");
+  const {value, error: loadError, reload} = useResource<{more:boolean; items:TrashItem[]}>(open ? "/admin/trash?page=" + page : "");
+  const visible = value?.items.filter(item => item.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  async function act(item: TrashItem, purge: boolean) {
+    if (busy || !await confirmAction(purge ?
+      `Xóa “${item.title}” cùng mọi phiên bản, bản âm thanh và dữ liệu đã lập chỉ mục? Sau khi bắt đầu, bạn không thể khôi phục tài liệu này.` :
+      `Khôi phục “${item.title}” với quyền truy cập cũ? Liên kết công khai cũ sẽ không hoạt động lại.`,
+      purge ? "Xóa vĩnh viễn" : "Khôi phục", purge)) return;
+    setBusy(true); setError(""); setNotice("");
     try {
-      await request("/documents/" + id + "/restore", "POST", {});
+      if (purge) await request("/admin/trash/" + item.id, "DELETE", {deleted_at:item.deleted_at});
+      else await request("/documents/" + item.id + "/restore", "POST", {});
       if (value?.items.length === 1 && page > 1) setPage(page - 1);
       else reload();
+      setNotice(purge ? "Đã xóa vĩnh viễn tài liệu." : "Đã khôi phục tài liệu.");
       onChange();
-    } catch(e) { setError((e as Error).message); }
+    } catch(e) { setError((e as Error).message); reload(); }
     finally { setBusy(false); }
   }
   return <section className="library-tools">
     <div className={styles.libraryTools}>
       <Link className="doc-secondary" href="/admin/documents/submissions"><AnimatedIcon name="check" size={18}/>Duyệt tài liệu</Link>
-      <button className="doc-secondary" aria-expanded={open} onClick={() => { setFilter(""); toggle(!open); setError(""); reload(); }}><AnimatedIcon name="trash" size={18}/>Thùng rác</button>
+      <button className="doc-secondary" aria-expanded={open} onClick={() => { setPage(1); setFilter(""); toggle(true); setError(""); setNotice(""); reload(); }}><AnimatedIcon name="trash" size={18}/>Thùng rác</button>
     </div>
-    {open && <dialog ref={trashDialog} className={styles.trash} aria-label="Thùng rác" onClose={() => toggle(false)}>
-      <div className={styles.item}><strong>Thùng rác</strong><button onClick={() => toggle(false)}>Đóng</button></div>
-      <input type="search" aria-label="Tìm trên trang thùng rác" placeholder="Tìm trên trang này" value={filter} onChange={event => setFilter(event.target.value)} />
-      <p>Khôi phục sẽ giữ quyền truy cập nội bộ cũ. Liên kết công khai cũ không được bật lại.</p>
-      {(error || loadError) && <p role="alert">{error || loadError}</p>}
-      {!value && !loadError && <p>Đang tải…</p>}
-      {value && <>{!value.items.length && <p>Thùng rác trống.</p>}
-        {value.items.filter(item => item.title.toLowerCase().includes(filter.trim().toLowerCase())).map(item => <div className={styles.item} key={item.id}>
-          <div><strong>{item.title}</strong><small>Đã xóa {new Date(item.deleted_at).toLocaleString("vi-VN")}</small></div>
-          <button disabled={busy} onClick={() => void restore(item.id)}><ControlIcon name="restore"/>Khôi phục</button></div>)}
-        <Pages page={page} more={value.more} set={setPage} /></>}
-    </dialog>}
+    {open && <WorkspaceFormDialog titleId="trash-title" busy={busy} onClose={() => toggle(false)}>
+      <section className="hub-trash">
+        <header><h2 id="trash-title">Thùng rác</h2><button disabled={busy} aria-label="Đóng thùng rác" onClick={() => toggle(false)}><AnimatedIcon name="close" size={18}/></button></header>
+        <input type="search" aria-label="Tìm trên trang thùng rác" placeholder="Tìm trên trang này" value={filter} onChange={event => setFilter(event.target.value)} />
+        {(error || loadError) && <p role="alert">{error || loadError} <button onClick={reload}>Thử lại</button></p>}
+        <div className="trash-list" aria-busy={busy || (!value && !loadError)}>
+          {!value && !loadError && <p role="status">Đang tải…</p>}
+          {visible?.length === 0 && <p>{filter ? "Không có tài liệu phù hợp." : "Thùng rác trống."}</p>}
+          {visible?.map(item => <article key={item.id}>
+            <div><strong>{item.title}</strong><small>{item.purge_started ? "Đã bắt đầu xóa. Chỉ có thể tiếp tục xóa." : "Đã xóa " + new Date(item.deleted_at).toLocaleString("vi-VN")}</small></div>
+            <button disabled={busy || item.purge_started} onClick={() => void act(item,false)}><ControlIcon name="restore"/>Khôi phục</button>
+            <button data-danger="true" disabled={busy} onClick={() => void act(item,true)}><AnimatedIcon name="trash" size={18}/>Xóa vĩnh viễn</button>
+          </article>)}
+        </div>
+        <div role="status">{busy ? "Đang xử lý…" : notice}</div>
+        {value && <Pages page={page} more={value.more} set={setPage} />}
+      </section>
+    </WorkspaceFormDialog>}
   </section>;
 }
 export function Follow({id}: {id:string}) {

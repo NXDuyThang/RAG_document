@@ -1,11 +1,12 @@
 "use client";
+import AccessBadge from "../../components/AccessBadge";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import UserLayout from "../../components/UserLayout";
 import AnimatedIcon from "../../components/AnimatedIcon";
 import { buildDocumentListQuery, emptyDocumentListFilters } from "../../components/documentListFilters";
 
-interface Item { id: string; title: string; document_code?: string; file_type: string }
+interface Item { access_level:string; id: string; title: string; document_code?: string; file_type: string }
 const api = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
 
 export default function SharesPage() {
@@ -51,8 +52,8 @@ export default function SharesPage() {
         : !result ? <p role="status">Đang tìm tài liệu…</p>
         : !result.data.length ? <p>Không tìm thấy tài liệu. <Link href="/documents">Mở kho tài liệu</Link></p>
         : <ul>{result.data.map(item => <li key={item.id}>
-          <div><Link href={"/documents/" + item.id}>{item.title}</Link><small>{[item.document_code,item.file_type].filter(Boolean).join(" · ")}</small></div>
-          <button className="btn-secondary" aria-label={"Sao chép liên kết " + item.title} onClick={() => void copy(item)}>
+          <AnimatedIcon name="document" size={20}/><div><Link href={"/documents/" + item.id}>{item.title}</Link><small>{[item.document_code,item.file_type].filter(Boolean).join(" · ")}</small></div>
+          <AccessBadge level={item.access_level}/><button className="btn-secondary" aria-label={"Sao chép liên kết " + item.title} onClick={() => void copy(item)}>
             <AnimatedIcon name={copied === item.id ? "check" : "copy"} size={18} />
             <span aria-live="polite">{copied === item.id ? "Đã sao chép" : "Sao chép"}</span>
           </button>

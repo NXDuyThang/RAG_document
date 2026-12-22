@@ -223,7 +223,7 @@ export const defaultRepositories = {
   publicDocumentShares,
   documentAudio: new MongoDocumentAudioRepository(db),
   notifications: new MongoNotificationRepository(db),
-  workflows: new MongoDocumentWorkflows(db),
+  workflows: new MongoDocumentWorkflows(db, storage),
   storage,
   processingRepository,
   processingQueue,

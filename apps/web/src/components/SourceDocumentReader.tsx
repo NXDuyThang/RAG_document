@@ -50,7 +50,7 @@ export default function SourceDocumentReader({ apiBase, documentId, token, title
   </>;
   if (result?.key === key && result.denied) return <p role="alert" className="document-reading-feedback">Phiên đăng nhập hoặc quyền xem tài liệu đã thay đổi. Vui lòng tải lại trang để kiểm tra quyền truy cập.</p>;
   if (revision > 0 || (result?.key === key && result.failed)) return <>
-    {revision === 0 && <div className="document-reading-feedback"><p className="document-reading-description">Chưa dựng được các trang từ tệp gốc. Đang hiển thị nội dung đã lưu; bố cục này có thể khác bản gốc.</p><button type="button" className="btn-secondary" onClick={()=>setAttempt(value=>value+1)}>Thử lại bản trình bày</button></div>}
+    {revision === 0 && <div className="document-reading-feedback" role="status"><p className="document-reading-description"><span aria-hidden="true">ⓘ </span>Đang hiển thị bản đọc đã lưu vì chưa tải được bản trình bày gốc.</p><button type="button" className="btn-secondary" onClick={()=>setAttempt(value=>value+1)}>Thử lại</button></div>}
     {fallback}
   </>;
   if (result?.key !== key || !result.pdf) return <div className="source-word-loading" role="status">Đang chuẩn bị các trang tài liệu…</div>;

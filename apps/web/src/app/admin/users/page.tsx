@@ -63,7 +63,7 @@ export default function UsersPage() {
   return <AdminLayout title="Tài khoản" count={loading ? undefined : meta.total} activePath="/admin/users" pageActions={<UserCreateDialog apiBase={apiBase} departments={departments} onCreated={load} />}>
     <form className={styles.filters + " account-filters"} onSubmit={applySearch} aria-label="Tìm và lọc tài khoản">
       <div className={styles.search}>
-        <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email hoặc tên đăng nhập" maxLength={200} /></label>
+        <label className={styles.searchInput}><ControlIcon name="search" /><span className="sr-only">Tìm tài khoản</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên, email, tên đăng nhập" maxLength={200} /></label>
         <button type="submit" className="primary-btn">Tìm</button>
       </div>
       {compactFilters ? <>
@@ -81,8 +81,8 @@ export default function UsersPage() {
       {!loading && users.map((user) => { const dept = departments.find((item) => item.id === user.department_id); return <tr key={user.id}>
         <td><Link href={`/admin/users/${user.id}`} className={`${styles.identity} ${styles.accountLink}`}><Avatar user={user} /><span><strong>{user.display_name}</strong><small>{user.email || `@${user.username}`}</small></span><ControlIcon name="next" /></Link></td>
         <td>{dept ? <>{dept.name}{dept.status === "INACTIVE" && <small className={styles.secondaryText}>Ngừng hoạt động</small>}</> : <span className={styles.muted}>Không có</span>}</td>
-        <td><span className={`${styles.role} ${user.role === "ADMIN" ? styles.admin : ""}`}><ControlIcon name={user.role === "ADMIN" ? "shield" : "users"} />{user.role === "ADMIN" ? "Quản trị viên" : "Nhân viên"}</span></td>
-        <td><span className={`${styles.status} ${user.status === "ACTIVE" ? styles.active : styles.locked}`}>{user.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"}</span></td>
+        <td><span className={`hub-badge ${styles.role} ${user.role === "ADMIN" ? styles.admin : ""}`}><ControlIcon name={user.role === "ADMIN" ? "shield" : "users"} />{user.role === "ADMIN" ? "Quản trị viên" : "Nhân viên"}</span></td>
+        <td><span className={`hub-badge ${styles.status} ${user.status === "ACTIVE" ? styles.active : styles.locked}`}>{user.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"}</span></td>
         <td>{formatDate(user.last_login_at, "Chưa có hoạt động")}</td>
       </tr>; })}
       {(loading || users.length === 0) && <tr><td colSpan={5} className={styles.empty}><div role="status"><ControlIcon name="users" />{loading ? "Đang tải danh sách…" : error ? "Không thể hiển thị danh sách tài khoản." : "Không có tài khoản phù hợp."}</div></td></tr>}

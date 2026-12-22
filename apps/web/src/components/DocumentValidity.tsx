@@ -96,7 +96,7 @@ export function ValidityEditor({ period, url, token, onSaved }: {
   return <div className={styles.editor}>
     <ValidityBadge period={period} detail />
     {!editing ? <button type="button" title="Sửa thời hạn" aria-label="Sửa thời hạn" className={styles.edit} onClick={() => { setMessage(""); setEditing(true); }}><ControlIcon name="edit" /></button> :
-      <dialog ref={dialog} aria-label="Sửa thời hạn" onCancel={event => {
+      <dialog className="hub-validity" ref={dialog} aria-label="Sửa thời hạn" onCancel={event => {
         event.preventDefault();
         if (!busy) setEditing(false);
       }}>
@@ -105,8 +105,8 @@ export function ValidityEditor({ period, url, token, onSaved }: {
         <ValidityFields period={period} />
         <p>Ngày hết hạn được tính đến hết ngày theo giờ Việt Nam. Để trống ngày hết hạn nếu tài liệu không hết hạn.</p>
         <div className={styles.line}>
-          <button className="btn-action" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thời hạn"}</button>
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setMessage(""); }}>Hủy</button>
+          <button className="btn-action" disabled={busy}>{busy ? "Đang lưu…" : "Lưu thời hạn"}</button>
         </div>
               {message && <p role="alert">{message}</p>}
       </form></dialog>}

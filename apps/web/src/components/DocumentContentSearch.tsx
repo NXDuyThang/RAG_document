@@ -13,6 +13,7 @@ export default function DocumentContentSearch({ contentReady, documentTitle, sou
   allowResultExpansion?: boolean;
   children: ReactNode;
 }) {
+  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [match, setMatch] = useState<DocumentKeywordMatch>("RELATIVE");
   const [submitted, setSubmitted] = useState("");
@@ -59,7 +60,10 @@ export default function DocumentContentSearch({ contentReady, documentTitle, sou
   }
 
   return <section className="document-content-search" aria-label="Tìm trong tài liệu">
-    <form onSubmit={submit}>
+    <button type="button" className="find-in-document" aria-expanded={searchOpen} onClick={() => setSearchOpen(value => !value)}>
+      <AnimatedIcon name="search" size={18}/>{searchOpen ? "Thu gọn tìm kiếm" : "Tìm trong tài liệu"}
+    </button>
+    <form hidden={!searchOpen} onSubmit={submit}>
       <label className="document-content-search-query">Tìm trong tài liệu
         <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={1000} placeholder="Nhập từ khóa trong nội dung..." />
       </label>

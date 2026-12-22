@@ -1,5 +1,9 @@
 # Handoff
 
+## Xóa vĩnh viễn từ thùng rác
+
+Tại **Quản trị → Kho tài liệu → Thùng rác**, chọn **Xóa vĩnh viễn** trên đúng hàng và đối chiếu tên trong hộp xác nhận. Cần cập nhật Web và API cùng phiên bản. Web gửi `DELETE /api/v1/admin/trash/{documentId}` kèm `deleted_at` của hàng. Tải lại thùng rác khi API báo xung đột. Khi dọn dẹp bị gián đoạn, hàng giữ trạng thái đã bắt đầu xóa để Admin thử lại. Để diễn tập, dùng tài liệu QA riêng cùng kho lưu trữ thử nghiệm. [Báo cáo QA lần 5](UIUX_REVIEW_5.md)
+
 ## Tiếp tục hội thoại trong tab Hỏi đáp tài liệu
 
 Triển khai lại API và Web để áp dụng cửa sổ diễn giải riêng cho một tài liệu và khôi phục phiên. Hai biến tùy chọn `RAG_DOCUMENT_HISTORY_MAX_TURNS` và `RAG_DOCUMENT_HISTORY_MAX_CHARS` mặc định lần lượt là 10 và 12000. Thử hỏi một câu trong tab, tải lại, mở **Hỏi đáp** và gửi câu hỏi tiếp nối. Dùng **Hỏi mới** để bắt đầu phiên mới trong tài liệu.

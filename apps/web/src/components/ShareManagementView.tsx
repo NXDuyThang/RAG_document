@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "./confirmAction";
 import AnimatedIcon from "./AnimatedIcon";
 
 import { useEffect, useMemo, useState } from "react";
@@ -77,7 +78,7 @@ export default function ShareManagementView({ admin = false }: { admin?: boolean
   }
 
   async function revoke(share: ShareRow) {
-    if (!window.confirm("Ngừng chia sẻ tài liệu?\nNhững người đang có liên kết này sẽ không thể truy cập nữa.")) return;
+    if (!await confirmAction("Ngừng chia sẻ tài liệu?\nNhững người đang có liên kết này sẽ không thể truy cập nữa.")) return;
     setBusyId(share.id);
     try {
       const response = await fetch(`${apiBase}/documents/${share.document_id}/public-share`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
