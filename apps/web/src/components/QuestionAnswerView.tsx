@@ -1,6 +1,7 @@
 "use client";
 import { storeSearchNavigation } from "./SearchDocumentNavigation";
 
+import WorkspaceFormDialog from "./WorkspaceFormDialog";
 import AnimatedIcon from "./AnimatedIcon";
 import AnswerContent from "./AnswerContent";
 import AnswerFeedback from "./AnswerFeedback";
@@ -55,7 +56,10 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   const documentId = documentScope?.id;
   const [openingHistory, setOpeningHistory] = useState(Boolean(documentId));
   const [collapsed, setCollapsed] = useState(false);
-  const [historyWidth, setHistoryWidth] = useState(300);
+  const [historyWidth, setHistoryWidth] = useState(268);
+  const [action, setAction] = useState<{chat: ChatSessionDto; remove: boolean}>();
+  const [name, setName] = useState("");
+  const [actionError, setActionError] = useState("");
   const [undoId, setUndoId] = useState("");
   const [changing, setChanging] = useState(false);
   const historySequence = useRef(0);
@@ -65,7 +69,10 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     try { localStorage.setItem("history-width", String(width)); } catch { /* Optional preference */ }
   }
   useEffect(() => {
-    try { resizeHistory(Number(localStorage.getItem("history-width")) || 300); } catch { /* Optional preference */ }
+    try {
+      resizeHistory(Number(localStorage.getItem("history-width")) || 268);
+      setCollapsed(localStorage.getItem("qa-history-closed") === "1");
+    } catch { /* Optional preference */ }
   }, []);
   const [historyQuery, setHistoryQuery] = useState("");
   const [chats, setChats] = useState<ChatSessionDto[]>([]);
@@ -139,7 +146,11 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
       if (update.deleted && id === sessionId) startNewConversation();
       if (update.deleted !== undefined) setUndoId(update.deleted ? id : "");
       if (page !== 1) setPage(1); else await loadHistory();
-    } catch { setHistoryError("Không thể cập nhật hội thoại. Hãy thử lại."); }
+      if (action) setAction(undefined);
+    } catch {
+      const message = "Không thể cập nhật hội thoại. Hãy thử lại.";
+      if (action) setActionError(message); else setHistoryError(message);
+    }
     finally { setChanging(false); }
   }
 
@@ -184,6 +195,26 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
     const messages = conversationEndRef.current?.parentElement;
     if (messages) messages.scrollTop = messages.scrollHeight;
   }, [turns, selected]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const root = historyPanel.current?.closest<HTMLElement>(".workspace");
+    if (!root || !viewport) return;
+    function sync() {
+      if (!root || !viewport) return;
+      root.style.setProperty("--ask-height", viewport.height + "px");
+      root.style.setProperty("--ask-top", viewport.offsetTop + "px");
+    }
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    return () => {
+      viewport.removeEventListener("resize", sync);
+      viewport.removeEventListener("scroll", sync);
+      root.style.removeProperty("--ask-height");
+      root.style.removeProperty("--ask-top");
+    };
+  }, [documentId]);
 
   useEffect(() => {
     const panel = historyPanel.current;
@@ -386,7 +417,10 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
   }
   const content = <div className={documentScope ? "qa-document-workspace" : "qa-workspace" + (collapsed ? " history-collapsed" : "")}
     style={{ "--history-width": historyWidth + "px" } as React.CSSProperties}>
-      {!documentScope && <button className="history-collapse" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "Mở lịch sử" : "Thu gọn lịch sử"}</button>}
+      {!documentScope && <button className="history-collapse" aria-expanded={!collapsed} onClick={() => {
+        setCollapsed(!collapsed);
+        try { localStorage.setItem("qa-history-closed", collapsed ? "0" : "1"); } catch { /* Optional */ }
+      }}>{collapsed ? "Mở lịch sử" : "Thu gọn lịch sử"}</button>}
       {!documentScope && <div className="qa-mobile-toolbar">
         <button type="button" aria-expanded={mobileHistoryOpen} aria-controls="qa-session-history" onClick={() => setMobileHistoryOpen(open => !open)}><AnimatedIcon name="replay" size={18} />Lịch sử</button>
         <button type="button" disabled={asking || openingHistory} onClick={() => { setMobileHistoryOpen(false); startNewConversation(); }}><AnimatedIcon name="add" size={18} />Hỏi mới</button>
@@ -412,22 +446,36 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
         <input type="search" aria-label="Tìm toàn bộ lịch sử" placeholder="Tìm toàn bộ lịch sử" maxLength={120} value={historyQuery} onChange={event => { setPage(1); setHistoryQuery(event.target.value); }} />
         <div className="qa-history-list">{chats.map((chat, index) => <div className="history-item" key={chat.session_id}>
           {(!index || groupLabel(chat) !== groupLabel(chats[index-1]!)) && <h4>{groupLabel(chat)}</h4>}<button type="button" disabled={asking || openingHistory} className={sessionId === chat.session_id ? "active" : ""} aria-pressed={sessionId === chat.session_id} onClick={() => { setMobileHistoryOpen(false); void openChat(chat.session_id); }}>
-          <AnimatedIcon name="chat" size={17} /><span className="qa-history-entry"><strong title={chat.title}>{chat.pinned && "★ "}{chat.title}</strong><span>{new Date(chat.updated_at).toLocaleString("vi-VN")} · {chat.turn_count} lượt hỏi</span></span>
+          <AnimatedIcon name="chat" size={17} /><span className="qa-history-entry"><strong title={chat.title}>{chat.pinned && "★ "}{chat.title}</strong><span>{new Date(chat.updated_at).toLocaleString("vi-VN", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})} · {chat.turn_count} lượt hỏi</span></span>
         </button>
-          <details><summary aria-label={"Tùy chọn " + chat.title}>•••</summary>
-            <button disabled={changing} onClick={() => void changeSession(chat.session_id, {pinned: !chat.pinned})}>{chat.pinned ? "Bỏ ghim" : "Ghim"}</button>
-            <button disabled={changing} onClick={() => {
-              const title = window.prompt("Tên hội thoại (tối đa 120 ký tự)", chat.title)?.trim();
-              if (title && title.length <= 120) void changeSession(chat.session_id, {title});
-              else if (title) setHistoryError("Tên hội thoại quá dài.");
-            }}>Đổi tên</button>
-            <button disabled={changing || asking || openingHistory} onClick={() => {
-              if (confirm("Xóa hội thoại “" + chat.title + "” khỏi lịch sử?")) void changeSession(chat.session_id, {deleted: true});
-            }}>Xóa</button>
-          </details>
+          <HistoryOptions chat={chat} busy={changing} blockDelete={asking || openingHistory}
+            pin={() => void changeSession(chat.session_id, {pinned: !chat.pinned})}
+            edit={remove => { setActionError(""); setName(chat.title); setAction({chat, remove}); }} />
         </div>)}</div>
         {chats.length > 0 && <nav className="qa-pagination" aria-label="Phân trang lịch sử hỏi đáp"><button type="button" aria-label="Trang trước" disabled={historyLoading || page <= 1} onClick={() => setPage((value) => value - 1)}><AnimatedIcon name="arrow" size={16} direction="left" /></button><span>{page}/{totalPages}</span><button type="button" aria-label="Trang sau" disabled={historyLoading || page >= totalPages} onClick={() => setPage((value) => value + 1)}><AnimatedIcon name="arrow" size={16} /></button></nav>}
       </dialog>}
+      {action && <WorkspaceFormDialog titleId="qa-action-title" busy={changing} onClose={() => setAction(undefined)}>
+        <form className="qa-action-form" onSubmit={event => {
+          event.preventDefault();
+          const title = name.trim();
+          if (!action.remove && (!title || title.length > 120)) {
+            setActionError("Nhập tên hội thoại từ 1 đến 120 ký tự."); return;
+          }
+          setActionError("");
+          void changeSession(action.chat.session_id, action.remove ? {deleted:true} : {title});
+        }}>
+          <h2 id="qa-action-title">{action.remove ? "Xóa hội thoại?" : "Đổi tên hội thoại"}</h2>
+          {action.remove ? <p>Hội thoại “{action.chat.title}” sẽ được xóa khỏi lịch sử của bạn.</p> :
+            <label>Tên hội thoại (tối đa 120 ký tự)
+              <input autoFocus onFocus={event => event.currentTarget.select()}
+                value={name} disabled={changing} aria-invalid={!!actionError}
+                onChange={event => { setName(event.target.value); setActionError(""); }} />
+            </label>}
+          {actionError && <p role="alert">{actionError}</p>}
+          <div><button type="button" disabled={changing} onClick={() => setAction(undefined)}>Hủy</button>
+            <button type="submit" disabled={changing} data-remove={action.remove}>{action.remove ? "Xóa" : "Lưu"}</button></div>
+        </form>
+      </WorkspaceFormDialog>}
 
       <section className={`qa-conversation-panel${documentScope ? " qa-document-question-panel" : ""}`} aria-label={documentScope ? `Hỏi đáp về ${documentScope.title}` : "Hỏi đáp tài liệu"}>
         <header className="qa-conversation-heading"><div className="qa-conversation-intro"><span className="feature-icon"><AnimatedIcon name="chat" size={22} /></span><div><h3>{documentScope ? "Hỏi đáp về tài liệu này" : "Hỏi đáp tài liệu"}</h3><p>{documentScope ? `Câu trả lời chỉ sử dụng nội dung của “${documentScope.title}”.` : "Hỏi kiến thức chung hoặc tra cứu tài liệu bạn có quyền đọc."}</p></div></div>{documentScope && sessionId && <button type="button" onClick={startNewConversation} disabled={asking || openingHistory}><AnimatedIcon name="add" size={17} />Hỏi mới</button>}</header>
@@ -599,4 +647,74 @@ function LiveTurn({ turn, documentBasePath, token, feedbackDisabled, replyDisabl
     {turn.error && <div className="rag-message rag-message-error" role="alert"><span className="rag-message-label">Hỏi đáp tài liệu</span><p>{turn.error}</p>{turn.retryRequest && <button type="button" className="qa-retry-button" disabled={retryDisabled} onClick={onRetry}>{retrySeconds > 0 ? `Thử lại sau ${retrySeconds} giây` : turn.reply && !turn.retryRequest.context_chat_id ? "Gửi lại không kèm trích dẫn" : "Gửi lại câu hỏi"}</button>}</div>}
     {!turn.response && !turn.attachmentAnswer && !turn.error && <div className="rag-message rag-message-assistant rag-message-loading"><span className="rag-message-label">Hỏi đáp tài liệu</span><p><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span className="rag-typing-dot" /><span role="status">{turn.attachmentNames ? "Đang xử lý tệp đính kèm" : ragStageLabels[turn.stage ?? "finding"]}…</span></p></div>}
   </div>;
+}
+
+function HistoryOptions({chat, busy, blockDelete, pin, edit}: {
+  chat: ChatSessionDto; busy: boolean; blockDelete: boolean; pin: () => void; edit: (remove: boolean) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const panel = menu.current!;
+    panel.setAttribute("popover", "auto");
+    const sync = () => setOpen(panel.matches(":popover-open"));
+    panel.addEventListener("toggle", sync);
+    return () => panel.removeEventListener("toggle", sync);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const panel = menu.current!;
+    const dismiss = () => panel.hidePopover();
+    const list = panel.closest(".qa-history-list");
+    list?.addEventListener("scroll", dismiss);
+    window.addEventListener("resize", dismiss);
+    return () => {
+      list?.removeEventListener("scroll", dismiss);
+      window.removeEventListener("resize", dismiss);
+    };
+  }, [open]);
+  function close() {
+    menu.current?.hidePopover();
+    trigger.current?.focus({preventScroll:true});
+  }
+  function show() {
+    const panel = menu.current!;
+    const rect = trigger.current!.getBoundingClientRect();
+    panel.showPopover();
+    const top = window.visualViewport?.offsetTop ?? 0;
+    const bottom = top + (window.visualViewport?.height ?? innerHeight);
+    panel.style.left = Math.max(8, Math.min(rect.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8)) + "px";
+    panel.style.top = Math.max(top + 8, rect.bottom + panel.offsetHeight + 12 <= bottom ?
+      rect.bottom + 4 : rect.top - panel.offsetHeight - 4) + "px";
+    panel.querySelector("button")?.focus({preventScroll:true});
+  }
+  return <>
+    <button type="button" className="qa-options" ref={trigger} aria-haspopup="menu" aria-expanded={open}
+      disabled={busy} aria-label={"Tùy chọn " + chat.title}
+      onPointerDown={event => { if (open) event.preventDefault(); }}
+      onClick={() => open ? close() : show()}
+      onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); show(); } }}>•••</button>
+    <div className="qa-options-menu" role="menu" aria-label="Thao tác hội thoại" ref={menu}
+      onKeyDown={event => {
+        if (event.key === "Escape" || event.key === "Tab") {
+          event.preventDefault(); close(); return;
+        }
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+        if (event.key === "Home" || event.key === "End") {
+          event.preventDefault();
+          items.at(event.key === "Home" ? 0 : -1)?.focus();
+          return;
+        }
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        }
+      }}>
+      <button role="menuitem" onClick={() => { close(); pin(); }}>{chat.pinned ? "Bỏ ghim" : "Ghim"}</button>
+      <button role="menuitem" onClick={() => { close(); edit(false); }}>Đổi tên</button>
+      <button role="menuitem" disabled={blockDelete} onClick={() => { close(); edit(true); }}>Xóa</button>
+    </div>
+  </>;
 }

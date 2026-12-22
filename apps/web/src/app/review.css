@@ -181,8 +181,6 @@ html .workspace .qa-history-list { grid-template-columns: minmax(0,1fr); gap: 4p
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .workspace .history-item summary { list-style: none; min-height: 36px; }
-.workspace .history-item details[open] { grid-column: 1/-1; }
-.workspace .history-item details[open] summary { display: inline-block; }
 html .workspace .history-item .qa-history-entry { min-width: 0; display: grid; gap: 4px; }
 html .workspace .history-item strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 14px; }
 html .workspace .qa-history-heading { flex-wrap: wrap; }
@@ -466,7 +464,6 @@ html[data-theme] .workspace .audit-log-page small { font-size:12px; }
 }
 .account-filter-sheet h2 { margin:0; font-size:20px; }
 .account-filter-sheet::backdrop { background:#08182b99; }
-html[data-theme] .workspace .qa-history .history-item details button { min-height:44px; }
 html[data-theme] .workspace .qa-history .history-item strong { color:var(--ws-text); }
 html[data-theme] .workspace .qa-history .history-item button.active { background:var(--ws-raised); box-shadow:inset 3px 0 var(--ring); }
 html[data-theme] body input::selection { background:#205bbb;color:white;-webkit-text-fill-color:white; }
@@ -508,4 +505,74 @@ html[data-theme] .workspace .document-submissions:not(.admin-submissions) .submi
   .workspace .category-list .data-table th:nth-last-child(2) { width:150px; }
   .workspace .category-list .data-table[data-descriptions=true] th:nth-child(2) { width:26%; }
   .workspace .category-list td { overflow-wrap:anywhere; }
+}
+
+/* Standalone chat. Keep the document reader's embedded chat unchanged. */
+html[data-theme] .workspace .qa-workspace .qa-history-list { align-content:start; grid-auto-rows:max-content; }
+html[data-theme] .workspace .qa-workspace .history-item { align-items:center; grid-template-columns:minmax(0,1fr) 44px; }
+html[data-theme] .workspace .qa-workspace .history-item > button { min-height:44px; gap:6px; padding:6px; }
+html[data-theme] .workspace .qa-workspace .history-item .qa-options { justify-content:center; letter-spacing:1px; }
+html[data-theme] .workspace .qa-workspace .qa-history-entry { gap:2px; flex:1; grid-template-columns:minmax(0,1fr); }
+html[data-theme] .workspace .qa-workspace .qa-history-entry :is(strong,span) {
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.45;
+}
+html[data-theme] .workspace .qa-workspace .qa-history-entry span { font-size:12px; color:var(--ws-muted); }
+.workspace .qa-options-menu { display:none; }
+.workspace .qa-options-menu:popover-open {
+  display:grid; position:fixed; inset:auto; margin:0; width:184px; padding:5px;
+  border:1px solid var(--ws-line); background:var(--ws-surface); color:var(--ws-text);
+  border-radius:14px; box-shadow:0 10px 32px #07172c30;
+}
+html[data-theme] .workspace .qa-options-menu button { text-align:left; min-height:44px; padding:8px 14px; font-size:14px; }
+.workspace .qa-options-menu button:last-child, .workspace .qa-action-form [role=alert] { color:#b42332; }
+html[data-theme=dark] .workspace .qa-options-menu button:last-child,
+html[data-theme=dark] .workspace .qa-action-form [role=alert] { color:#ffa4aa; }
+html[data-theme] .workspace .qa-workspace :is(.history-item button,.qa-action-form input,.qa-action-form button):focus-visible {
+  outline:2px solid var(--ring); outline-offset:-2px;
+}
+html[data-theme] .workspace .qa-action-form {
+  display:grid; gap:18px; background:var(--ws-surface); color:var(--ws-text); width:min(420px,92vw);
+  max-height:calc(var(--ask-height,100dvh) - 24px); overflow:auto; padding:22px; border-radius:16px;
+  border:1px solid var(--ws-line); overflow-wrap:anywhere;
+}
+.qa-action-form :is(h2,p) { margin:0; }
+.qa-action-form h2 { font-size:20px; }
+.qa-action-form label { display:grid; gap:8px; font-size:14px; }
+html[data-theme] .workspace .qa-action-form input {
+  min-width:0; width:100%; padding:10px; color:var(--ws-text); background:var(--ws-raised);
+  border:1px solid var(--control-line); border-radius:9px; font-size:16px;
+}
+.qa-action-form > div { display:flex; gap:10px; justify-content:flex-end; }
+.qa-action-form button { border:0; color:inherit; background:var(--ws-raised); border-radius:10px; padding:8px 18px; min-height:44px; cursor:pointer; }
+.qa-action-form button[type=submit] { background:#1d56cc; color:white; }
+.qa-action-form button[data-remove=true] { background:#b42332; }
+html[data-theme] .workspace .qa-workspace .qa-conversation { gap:14px; padding:14px clamp(12px,3vw,48px); }
+html[data-theme] .workspace .qa-workspace :is(.rag-turn,.qa-historical-answer) { gap:8px; margin:0; padding:0; border:0; }
+html[data-theme] .workspace .qa-workspace .rag-message {
+  padding:8px 14px; margin-block:0; min-height:0; line-height:1.55; gap:4px; box-shadow:none; border:0;
+}
+html[data-theme] .workspace .qa-workspace .rag-message-user {
+  width:fit-content; margin-left:auto; max-width:86%; border-radius:16px; position:relative;
+}
+html[data-theme] .workspace .qa-workspace .rag-message-user:has(> .qa-reply-button) {
+  padding:6px 50px 6px 14px;
+}
+html[data-theme] .workspace .qa-workspace .rag-message-user > .qa-reply-button {
+  position:absolute; right:4px; bottom:4px; width:44px; height:44px; padding:0; justify-content:center;
+}
+.qa-workspace .rag-message-user .qa-reply-button > span:not(.animated-icon) { display:none; }
+.qa-workspace .rag-message-assistant .qa-message-actions { margin-top:2px; }
+html[data-theme] .workspace .qa-workspace .rag-message-assistant {
+  padding:4px 0; background:transparent; max-width:100%; color:var(--ws-text);
+}
+html[data-theme] .workspace .qa-workspace .rag-message > :is(p,.rag-citations,.rag-message-label) { margin-block:0; }
+html[data-theme] .workspace .qa-workspace .qa-composer { padding-block:8px; }
+@media(max-width:900px) {
+  html[data-theme] .workspace:has(.qa-workspace) { height:var(--ask-height,100dvh); position:relative; top:var(--ask-top,0px); }
+  html[data-theme] .workspace .qa-workspace dialog.qa-history[open] { height:var(--ask-height,100dvh); top:var(--ask-top,0px); }
+  html[data-theme] .workspace .qa-workspace .qa-conversation { gap:10px; padding:10px 12px; }
+  html[data-theme] .workspace .qa-workspace .qa-composer { padding:6px 8px; }
+  html[data-theme] .workspace .qa-workspace .rag-composer-hint { display:none; }
+  html[data-theme] .workspace .qa-workspace :is(textarea,input) { font-size:16px; }
+  html[data-theme] .workspace .qa-workspace :is(.qa-mobile-toolbar,.qa-composer,.qa-pagination) button { min-width:44px; min-height:44px; }
 }
