@@ -210,12 +210,15 @@ export default function DocumentSubmissions({ admin = false }: { admin?: boolean
         <td role="cell"><DocumentProcessingStatus status={row.status} /></td>
         <td role="cell" className="submission-review-note">{admin && <span className="submission-mobile-label" aria-hidden="true">Phản hồi</span>}{row.review_reason || (row.review_decision === "APPROVED" ? "Đã duyệt" : "Chưa có phản hồi")}</td>
         <td role="cell"><div className="submission-row-actions">
+        {row.status === "READY" && <a className={admin ? "submission-button" : "submission-button is-primary"} href={`${admin ? "/admin" : ""}/documents/${row.id}`}>Mở tài liệu</a>}
         {admin && row.status === "PENDING_REVIEW" && <button type="button" className="submission-button is-primary" disabled={busy} onClick={event => openEditor(event, row, true)}><AnimatedIcon name="check" size={18} />Duyệt / Từ chối</button>}
-        <button type="button" className="submission-button" disabled={busy} onClick={() => void download(row)}>{admin && <AnimatedIcon name="download" size={18} />}Tải tệp gốc</button>
+        <button type="button" className="submission-button" disabled={busy} onClick={() => void download(row)}
+          title="Tải tệp gốc" aria-label={"Tải tệp gốc · " + row.title}><AnimatedIcon name="download" size={18} />{admin && "Tải tệp gốc"}</button>
         {row.status === "REJECTED" && !admin && <button type="button" className="submission-button is-primary" disabled={busy} onClick={event => openEditor(event, row)}><AnimatedIcon name="replay" size={18} />Sửa và gửi lại</button>}
-        {Boolean(row.submission_history?.length) && <details className="submission-review-history"><summary>Lịch sử kiểm duyệt</summary><ol>{row.submission_history!.map((entry,index)=><li key={index}><time dateTime={entry.at}>{new Date(entry.at).toLocaleString("vi-VN")}</time> · {({ APPROVED:"Đã duyệt",REJECTED:"Từ chối",WITHDRAWN:"Hủy gửi",RESUBMITTED:"Gửi lại" } as Record<string,string>)[entry.action] ?? entry.action}{entry.reason && <p>{entry.reason}</p>}</li>)}</ol></details>}
+        {Boolean(row.submission_history?.length) && <details className="submission-review-history"><summary title="Lịch sử kiểm duyệt" aria-label={"Lịch sử kiểm duyệt · " + row.title}>
+          {admin ? "Lịch sử kiểm duyệt" : <AnimatedIcon name="replay" size={18} />}
+        </summary><ol>{row.submission_history!.map((entry,index)=><li key={index}><time dateTime={entry.at}>{new Date(entry.at).toLocaleString("vi-VN")}</time> · {({ APPROVED:"Đã duyệt",REJECTED:"Từ chối",WITHDRAWN:"Hủy gửi",RESUBMITTED:"Gửi lại" } as Record<string,string>)[entry.action] ?? entry.action}{entry.reason && <p>{entry.reason}</p>}</li>)}</ol></details>}
         {row.status === "PENDING_REVIEW" && <><button type="button" className="submission-button" disabled={busy} onClick={event => openEditor(event, row)}>Sửa thông tin</button>{!admin && <button type="button" className="submission-button is-danger-quiet" disabled={busy} onClick={() => void withdraw(row)}>Hủy gửi</button>}</>}
-        {row.status === "READY" && <a className="submission-button" href={`${admin ? "/admin" : ""}/documents/${row.id}`}>Mở tài liệu</a>}
       </div></td></tr>)}
     </tbody></table></div>}
     <nav className="submission-pagination" aria-label="Phân trang tài liệu gửi"><span>{loading ? "—" : `${total} bản gửi · Trang ${page}/${Math.max(1, pages)}`}</span><div><button className="submission-button" disabled={busy || loading || page <= 1} onClick={() => setPage(p => p - 1)}>Trước</button><button className="submission-button" disabled={busy || loading || page >= pages} onClick={() => setPage(p => p + 1)}>Sau</button></div></nav>

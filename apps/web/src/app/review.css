@@ -486,3 +486,26 @@ html[data-theme] .workspace .grid-view .card-meta > span { min-width:0; overflow
 html[data-theme] .workspace .grid-view .card .document-card-header > .card-icon { width:44px; height:44px; }
 html[data-theme] .workspace .grid-view .card > div:has(> [data-state]) { margin-block:0; }
 html[data-theme] .workspace .grid-view .card .card-title { margin-block:0; }
+
+html[data-theme] .workspace .document-submissions:not(.admin-submissions) .submission-row-actions {
+  min-width:0; align-items:center; gap:8px;
+}
+.workspace .document-submissions:not(.admin-submissions) .submission-review-history:not([open]) { width:auto; }
+.workspace .document-submissions:not(.admin-submissions) .submission-review-history summary {
+  justify-content:center; width:44px; border:1px solid var(--ws-line); border-radius:9px;
+  background:var(--ws-raised); color:var(--ws-text);
+}
+.workspace .document-submissions:not(.admin-submissions) .submission-review-history[open] summary {
+  width:auto; gap:8px; padding-inline:10px; text-decoration:none;
+}
+.workspace .document-submissions:not(.admin-submissions) .submission-review-history[open] summary::after { content:"Lịch sử kiểm duyệt"; }
+html[data-theme] .workspace .document-submissions:not(.admin-submissions) .submission-row-actions button[title] { min-width:44px; padding:8px; }
+@media(min-width:901px) {
+  html[data-theme] .workspace .document-submissions:not(.admin-submissions) .submission-table td:last-child { width:260px; min-width:260px; }
+  html[data-theme] .workspace .document-submissions:not(.admin-submissions) .submission-table td { vertical-align:middle; }
+  html[data-theme] .workspace .table-view.category-list:has([data-descriptions=false]) { max-width:920px; }
+  .workspace .category-list .data-table th:first-child { width:17%; }
+  .workspace .category-list .data-table th:nth-last-child(2) { width:150px; }
+  .workspace .category-list .data-table[data-descriptions=true] th:nth-child(2) { width:26%; }
+  .workspace .category-list td { overflow-wrap:anywhere; }
+}
