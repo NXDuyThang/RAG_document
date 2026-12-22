@@ -50,9 +50,11 @@ export function ValidityFields({ period }: { period?: DocumentValidity | null })
           ref={input => { input?.setCustomValidity(error); }} aria-invalid={Boolean(error)} />
       </label>
       <input type="hidden" name="valid_until" value={error ? "" : end} />
-      <button type="button" className="btn-secondary" onClick={() => picker.current?.showPicker?.()}>Chọn từ lịch</button>
-      <input type="date" className="sr-only" tabIndex={-1} ref={picker} aria-label="Lịch ngày hết hạn"
-        min={start} value={valid ? end : ""} onChange={event => setTyped(date(event.target.value))} />
+      <span className={styles.picker}>
+        <button type="button" className="btn-secondary" onClick={() => picker.current?.showPicker?.()}>Chọn từ lịch</button>
+        <input type="date" className={styles.calendar} tabIndex={-1} ref={picker} aria-label="Lịch ngày hết hạn"
+          min={start} value={valid ? end : ""} onChange={event => setTyped(date(event.target.value))} />
+      </span>
       {error && <small role="alert">{error}</small>}
     </div>
   </div>;

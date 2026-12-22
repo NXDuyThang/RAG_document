@@ -82,6 +82,7 @@ export default function MasterDataPage({ kind, title }: Props) {
   }
 
   const isDepartment = kind === "departments";
+  const showDescription = !isDepartment && records.some(record => Boolean(record.description?.trim()));
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const filtered = records.filter(record => (!statusFilter || record.status === statusFilter) &&
@@ -114,13 +115,13 @@ export default function MasterDataPage({ kind, title }: Props) {
           <option value="">Tất cả trạng thái</option><option value="ACTIVE">Đang hoạt động</option><option value="INACTIVE">Ngừng hoạt động</option>
         </select>
       </div>}
-      <div className={isDepartment ? styles.panel : "table-view"} aria-busy={isDepartment ? loading : undefined}>
-        <table className={isDepartment ? `${styles.table} ${styles.departments}` : "data-table"}>
+      <div className={isDepartment ? styles.panel : "table-view category-list"} aria-busy={isDepartment ? loading : undefined}>
+        <table className={isDepartment ? `${styles.table} ${styles.departments}` : "data-table"} data-descriptions={showDescription}>
           <thead>
             <tr>
               {!isDepartment && <th>Mã</th>}
               <th>Tên {title.toLowerCase()}</th>
-              {kind === "categories" && <th>Mô tả</th>}
+              {showDescription && <th>Mô tả</th>}
               <th>Trạng thái</th>
               {isAdmin && <th className={isDepartment ? styles.actionCell : undefined} style={isDepartment ? undefined : { width: "120px", textAlign: "center" }}>{isDepartment ? <span className="sr-only">Hành động</span> : "Hành động"}</th>}
             </tr>
@@ -133,7 +134,7 @@ export default function MasterDataPage({ kind, title }: Props) {
                 ) : (
                   <><td style={{ fontWeight: 500, color: "var(--ws-text, white)" }}>{record.code}</td><td style={{ color: "var(--ws-text, #cbd5e1)" }}>{record.name}</td></>
                 )}
-                {kind === "categories" && <td style={{ color: "var(--ws-muted, #94a3b8)", fontSize: "0.9rem" }}>{record.description || "-"}</td>}
+                {showDescription && <td style={{ color: "var(--ws-muted, #94a3b8)", fontSize: "0.9rem" }}>{record.description?.trim() || "—"}</td>}
                 <td>
                   {isDepartment ? (
                     <span className={`${styles.status} ${record.status === "ACTIVE" ? styles.active : ""}`}>{record.status === "ACTIVE" ? "Hoạt động" : "Ngừng hoạt động"}</span>
@@ -150,7 +151,7 @@ export default function MasterDataPage({ kind, title }: Props) {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={isDepartment ? (isAdmin ? 3 : 2) : (isAdmin ? 5 : 4)} className={isDepartment ? styles.empty : undefined} style={isDepartment ? undefined : { textAlign: "center", padding: "32px", color: "var(--ws-muted, #94a3b8)" }}>
+                <td colSpan={(isDepartment ? 2 : 3) + Number(showDescription) + Number(isAdmin)} className={isDepartment ? styles.empty : undefined} style={isDepartment ? undefined : { textAlign: "center", padding: "32px", color: "var(--ws-muted, #94a3b8)" }}>
                   {isDepartment ? <div role="status"><ControlIcon name="building" />{loading ? "Đang tải phòng ban…" : error ? "Không thể hiển thị danh sách phòng ban." : "Chưa có phòng ban."}</div> : "Chưa có dữ liệu nào."}
                 </td>
               </tr>

@@ -21,6 +21,20 @@ export default function WorkspaceFormDialog({ titleId, busy = false, onClose, ch
     };
   }, []);
   return <dialog ref={dialog} className="modal-overlay workspace-form-dialog" aria-labelledby={titleId} aria-busy={busy}
+    onKeyDown={event => {
+      if (event.key !== "Tab" || event.defaultPrevented) return;
+      const modal = event.currentTarget;
+      const stops = Array.from(modal.querySelectorAll<HTMLElement>(
+        'button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"]'
+      )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") &&
+        el.getClientRects().length && getComputedStyle(el).visibility === "visible");
+      const first = stops[0], last = stops.at(-1);
+      if (!first || !last) { event.preventDefault(); return; }
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     {children}
   </dialog>;

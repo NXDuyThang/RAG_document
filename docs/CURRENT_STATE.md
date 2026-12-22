@@ -2124,3 +2124,10 @@ Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọ
 - Form gửi và tải tệp cuộn ở phần nội dung, có ngày hết hạn tùy chọn theo dd/MM/yyyy. Kiểm thử API xác nhận ngày duyệt được sử dụng cho bản nhân viên gửi.
 - Trang /shares dùng GET /documents với bộ lọc READY và sao chép URL nội bộ, không tạo chia sẻ công khai. Danh sách dùng thẻ trên mobile. Tinh gọn công cụ quản trị và các bảng.
 - Đã chạy Chrome với dữ liệu mô phỏng Admin/User và API kiểm thử riêng. Chưa kiểm chứng thiết bị có bàn phím ảo, tệp thật hay triển khai VPS. Không thay đổi phân quyền.
+
+## Kiểm tra UI/UX lần 4 (22/12/2026)
+
+- UX4-36 giới hạn ô ngày gốc trong nút lịch và giữ vòng Tab hai chiều trong hộp thoại. Chrome ở bốn kích thước, hai giao diện sáng/tối không ghi nhận tràn ngang biểu mẫu. Đã chọn ngày qua lịch và kiểm tra ngày nhuận, ngày trước hiệu lực và hạn trống.
+- UX3-07 gom thao tác phụ trên hàng bản gửi của nhân viên. Hàng thông thường cao 73 px trên desktop khi đóng lịch sử. UX3-17 chỉ ẩn cột mô tả khi toàn bộ danh mục hiển thị thiếu mô tả.
+- Đã kiểm tra sáu mục P1, lưới có tiêu đề dài và thao tác lịch sử bằng Chrome với API mô phỏng. Lint, typecheck, build, 1.524 kiểm thử đơn vị và 780 kiểm thử tích hợp đều đạt.
+- UX3-35 mới kiểm tra từng phần. Đã đọc DOCX, PDF, XLSX mẫu và phát âm thanh VieNeu. OCR nhận sai một dấu tiếng Việt. Cần kiểm tra liên tục từ gửi đến duyệt, xử lý và hỏi đáp có nguồn với dịch vụ thật trước khi triển khai.
