@@ -1256,8 +1256,12 @@ paths:
         - $ref: '#/components/parameters/Limit'
         - name: query
           in: query
-          description: Khớp tương đối, không phân biệt hoa thường, chỉ trên title của tài liệu.
+          description: Khớp một phần, không phân biệt hoa thường. Trường tìm kiếm do search_by xác định.
           schema: { type: string, maxLength: 300 }
+        - name: search_by
+          in: query
+          description: title tìm theo tên như mặc định. title_or_code tìm theo tên không phân biệt dấu tiếng Việt hoặc theo một phần mã tài liệu. Áp dụng cùng ACL và các bộ lọc khác trước khi tính tổng và phân trang.
+          schema: { type: string, enum: [title, title_or_code], default: title }
         - name: department_id
           in: query
           schema: { type: string }

@@ -46,7 +46,7 @@ export interface DocumentRecord {
 }
 export type DocumentSortField = "created_at" | "title";
 export type SortOrder = "asc" | "desc";
-export interface DocumentListFilter { page: number; limit: number; query?: string; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType; file_types?: FileType[]; access_level?: AccessLevel; created_from?: Date; created_to?: Date; sort_by?: DocumentSortField; sort_order?: SortOrder }
+export interface DocumentListFilter { page: number; limit: number; query?: string; search_by?: "title" | "title_or_code"; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType; file_types?: FileType[]; access_level?: AccessLevel; created_from?: Date; created_to?: Date; sort_by?: DocumentSortField; sort_order?: SortOrder }
 export interface DocumentRepository {
   ensureIndexes(): Promise<void>; list(filter: DocumentListFilter, accessFilter: Record<string, unknown>): Promise<{ documents: DocumentRecord[]; total: number }>;
   findById(id: string): Promise<DocumentRecord | null>; findByCode(code: string): Promise<DocumentRecord | null>; create(record: Omit<DocumentRecord, "id">): Promise<DocumentRecord>;

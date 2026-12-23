@@ -16,6 +16,8 @@ GET status trả document_updated_at/document_access_level của nguồn hiện 
 
 Admin status có approval_required và short_code=null khi cần duyệt lại. List tối đa200record mới nhất thêm APPROVAL_REQUIRED, không copyURL statekhácACTIVE; Admin có thể thu hồi link cần duyệt hoặc expired. Duyệt lại/expired/legacy CAS revoke cũ rồi tạo URL mới; không auto migrate/approve. Link hợp lệ cập nhật settings giữcode; query/body/params strict và grant tách biệt. User /shares chuyển hướng dẫn chia sẻ nội bộ, không gọi API public management; source dialog User tắt Người có liên kết.
 
+Trang Chia sẻ nội bộ dùng danh sách tài liệu `READY` trong quyền với `search_by=title_or_code`. Có thể tìm theo một phần mã hoặc tên. Tên khớp cả khi thiếu dấu tiếng Việt và cả hai trường đều không phân biệt hoa thường. Kết quả và tổng số tài liệu cùng áp dụng quyền đọc trước khi phân trang.
+
 ### Tắt xem bản gốc — ADR-049, 2026-12-03
 
 Public viewer không có tab Bản gốc và không gọi original endpoint; nút Tải bản gốc hiển thị độc lập khi allow_download=true. allow_original_view trong request cũ bị bỏ qua, lưu và trả false. GET original trả 403 ORIGINAL_NOT_ALLOWED cho share hợp lệ kể cả grant cũ true; token sai/không tìm thấy/hết hạn/thu hồi giữ response hiện có. Không đọc tệp hoặc gọi converter. Không thay quyền text/summary/audio/relations.

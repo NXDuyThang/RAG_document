@@ -21,7 +21,8 @@ export default function SharesPage() {
     const controller = new AbortController();
     setResult(undefined); setFailed(false); setManual(""); setCopied("");
     const timer = setTimeout(async () => {
-      const params = buildDocumentListQuery({...emptyDocumentListFilters, query, status: "READY"}, page);
+      const params = new URLSearchParams(buildDocumentListQuery({...emptyDocumentListFilters, query, status: "READY"}, page));
+      params.set("search_by", "title_or_code");
       try {
         const response = await fetch(api + "/documents?" + params, {
           headers: { authorization: "Bearer " + sessionStorage.getItem("access_token") },
@@ -45,7 +46,7 @@ export default function SharesPage() {
   return <UserLayout title="Chia sẻ nội bộ" count={result?.meta.total} activePath="/shares">
     <section className="internal-library" aria-label="Chọn tài liệu">
       <p>Người nhận cần đăng nhập và có quyền xem tài liệu. Sao chép liên kết không thay đổi quyền truy cập.</p>
-      <input type="search" aria-label="Tìm tài liệu để chia sẻ" placeholder="Tìm theo tên tài liệu" maxLength={200}
+      <input type="search" aria-label="Tìm theo tên hoặc mã tài liệu" placeholder="Tìm theo tên hoặc mã tài liệu" maxLength={200}
         value={query} onChange={event => { setPage(1); setQuery(event.target.value); }} />
       {manual && <label>Sao chép thủ công bằng Ctrl+C<input readOnly value={manual} autoFocus onFocus={event => event.target.select()} /></label>}
       {failed ? <p role="alert">Không tải được tài liệu. <button onClick={() => setRetry(retry+1)}>Thử lại</button></p>

@@ -9,7 +9,32 @@ export class MongoDocumentRepository implements DocumentRepository {
   private readonly documents: Collection<Doc>; private readonly chunks: Collection; private readonly relations: Collection; private readonly extractions: Collection; private readonly contents: Collection; private readonly recentlyOpened: Collection; private readonly bookmarks: Collection; private readonly publicShares: Collection;
   constructor(db: Db) { this.documents = db.collection<Doc>("documents"); this.chunks = db.collection("document_chunks"); this.relations = db.collection("document_relations"); this.extractions = db.collection("document_extractions"); this.contents = db.collection("document_contents"); this.recentlyOpened = db.collection("recently_opened_documents"); this.bookmarks = db.collection("document_bookmarks"); this.publicShares = db.collection("document_public_shares"); }
   async ensureIndexes() { await this.documents.createIndexes([{ key: { checksum_sha256: 1 }, unique: true, partialFilterExpression: { _active: true }, name: "documents_checksum_unique" }, { key: { document_code: 1 }, unique: true, partialFilterExpression: { document_code: { $exists: true }, _active: true }, name: "documents_code_unique" }, { key: { status: 1, access_level: 1, department_id: 1 }, name: "documents_access" }, { key: { created_by: 1, submitted_at: -1, _id: 1 }, partialFilterExpression: { submitted_at: { $exists: true } }, name: "document_submissions_owner" }, { key: { submitted_at: -1, _id: 1 }, partialFilterExpression: { submitted_at: { $exists: true } }, name: "document_submissions_queue" }]); }
-  async list(filter: DocumentListFilter, accessFilter: Record<string, unknown>) { const query: Filter<Doc> = { $and: [accessFilter as Filter<Doc>], deleted_at: { $exists: false } } as Filter<Doc>; if (filter.department_id && oid(filter.department_id)) query.department_id = oid(filter.department_id)!; if (filter.category_id && oid(filter.category_id)) query.category_id = oid(filter.category_id)!; if (filter.status) query.status = filter.status; const fileTypes = filter.file_types ?? (filter.file_type ? [filter.file_type] : []); if (fileTypes.length === 1) query.file_type = fileTypes[0]; else if (fileTypes.length > 1) query.file_type = { $in: fileTypes }; if (filter.access_level) query.access_level = filter.access_level; if (filter.created_from || filter.created_to) query.created_at = { ...(filter.created_from ? { $gte: filter.created_from } : {}), ...(filter.created_to ? { $lte: filter.created_to } : {}) }; if (filter.query) query.title = { $regex: escapeRegex(filter.query), $options: "i" }; const sortBy = filter.sort_by ?? "created_at"; const direction = filter.sort_order === "asc" ? 1 : -1; const sort = { [sortBy]: direction, _id: 1 } as const; const cursor = this.documents.find(query).sort(sort); if (sortBy === "title") cursor.collation({ locale: "vi", strength: 1, numericOrdering: true }); const [docs, total] = await Promise.all([cursor.skip((filter.page - 1) * filter.limit).limit(filter.limit).toArray(), this.documents.countDocuments(query)]); return { documents: docs.map(from), total }; }
+  async list(filter: DocumentListFilter, accessFilter: Record<string, unknown>) {
+    const query: Filter<Doc> = { $and: [accessFilter as Filter<Doc>], deleted_at: { $exists: false } };
+    if (filter.department_id && oid(filter.department_id)) query.department_id = oid(filter.department_id)!;
+    if (filter.category_id && oid(filter.category_id)) query.category_id = oid(filter.category_id)!;
+    if (filter.status) query.status = filter.status;
+    const fileTypes = filter.file_types ?? (filter.file_type ? [filter.file_type] : []);
+    if (fileTypes.length === 1) query.file_type = fileTypes[0];
+    else if (fileTypes.length > 1) query.file_type = { $in: fileTypes };
+    if (filter.access_level) query.access_level = filter.access_level;
+    if (filter.created_from || filter.created_to) query.created_at = { ...(filter.created_from ? { $gte: filter.created_from } : {}), ...(filter.created_to ? { $lte: filter.created_to } : {}) };
+    if (filter.query) {
+      const literal = { $regex: escapeRegex(filter.query), $options: "i" };
+      if (filter.search_by === "title_or_code") query.$or = [
+        { title: { $regex: vietnameseTitlePattern(filter.query), $options: "i" } },
+        { document_code: literal },
+      ];
+      else query.title = literal;
+    }
+    const sortBy = filter.sort_by ?? "created_at";
+    const direction = filter.sort_order === "asc" ? 1 : -1;
+    const sort = { [sortBy]: direction, _id: 1 } as const;
+    const cursor = this.documents.find(query).sort(sort);
+    if (sortBy === "title") cursor.collation({ locale: "vi", strength: 1, numericOrdering: true });
+    const [docs, total] = await Promise.all([cursor.skip((filter.page - 1) * filter.limit).limit(filter.limit).toArray(), this.documents.countDocuments(query)]);
+    return { documents: docs.map(from), total };
+  }
   async findById(id: string) { const _id = oid(id); if (!_id) return null; const d = await this.documents.findOne({ _id }); return d ? from(d) : null; }
   async listSubmissions(ownerId: string | undefined, page: number, limit: number, readable?: Record<string, unknown>, status?: DocumentRecord["status"]) {
     const query = { submitted_at: { $exists: true }, deleted_at: { $exists: false }, ...(status ? { status } : {}), ...(ownerId ? { created_by: new ObjectId(ownerId), $or: [{ review_decision: { $ne: "APPROVED" } }, readable ?? { _id: { $exists: false } }] } : {}) };
@@ -58,6 +83,22 @@ export class MongoDocumentRepository implements DocumentRepository {
 }
 
 function escapeRegex(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"); }
+
+const vietnameseVowels = [
+  "aàáảãạăằắẳẵặâầấẩẫậ", "eèéẻẽẹêềếểễệ", "iìíỉĩị",
+  "oòóỏõọôồốổỗộơờớởỡợ", "uùúủũụưừứửữự", "yỳýỷỹỵ",
+];
+const vietnameseMarks = "[\u0300\u0301\u0302\u0303\u0306\u0309\u031b\u0323]*";
+
+/** Match composed and decomposed Vietnamese titles, including already stored documents. */
+function vietnameseTitlePattern(value: string): string {
+  return [...value.normalize("NFC")].map(character => {
+    const lower = character.toLocaleLowerCase("vi");
+    if (lower === "d" || lower === "đ") return "[dđ]";
+    const vowels = vietnameseVowels.find(group => group.includes(lower));
+    return vowels ? `[${vowels}]${vietnameseMarks}` : escapeRegex(character);
+  }).join("");
+}
 
 interface RecentlyOpenedDoc { _id?: ObjectId; user_id: ObjectId; document_id: ObjectId; opened_at: Date; created_at: Date }
 export class MongoRecentlyOpenedRepository implements RecentlyOpenedRepository {

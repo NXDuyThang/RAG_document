@@ -3,6 +3,10 @@ import type { UserRecord } from "../../src/domain/auth/types";
 import { DocumentAccessService } from "../../src/domain/access/DocumentAccessService";
 import { buildMongoReadableDocumentFilter, buildMongoReadableRelationTargetFilter } from "../../src/infrastructure/mongodb/documentAccessFilters";
 import { DocumentService } from "../../src/domain/documents/DocumentService";
+import express from "express";
+import request from "supertest";
+import { errorHandler } from "../../src/common/middleware/errorHandler";
+import { createDocumentRouter } from "../../src/interfaces/http/documentRoutes";
 
 const now = new Date();
 const user: UserRecord = { id: "64a000000000000000000002", username: "user", password_hash: "unused", display_name: "User", role: "USER", department_id: "64b000000000000000000001", status: "ACTIVE", token_version: 0, created_at: now, updated_at: now };
@@ -36,5 +40,29 @@ describe("production MongoDB document access filters", () => {
     expect(clauses[1]?.department_id).toBeInstanceOf(ObjectId);
     expect(clauses[2]?.allowed_department_ids).toBeInstanceOf(ObjectId);
     expect(clauses[3]?.allowed_user_ids).toBeInstanceOf(ObjectId);
+  });
+
+  it("requires authentication and accepts only the supported search modes for the document list", async () => {
+    const repository = { list: jest.fn(async (_filter: unknown, _accessFilter: Record<string, unknown>) => ({ documents: [], total: 0 })) };
+    const access = new DocumentAccessService();
+    const service = new DocumentService(repository as never, {} as never, {} as never, {} as never, access,
+      1000, undefined, undefined, undefined, (actor, context) => buildMongoReadableDocumentFilter(access, actor, context));
+    const auth = { authenticate: async () => user, requireAdmin: () => undefined };
+    const app = express();
+    app.use(createDocumentRouter(auth as never, service, 10000));
+    app.use(errorHandler);
+
+    const url = "/documents?status=READY&search_by=title_or_code&query=qa-02";
+    expect((await request(app).get(url)).status).toBe(401);
+    expect((await request(app).get("/documents?search_by=all").set("authorization", "Bearer fixture")).status).toBe(400);
+    expect(repository.list).not.toHaveBeenCalled();
+    const found = await request(app).get(url).set("authorization", "Bearer fixture");
+    expect(found.status).toBe(200);
+    expect(found.body.data).toEqual([]);
+    expect(found.body.meta.total).toBe(0);
+    expect(repository.list).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "READY", search_by: "title_or_code", query: "qa-02" }),
+      buildMongoReadableDocumentFilter(access, user),
+    );
   });
 });

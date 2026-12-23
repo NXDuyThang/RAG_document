@@ -1,5 +1,9 @@
 # Current State
 
+## Tìm tài liệu để chia sẻ nội bộ
+
+Trang Chia sẻ nội bộ tìm theo tên hoặc mã tài liệu trong danh sách `READY` mà người dùng được xem. Kho dữ liệu khớp một phần mã không phân biệt hoa thường và nhận tên tiếng Việt có hoặc không dấu, kể cả tên lưu ở dạng Unicode tổ hợp. Mode tìm tên mặc định của API danh sách giữ hành vi cũ. Việc tìm kiếm và đếm kết quả dùng chung điều kiện quyền truy cập.
+
 ## Bản đọc PDF có bảng nhiều dòng và sơ đồ
 
 Bản đọc dùng tọa độ của PDF gốc để phục hồi ô nhiều dòng khi dữ liệu cũ chỉ còn một cột. Phép phục hồi chỉ áp dụng khi khớp nội dung hàng và vị trí tiêu đề. Bản đọc nhận diện ranh giới của bảng danh bạ trong lưới liền kề. Với vùng sơ đồ nhận diện được, trình xem cắt vùng tương ứng từ ảnh trang PDF để giữ hướng mũi tên. Các thay đổi áp dụng khi dựng Bản đọc. Tệp gốc, các phiên bản lưu trữ và dữ liệu lập chỉ mục tiếp tục được dùng cho tải tệp, trích dẫn và RAG.

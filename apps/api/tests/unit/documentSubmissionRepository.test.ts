@@ -15,6 +15,35 @@ test("catalog status filters cannot overwrite READY/ACL restrictions", async () 
   await repository.list({ page: 1, limit: 20, status: "PENDING_REVIEW" }, acl);
   expect(collection.find.mock.calls[0]?.[0]).toEqual({ $and: [acl], deleted_at: { $exists: false }, status: "PENDING_REVIEW" });
 });
+
+test("internal sharing searches literal partial codes and Vietnamese titles within the same ACL and count", async () => {
+  const { repository, collection, cursor } = fixture();
+  const acl = { status: "READY", $or: [{ access_level: "PUBLIC" }, { allowed_user_ids: new ObjectId() }] };
+  const filter = { page: 2, limit: 5, status: "READY", search_by: "title_or_code" } as const;
+  await repository.list({ ...filter, query: "dE nGhI [2]" }, acl);
+  const query = collection.find.mock.calls[0]?.[0] as {
+    $and: unknown[]; status: string; deleted_at: unknown; $or: [
+      { title: { $regex: string; $options: string } }, { document_code: { $regex: string; $options: string } },
+    ];
+  };
+  expect(query).toMatchObject({ $and: [acl], status: "READY", deleted_at: { $exists: false } });
+  const title = query.$or[0].title;
+  const titlePattern = new RegExp(title.$regex, title.$options + "u");
+  expect(titlePattern.test("Xử lý ĐỀ NGHỊ [2] mới")).toBe(true);
+  expect(titlePattern.test("Xử lý Đề nghị [2] mới".normalize("NFD"))).toBe(true);
+  expect(titlePattern.test("Đề nghị 2")).toBe(false);
+  expect(collection.countDocuments).toHaveBeenCalledWith(query);
+  expect(cursor.skip).toHaveBeenCalledWith(5);
+
+  await repository.list({ ...filter, query: "a-02" }, acl);
+  expect(collection.find).toHaveBeenLastCalledWith(expect.objectContaining({
+    $or: [expect.any(Object), { document_code: { $regex: "a-02", $options: "i" } }],
+  }));
+  await repository.list({ page: 1, limit: 5, query: "a-02" }, acl);
+  expect(collection.find).toHaveBeenLastCalledWith({
+    $and: [acl], deleted_at: { $exists: false }, title: { $regex: "a-02", $options: "i" },
+  });
+});
 test("member submission listing filters owner and approved current ACL before pagination/count", async () => {
   const { repository, collection, cursor } = fixture();
   const owner = new ObjectId().toHexString(), acl = { status: "READY", access_level: "PUBLIC" };
