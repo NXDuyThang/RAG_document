@@ -29,15 +29,13 @@ test("validates auth, ID, query and ACL before reading private source bytes", as
   expect((await f.get("admin", "64c000000000000000000099")).status).toBe(404);
   expect(f.storage.read).not.toHaveBeenCalled();
 });
-test("keeps edited canonical content and spreadsheets out of the paginated reading branch", async () => {
-  const f = await fixture(); f.structured.revision = 1; expect((await f.get()).status).toBe(409);
+test("permits switching edited documents to the original while retaining format and status checks", async () => {
+  const f = await fixture(); f.structured.revision = 1; expect((await f.get()).status).toBe(200);
+  expect(f.structured.revision).toBe(1);
+  f.storage.read.mockClear();
   f.structured.revision = 0; f.document.file_type = "XLSX"; expect((await f.get()).status).toBe(415);
   f.document.file_type = "DOCX"; f.document.status = "PENDING"; expect((await f.get()).status).toBe(409);
   expect(f.storage.read).not.toHaveBeenCalled();
-});
-test("rechecks revision after a slow conversion and never returns stale source pages", async () => {
-  const f = await fixture(); f.processing.getStructuredDocument.mockResolvedValueOnce({ ...f.structured, revision: 0 }).mockResolvedValueOnce({ ...f.structured, revision: 1 });
-  const result = await f.get(); expect(result.status).toBe(409); expect(result.headers["content-type"]).toContain("application/json");
 });
 test("missing originals retain the safe dependency error for the extracted-content fallback", async () => {
   const f = await fixture(); f.storage.read.mockRejectedValue(new Error("private source path"));

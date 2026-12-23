@@ -1,4 +1,4 @@
-import { pdfReadingMatches, pdfHighlightMatches, safePdfReadingLink } from "../../../web/src/components/pdfReadingLinks";
+import { documentReadingLinks, linkedReadingHtml, pdfReadingMatches, pdfHighlightMatches, safePdfReadingLink } from "../../../web/src/components/pdfReadingLinks";
 const target = { href: "/documents/64c000000000000000000001", label: "Quy trình", matchText: "Quy trình 01" };
 test("matches confirmed links across PDF spans, whitespace and line breaks with source offsets", () => {
   const text = "Xem QUY\nTRÌNH 01 để biết chi tiết. Quy trình 01.";
@@ -20,4 +20,18 @@ test("permits confirmed external HTTP destinations and matching marks without in
   const text = "Một câu trên\nhai dòng";
   expect(pdfHighlightMatches(text, ["trên hai", ""]).map(m => text.slice(m.start, m.end))).toEqual(["trên\nhai"]);
   expect(pdfReadingMatches("Text", [{ ...target, matchText: " " }])).toEqual([]);
+});
+
+test("relation notes, incoming relations and inaccessible targets never create inline links", () => {
+  const source = "6b24496c37fab064707ffb7b", id = "6b24496937fab064707ffb6f";
+  const heading = "Checklist cấp và thu hồi tài khoản nhân viên";
+  const relation = { source_document_id: source, target_document_id: id, note: heading };
+  const targetDocument = { id, title: "Bảng theo dõi chi phí chiến dịch", document_code: "LH-25" };
+  const links = documentReadingLinks([{ relation, targetDocument }], source, "/documents");
+  expect(linkedReadingHtml(heading, links, value => value)).toBe(heading);
+  expect(pdfReadingMatches("Xem LH–25. Không khớp LH-250.", links)).toHaveLength(1);
+  expect(documentReadingLinks([{ relation, targetDocument, targetAccessDenied: true }], source, "/documents")).toEqual([]);
+  expect(documentReadingLinks([{ relation: { source_document_id: id }, targetDocument }], source, "/documents")).toEqual([]);
+  expect(documentReadingLinks([{ relation, targetDocument: { ...targetDocument, id: source } }], source, "/documents")).toEqual([]);
+  expect(documentReadingLinks([{ relation, targetDocument: null }], source, "/documents")).toEqual([]);
 });

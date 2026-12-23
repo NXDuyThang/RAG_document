@@ -1678,8 +1678,8 @@ paths:
         thành PDF rendition. Chỉ READY, kiểm tra lại tài khoản/token_version/ACL
         và checksum sau dựng, kể cả cache hit. Cache nhiều nhất một rendition,
         gộp retry đồng thời và bỏ cache lỗi; Office jobs chạy tuần tự.
-        purpose=reading dành cho Nội dung PDF/DOC/DOCX chưa sửa tay (revision0),
-        kiểm tra revision trước/sau I/O. Mặc định giữ Bản gốc, gồm spreadsheet.
+        purpose=reading dựng trang gốc PDF/DOC/DOCX kể cả khi bản đọc đã được chỉnh sửa.
+        Bản đọc đã chỉnh sửa vẫn được lưu và chọn mặc định trên giao diện.
         Query ngoài hợp đồng bị từ chối. Response private, no-store/nosniff.
       parameters:
         - $ref: '#/components/parameters/DocumentId'

@@ -1,3 +1,19 @@
+
+let mockTableOutput: string | undefined;
+jest.mock("child_process", () => {
+  const actual = jest.requireActual<typeof import("child_process")>("child_process");
+  return {
+    ...actual,
+    execFile: (...args: Parameters<typeof actual.execFile>) => {
+      if (mockTableOutput !== undefined && Array.isArray(args[1]) && String(args[1][0]).endsWith("extract_tables.py")) {
+        const callback = args.at(-1) as unknown as (error: null, result: { stdout: string }) => void;
+        callback(null, { stdout: mockTableOutput });
+        return;
+      }
+      return actual.execFile(...args);
+    },
+  };
+});
 const mockPdfItems: Array<Record<string, unknown>> = [];
 let mockPdfPageCount = 1;
 
@@ -26,7 +42,7 @@ import type { DocumentRecord } from "../../src/domain/documents/types";
 import { PdfTextExtractor } from "../../src/domain/processing/TextExtractor";
 import { createPdfOcrRenderer } from "../../src/domain/processing/DocumentMedia";
 
-afterEach(() => { mockPdfPageCount = 1; jest.restoreAllMocks(); });
+afterEach(() => { mockPdfPageCount = 1; mockTableOutput = undefined; jest.restoreAllMocks(); });
 
 test("records safe table-helper timing even when Camelot falls back", async () => {
   mockPdfItems.length = 0;
@@ -83,4 +99,19 @@ test("does not OCR a PDF page that already has enough extractable text", async (
   const result = await new PdfTextExtractor({ recognize }, { maxPages: 2, minTextCharacters: 40 }).extract({ id: "doc", file_type: "PDF" } as DocumentRecord, Buffer.from("%PDF-mocked"));
   expect(recognize).not.toHaveBeenCalled();
   expect(result.structured_document.pages[0]?.elements.some((element) => element.ocr_applied)).toBe(false);
+});
+
+test("recovers aligned PDF table cells when Camelot merges the whole row into one cell", async () => {
+  const rows = [
+    ["Mục", "Kế hoạch", "Thực hiện", "Chênh"],
+    ["Chi", "(25)", "(20)", "+5"],
+    ["Cuối kỳ", "550", "572", "+22"],
+  ];
+  mockPdfItems.splice(0, mockPdfItems.length, ...rows.flatMap((row, y) => row.map((str, x) => ({
+    str, transform: [1, 0, 0, 1, 5 + x * 90, 100 - y * 15], width: str.length * 4, height: 10,
+  }))));
+  mockTableOutput = JSON.stringify({success:true,tables:[{index:0,page:1,bbox:[0,60,300,95],
+    data:rows.slice(1).map(row => [row.join("\n")])}]});
+  const result = await new PdfTextExtractor().extract({ id: "qa", file_type: "PDF" } as DocumentRecord, Buffer.from("%PDF-test"));
+  expect(result.structured_document.pages[0]?.elements.find(el => el.type === "table")?.rows).toEqual(rows);
 });

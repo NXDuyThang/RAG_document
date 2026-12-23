@@ -755,3 +755,10 @@ Không có biến môi trường, dependency, index mới. Rollback API cũ có 
 
 ## Đường dẫn kho tệp
 Với cấu hình tương đối mặc định var/private-files, khi không thấy tệp, API thử thêm thư mục tương ứng ở gốc dự án hoặc apps/api. Không tự di chuyển tệp. Khi triển khai nên đặt STORAGE_LOCAL_ROOT tuyệt đối trỏ đến kho đang dùng.
+
+## Đối chiếu bản gốc trước khi khôi phục Lam Hải
+
+- Với từng tài liệu, ghi HTTP preview/download bằng tài khoản hợp lệ. Tra journal theo request ID và đối chiếu bản phát hành đang chạy. HTTP 409 trên bản cũ có thể do revision bản đọc, 503 có thể do storage hoặc chuyển đổi. Kiểm tra file PDF và DOCX hoạt động làm đối chứng.
+- Đối chiếu mã, ID, phiên bản, checksum và khóa lưu của phiên bản hiện tại với đúng bản trong thư mục phục hồi và bộ gốc. Chỉ đọc trường cấu hình storage cần thiết. Kiểm tra quyền đọc file bằng tài khoản service, kiểm tra LibreOffice bằng cùng tài khoản và dùng thư mục tạm riêng.
+- Nếu xác nhận file thiếu, sao lưu metadata và mọi file liên quan ra thư mục có quyền hạn chế. Chỉ phục hồi khi tệp khớp SHA-256 của đúng phiên bản được ghi nhận và đường đích còn trống. Giữ nguyên owner/mode theo mẫu file đang hoạt động. Kiểm tra dung lượng, hash, tải xuống và preview sau khi phục hồi. Nếu file hiện có hoặc hash khác, dừng phục hồi để đối chiếu phiên bản.
+- Bản đọc đã lưu giữ nguyên sau khi sửa extractor. Để sửa một bảng đã lưu, so sánh kết quả trích xuất mới với bản hiện tại và giữ các chỉnh sửa thủ công. Đồng bộ bản đọc và chỉ mục qua quy trình xử lý tài liệu đã được phê duyệt.

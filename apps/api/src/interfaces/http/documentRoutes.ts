@@ -116,14 +116,8 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
       const metadata = await service.get(id(req), req.currentUser!);
       const reading = req.query.purpose === "reading";
       if (reading && !["PDF", "DOC", "DOCX"].includes(metadata.file_type)) throw new UnsupportedMediaTypeError("Bản đọc phân trang dành cho PDF/DOC/DOCX");
-      const structured = reading ? await processingRepository?.getStructuredDocument(id(req)) : undefined;
-      if ((structured?.revision ?? 0) > 0) throw new ConflictError("Nội dung đã chỉnh sửa; hãy xem bản trích xuất đã lưu");
       if (!documentPreview) throw new DependencyUnavailableError("Document preview is not enabled");
       const { document, content } = await documentPreview.render(id(req), req.currentUser!);
-      if (reading) {
-        const current = await processingRepository?.getStructuredDocument(id(req));
-        if ((current?.revision ?? 0) !== (structured?.revision ?? 0)) throw new ConflictError("Nội dung đã thay đổi; vui lòng tải lại");
-      }
       const previewName = document.original_file_name.replace(/\.[^.]+$/u, "") + ".pdf";
       res.type("application/pdf").setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(previewName)}`).setHeader("Cache-Control", "private, no-store").setHeader("X-Content-Type-Options", "nosniff").send(content);
     } catch (error) { next(error); }

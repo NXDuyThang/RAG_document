@@ -78,7 +78,7 @@ export class PdfTextExtractor implements TextExtractor {
     const execFileAsync = promisify(execFile);
     let camelotTables: any[] = [];
     const tempPdfPath = path.join(os.tmpdir(), `doc_${crypto.randomUUID()}.pdf`);
-    const pythonExecutable = "python";
+    const pythonExecutable = process.platform === "win32" ? "python" : "python3";
     let scriptPath = path.join(__dirname, "../../scripts/extract_tables.py");
     if (!fs.existsSync(scriptPath)) {
         scriptPath = path.join(process.cwd(), "apps/api/src/scripts/extract_tables.py");
@@ -94,7 +94,10 @@ export class PdfTextExtractor implements TextExtractor {
       const jsonString = stdout.split('\n').map(l => l.trim()).filter(l => l.startsWith('{')).pop() || "{}";
       const parsed = JSON.parse(jsonString);
       if (parsed.success) {
-        camelotTables = parsed.tables;
+        // A one-column detection can cover a complete grid while merging all its cells.
+        // Let the coordinate-based extractor retain those text items instead.
+        camelotTables = parsed.tables.filter((table: { data: string[][] }) =>
+          table.data.filter(row => row.filter(cell => cell.trim()).length >= 2).length >= 2);
         tableStatus = "completed";
       }
     } catch {

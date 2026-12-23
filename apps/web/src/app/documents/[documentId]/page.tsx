@@ -1,4 +1,5 @@
 "use client";
+import { documentReadingLinks, linkedReadingHtml } from "../../../components/pdfReadingLinks";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { DocumentModes, DocumentToolbar } from "../../../components/DocumentControls";
@@ -88,7 +89,6 @@ function safeExternalUrl(value: string | null) {
   }
 }
 
-const escapeHtmlAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeHtmlText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export default function DocumentDetailPage() {
@@ -238,29 +238,10 @@ export default function DocumentDetailPage() {
       return <div data-search-document-content className="document-plain-reading" dangerouslySetInnerHTML={{ __html: highlightSearchPhrase(escapeHtmlText(text), activeHighlight) }} />;
     }
 
-    function injectLinks(inputText: string) {
-      if (!inputText) return "";
-      let result = inputText;
-      relations.forEach(({ relation, targetDocument }) => {
-        const externalUrl = safeExternalUrl(relation.target_url);
-        const href = targetDocument ? `/documents/${targetDocument.id}${relation.target_element_id ? `?focus=${encodeURIComponent(relation.target_element_id)}` : ""}` : externalUrl;
-        const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
-        if (!href || !matchText) return;
-        const chars = Array.from(matchText.normalize("NFC").replace(/\s+/g, ''));
-        const regexParts = chars.map(c => {
-          if (/[.*+?^${}()|[\]\\]/.test(c)) return '\\' + c;
-          if (c === '-') return '[-–—]';
-          return c;
-        });
-        const regex = new RegExp(`(${regexParts.join('\\s*')})`, "gi");
-        const externalAttributes = externalUrl ? ' target="_blank" rel="noopener noreferrer"' : '';
-        const hoverTitle = targetDocument?.title ?? "Mở liên kết bên ngoài";
-        result = result.replace(regex, `<a href="${escapeHtmlAttribute(href)}" title="${escapeHtmlAttribute(hoverTitle)}"${externalAttributes} style="color: #215a42; text-decoration: underline; font-weight: 500; background-color: #e3eee8; padding: 0 4px; border-radius: 4px;">$1</a>`);
-      });
-      return result;
-    }
+    const readingLinks = documentReadingLinks(relations, documentId, "/documents");
+    const renderLinkedText = (text: string) => linkedReadingHtml(text, readingLinks,
+      value => highlightSearchPhrase(escapeHtmlText(value), activeHighlight));
 
-    const escapeHtml = escapeHtmlText;
 
     const containerStyle: React.CSSProperties = {
       whiteSpace: "normal", 
@@ -285,13 +266,13 @@ export default function DocumentDetailPage() {
     const renderedElements: React.ReactNode[] = [];
     mergedElements.forEach((el: any) => {
         if (el.type === "table" && el.rows) {
-           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} readingLayout={forceLeftAlign} forceLeftAlign={forceLeftAlign} htmlForText={(text) => highlightSearchPhrase(injectLinks(escapeHtml(text)), activeHighlight)} />);
+           renderedElements.push(<StructuredDocumentTable key={el.id} element={el} readingLayout={forceLeftAlign} forceLeftAlign={forceLeftAlign} htmlForText={(text) => renderLinkedText(text)} />);
         } else if (el.type === "image" && el.media_ref) {
            renderedElements.push(<div key={el.id} data-source-page={el.__pageNumber} data-source-element-ids={el.__sourceElementIds.join(" ")}><AuthenticatedDocumentImage apiBase={apiBase} documentId={documentId} element={el} token={token} /></div>);
         } else {
            const text = String(el.text || "").trim();
            if (!text) return;
-           const escaped = structuredTextHtml(el, (runText) => highlightSearchPhrase(injectLinks(escapeHtml(runText)), activeHighlight));
+           const escaped = structuredTextHtml(el, (runText) => renderLinkedText(runText));
            const sourceProps = { "data-source-page": el.__pageNumber, "data-source-element-ids": el.__sourceElementIds.join(" ") };
            const savedStyle: React.CSSProperties = {
              ...sourceElementStyle(el.style),
@@ -331,12 +312,7 @@ export default function DocumentDetailPage() {
   function renderDocumentContent() {
     const fallback = renderStructuredContent();
     if (!doc || !["PDF", "DOC", "DOCX"].includes(doc.file_type)) return fallback;
-    const links = relations.filter(({ relation }) => relation.source_document_id === documentId).flatMap(({ relation, targetDocument }) => {
-      const externalUrl = safeExternalUrl(relation.target_url);
-      const href = targetDocument ? `/documents/${targetDocument.id}` : externalUrl;
-      const matchText = relation.note || targetDocument?.document_code || targetDocument?.title || externalUrl;
-      return href && matchText ? [{ href, matchText, label: targetDocument?.title ?? relation.note ?? externalUrl ?? "Link", external: Boolean(externalUrl && !targetDocument) }] : [];
-    });
+    const links = documentReadingLinks(relations, documentId, "/documents");
     return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} sourceVersion={doc.version ?? doc.updated_at} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
   }
 

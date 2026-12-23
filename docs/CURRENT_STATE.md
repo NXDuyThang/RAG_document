@@ -2143,3 +2143,9 @@ Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọ
 - UX3-07 gom thao tác phụ trên hàng bản gửi của nhân viên. Hàng thông thường cao 73 px trên desktop khi đóng lịch sử. UX3-17 chỉ ẩn cột mô tả khi toàn bộ danh mục hiển thị thiếu mô tả.
 - Đã kiểm tra sáu mục P1, lưới có tiêu đề dài và thao tác lịch sử bằng Chrome với API mô phỏng. Lint, typecheck, build, 1.524 kiểm thử đơn vị và 780 kiểm thử tích hợp đều đạt.
 - UX3-35 mới kiểm tra từng phần. Đã đọc DOCX, PDF, XLSX mẫu và phát âm thanh VieNeu. OCR nhận sai một dấu tiếng Việt. Cần kiểm tra liên tục từ gửi đến duyệt, xử lý và hỏi đáp có nguồn với dịch vụ thật trước khi triển khai.
+
+## Kiểm tra bản đọc lần 8
+
+- Cho phép xem tệp gốc PDF/DOC/DOCX dù bản đọc trích xuất đã được chỉnh sửa. Bản đọc đã chỉnh sửa vẫn mở mặc định. Giữ kiểm tra quyền, trạng thái và phiên bản của dịch vụ preview.
+- Gắn liên kết trong nội dung bằng mã hoặc tiêu đề chính tài liệu đích thuộc quan hệ đi ra có quyền đọc. Không dùng ghi chú quan hệ làm nhãn khớp.
+- Bỏ kết quả Camelot gộp một cột trước khi loại các đối tượng chữ. Trích xuất LH-11 từ tệp gốc cục bộ phục hồi 12 hàng, 4 cột. SSH Linode bị từ chối nên chưa xác minh được file, journal hoặc cấu hình ở đó.
