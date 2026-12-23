@@ -234,3 +234,45 @@ export class TableNormalizer {
     };
   }
 }
+
+// Legacy PDF grids sometimes retained cell separators but lost column boundaries.
+// Only recover when an aligned header band independently confirms every row width.
+export function recoverPdfColumns(document: StructuredDocument): StructuredDocument {
+  if (document.revision) return document;
+  let changed = false;
+  const pages = document.pages.map(page => {
+    const elements: StructuredElement[] = [];
+    for (const table of page.elements) {
+      const box = table.bbox;
+      const rows = table.rows;
+      if (table.type === "table" && box && !table.cells && rows && rows.length >= 2 &&
+          rows.every(row => row.length === 1 && row[0]?.includes("\n"))) {
+        const data = rows.map(row => row[0]!.split(/\r?\n/u).map(value => value.trim()));
+        const width = data[0]!.length;
+        const headers = elements.slice(-width);
+        const top = headers[0]?.bbox?.[1];
+        if (headers.length === width && top !== undefined && top >= box[3] && top - box[3] <= 20 &&
+            headers.every((h, i) => (h.type === "paragraph" || h.type === "heading") && h.text?.trim() &&
+              h.bbox && Math.abs(h.bbox[1] - top) <= 2 && h.bbox[2] <= box[2] + 2 &&
+              (i ? h.bbox[0] > headers[i - 1]!.bbox![2] : Math.abs(h.bbox[0] - box[0]) <= 12)) &&
+            data.every(row => row.length === width && row.every(Boolean))) {
+          const repaired: StructuredElement = {
+            ...table, rows: [headers.map(h => h.text!.trim()), ...data],
+            bbox: [box[0], box[1], box[2], Math.max(...headers.map(h => h.bbox![3]))],
+          };
+          delete repaired.headers;
+          delete repaired.normalized_rows;
+          const key = page.pageNumber + ":" + table.id;
+          const part = physicalTable(repaired, page.pageNumber, key);
+          const result = finalize({ id: table.id, firstKey: key, first: part, parts: [part] });
+          elements.splice(-width, width, result);
+          changed = true;
+          continue;
+        }
+      }
+      elements.push(table);
+    }
+    return { ...page, elements };
+  });
+  return changed ? { ...document, pages } : document;
+}

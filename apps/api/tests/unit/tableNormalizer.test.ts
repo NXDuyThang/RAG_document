@@ -122,3 +122,21 @@ test("creates one atomic semantic chunk per normalized data row without cross-ro
   expect(chunks[0]?.content).not.toContain("Nguyễn Văn Cường");
   expect(chunks[1]?.content).not.toContain("Nguyễn Vinh Quang");
 });
+import { recoverPdfColumns } from "../../src/domain/processing/TableNormalizer";
+
+test("recovers a legacy PDF grid only with aligned headers and unambiguous cell boundaries", () => {
+  const doc = documentWithTables([{page: 1, id: "table-1", rows: [["Thu\n1\n2\n+1"], ["Chi\n(3)\n(4)\n(1)"]]}]);
+  const elements = doc.pages[0]!.elements;
+  elements.unshift(...["Loại", "Dự kiến", "Thực tế", "Chênh lệch"].map((text, i): StructuredElement => ({
+    id: "p" + i, order: i, type: "paragraph", text, bbox: [i * 100, 910, i * 100 + 80, 925],
+  })));
+  const result = recoverPdfColumns(doc);
+  expect(result.pages[0]!.elements).toHaveLength(1);
+  expect(result.pages[0]!.elements[0]!.rows).toEqual([
+    ["Loại", "Dự kiến", "Thực tế", "Chênh lệch"], ["Thu", "1", "2", "+1"], ["Chi", "(3)", "(4)", "(1)"],
+  ]);
+  expect(recoverPdfColumns(result)).toBe(result);
+  expect(recoverPdfColumns({...doc, revision: 1}).pages).toBe(doc.pages);
+  elements.at(-1)!.rows!.push(["wrapped\ncell"]);
+  expect(recoverPdfColumns(doc)).toBe(doc);
+});

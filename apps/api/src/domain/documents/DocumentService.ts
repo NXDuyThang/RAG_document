@@ -1,3 +1,4 @@
+import { recoverPdfColumns } from "../processing/TableNormalizer";
 import { publicationDay, documentPeriod } from "./types";
 import crypto from "crypto";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
@@ -114,6 +115,7 @@ export class DocumentService {
       return current;
     };
     const document = await this.get(id, await currentActor());
+    if (document.file_type === "PDF") return recoverPdfColumns(structured);
     // Never replace deliberately edited formatting, or require a missing
     // original merely to read already extracted content.
     if (document.file_type !== "DOCX" || (structured.revision ?? 0) > 0) return structured;

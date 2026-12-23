@@ -2149,3 +2149,8 @@ Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọ
 - Cho phép xem tệp gốc PDF/DOC/DOCX dù bản đọc trích xuất đã được chỉnh sửa. Bản đọc đã chỉnh sửa vẫn mở mặc định. Giữ kiểm tra quyền, trạng thái và phiên bản của dịch vụ preview.
 - Gắn liên kết trong nội dung bằng mã hoặc tiêu đề chính tài liệu đích thuộc quan hệ đi ra có quyền đọc. Không dùng ghi chú quan hệ làm nhãn khớp.
 - Bỏ kết quả Camelot gộp một cột trước khi loại các đối tượng chữ. Trích xuất LH-11 từ tệp gốc cục bộ phục hồi 12 hàng, 4 cột. SSH Linode bị từ chối nên chưa xác minh được file, journal hoặc cấu hình ở đó.
+
+## 2026-12-23 — Reader round 10 (local)
+- Admin routes wait for /auth/me before mounting children. Users return to /documents.
+- Legacy unedited PDF tables with aligned headers and consistent row widths recover on read. Ambiguous multiline tables require source extraction with Camelot text coordinates. No migration or reindex runs automatically.
+- Local regression passed. Production storage, backups, authenticated preview and download remain unverified.
