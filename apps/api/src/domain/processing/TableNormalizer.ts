@@ -235,9 +235,66 @@ export class TableNormalizer {
   }
 }
 
+export interface PdfFragment { x: number; y: number; text: string }
+
+// Match the physical rows against all their original words before changing any cell.
+export function coordinateRows(rows: string[][], columns: number[], fragments: PdfFragment[]) {
+  const lines: PdfFragment[][] = [];
+  for (const item of [...fragments].sort((a,b) => b.y - a.y || a.x - b.x)) {
+    const line = lines.at(-1);
+    if (line && Math.abs(line[0]!.y - item.y) <= 2) line.push(item);
+    else lines.push([item]);
+  }
+  const result: string[][] = [];
+  for (const line of lines) {
+    const indices = line.map(item => columns.findIndex(x => Math.abs(x - item.x) <= 2));
+    if (indices.includes(-1) || new Set(indices).size !== indices.length) return;
+    if (indices.length === columns.length) result.push(columns.map(() => ""));
+    const row = result.at(-1);
+    if (!row) return;
+    line.forEach((item,i) => {
+      const col = indices[i]!;
+      row[col] = [row[col], item.text.trim()].filter(Boolean).join(" ");
+    });
+  }
+  const words = (row: string[]) => row.join(" ").normalize("NFC").trim().split(/\s+/u).sort().join(" ");
+  if (result.length === rows.length && result.every((row,i) => words(row) === words(rows[i]!))) return result;
+}
+
+function rebuildGrid(table: StructuredElement, rows: string[][], page: number) {
+  const repaired = { ...table, rows };
+  delete repaired.headers;
+  delete repaired.normalized_rows;
+  const key = page + ":" + table.id;
+  const part = physicalTable(repaired, page, key);
+  return finalize({ id: table.id, firstKey: key, first: part, parts: [part] });
+}
+
+// A contact directory may start inside a contiguous grid following a hierarchy.
+// Require a stable email column and extension column across the entire suffix.
+function separateDirectory(table: StructuredElement, page: number): StructuredElement[] {
+  const rows = table.rows;
+  if (!rows || table.cells || rows.length < 6 || !rows.every(r => r.length === rows[0]!.length)) return [table];
+  const email = (s: string) => /[^\s@]+@[^\s@]+\.[^\s@]+/u.test(s);
+  const extension = (s: string) => /[\s/:()-]\d{2,6}$/u.test(s);
+  const contact = rows.at(-1)!.findIndex(email);
+  const phone = rows.at(-1)!.findIndex(extension);
+  if (contact < 0 || phone < 0 || contact === phone) return [table];
+  let start = rows.length;
+  while (start && email(rows[start-1]![contact]!) && extension(rows[start-1]![phone]!)) start--;
+  const header = start - 1;
+  if (header < 2 || rows.length - start < 3 || rows.slice(0,start).some(row => row.some(email)) ||
+      !rows[header]!.every(cell => /\p{L}/u.test(cell) && !/\d/u.test(cell))) return [table];
+  const context = rows.slice(0,header).map((row,i): StructuredElement => ({
+    id: table.id + "-context-" + i, order: table.order, type: "paragraph",
+    text: row.join(" · "), source_element_ids: [table.id],
+  }));
+  return [...context, rebuildGrid(table, rows.slice(header), page)];
+}
+
 // Legacy PDF grids sometimes retained cell separators but lost column boundaries.
 // Only recover when an aligned header band independently confirms every row width.
-export function recoverPdfColumns(document: StructuredDocument): StructuredDocument {
+export function recoverPdfColumns(document: StructuredDocument, positions = new Map<number, PdfFragment[]>()): StructuredDocument {
   if (document.revision) return document;
   let changed = false;
   const pages = document.pages.map(page => {
@@ -247,7 +304,14 @@ export function recoverPdfColumns(document: StructuredDocument): StructuredDocum
       const rows = table.rows;
       if (table.type === "table" && box && !table.cells && rows && rows.length >= 2 &&
           rows.every(row => row.length === 1 && row[0]?.includes("\n"))) {
-        const data = rows.map(row => row[0]!.split(/\r?\n/u).map(value => value.trim()));
+        let data = rows.map(row => row[0]!.split(/\r?\n/u).map(value => value.trim()));
+        const items = positions.get(page.pageNumber);
+        if (items) {
+          const band = elements.filter(e => e.bbox && e.bbox[1] >= box[3] && e.bbox[1] - box[3] <= 20);
+          const columns = band.map(e => e.bbox![0]);
+          const inside = items.filter(t => t.x >= box[0] && t.x < box[2] && t.y >= box[1] && t.y < box[3]);
+          if (columns.length >= 2) data = coordinateRows(rows, columns, inside) ?? data;
+        }
         const width = data[0]!.length;
         const headers = elements.slice(-width);
         const top = headers[0]?.bbox?.[1];
@@ -260,19 +324,17 @@ export function recoverPdfColumns(document: StructuredDocument): StructuredDocum
             ...table, rows: [headers.map(h => h.text!.trim()), ...data],
             bbox: [box[0], box[1], box[2], Math.max(...headers.map(h => h.bbox![3]))],
           };
-          delete repaired.headers;
-          delete repaired.normalized_rows;
-          const key = page.pageNumber + ":" + table.id;
-          const part = physicalTable(repaired, page.pageNumber, key);
-          const result = finalize({ id: table.id, firstKey: key, first: part, parts: [part] });
-          elements.splice(-width, width, result);
+          const grid = rebuildGrid(repaired, repaired.rows!, page.pageNumber);
+          elements.splice(-width, width, ...separateDirectory(grid, page.pageNumber));
           changed = true;
           continue;
         }
       }
-      elements.push(table);
+      const parts = table.type === "table" ? separateDirectory(table, page.pageNumber) : [table];
+      if (parts.length > 1) changed = true;
+      elements.push(...parts);
     }
-    return { ...page, elements };
+    return { ...page, elements: elements.map((e,i) => ({ ...e, order: i + 1 })) };
   });
   return changed ? { ...document, pages } : document;
 }

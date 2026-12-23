@@ -86,3 +86,14 @@ test("bounds malformed source geometry and hanging indentation on narrow screens
   expect(invalid.marginBottom).toBeUndefined();
   expect(invalid.paddingLeft).toBeUndefined();
 });
+
+test("separates a spaced diagram from an adjacent grid and retains its source id", () => {
+  const page:StructuredPageDto={pageNumber:1,width:600,height:800,elements:[
+    {id:"data",order:1,type:"table",rows:[["X","Y"],["1","2"]],bbox:[50,400,550,500]},
+    {id:"graph",order:2,type:"table",rows:[["A","B","C"],["D","E"]],bbox:[50,100,550,170]},
+  ]};
+  const result=buildReadingElements([page],"PDF");
+  expect(result.map(e=>e.type)).toEqual(["table","image"]);
+  expect(result[1]).toMatchObject({media_ref:"pdf-page-1",__sourceElementIds:["graph"]});
+  expect(buildReadingElements([page],"DOCX")[1]!.type).toBe("table");
+});

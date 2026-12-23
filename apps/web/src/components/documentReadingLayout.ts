@@ -5,7 +5,7 @@ import { readingFlow } from "./documentReadingFlow";
 
 export function buildReadingElements(pages: StructuredPageDto[], fileType?: string) {
   if (fileType === "TXT" || fileType === "MD") return pages.flatMap(page => page.elements.map(element => ({ ...element, __pageNumber: page.pageNumber, __sourceElementIds: [...new Set([element.id, ...(element.source_element_ids ?? [])])] })));
-  return pages.flatMap(readingFlow);
+  return pages.flatMap(page => readingFlow(fileType === "PDF" ? diagramBands(page) : page));
 }
 
 export function isLamHaiReadingDocument(code?: string | null) {
@@ -61,4 +61,48 @@ export function documentReaderBlockStyle(element: Pick<StructuredElementDto, "ty
     style.textIndent = `max(${-Math.min(36, -indent)}pt, -8%)`;
   }
   return style;
+}
+
+// Preserve connectors by displaying the original PDF band instead of inferring edges from labels.
+function diagramBands(page: StructuredPageDto): StructuredPageDto {
+  const elements: StructuredElementDto[] = [];
+  const shortLabel = (s: string) => s.trim() && s.length <= 48 && !s.includes("\n");
+  const source = page.elements;
+  for (let i = 0; i < source.length; i++) {
+    const first = source[i]!;
+    const box = first.bbox;
+    if (!box || !page.width || !page.height) { elements.push(first); continue; }
+    const group = [first];
+    let labels: string[][] = [];
+    if (first.type === "table" && first.rows?.length === 2 && !first.cells &&
+        first.rows[0]!.length >= 3 && first.rows[1]!.length === first.rows[0]!.length - 1 &&
+        first.rows.every(row => row.every(shortLabel)) && box[3] - box[1] > 48) {
+      labels = first.rows;
+    } else if ((first.type === "paragraph" || first.type === "heading") && shortLabel(first.text ?? "") &&
+        Math.abs((box[0] + box[2]) / 2 - page.width / 2) < page.width * .05) {
+      const y = source[i+1]?.bbox?.[1];
+      if (y !== undefined && box[1] - y > 40 && box[1] - y < 120) {
+        for (let j = i+1; j < source.length; j++) {
+          const child = source[j]!;
+          if (!child.bbox || Math.abs(child.bbox[1] - y) > 2 || !shortLabel(child.text ?? "") ||
+              !["paragraph","heading"].includes(child.type)) break;
+          group.push(child);
+        }
+        if (group.length >= 4 && group.at(-1)!.bbox![2] - group[1]!.bbox![0] > page.width * .5)
+          labels = [[first.text!],group.slice(1).map(e => e.text!)];
+      }
+    }
+    const bottom = group.at(-1)!.bbox![1];
+    const above = source[i-1]?.bbox?.[1] ?? page.height;
+    const below = source[i+group.length]?.bbox?.[3] ?? 0;
+    if (!labels.length || above - box[3] < 20 || bottom - below < 20) { elements.push(first); continue; }
+    elements.push({
+      id: first.id, order: first.order, type: "image", media_ref: "pdf-page-" + page.pageNumber,
+      text: labels.map(row => row.join(" · ")).join("\n"),
+      source_element_ids: group.flatMap(e => [e.id, ...(e.source_element_ids ?? [])]),
+      ...{ __crop: { width: page.width, height: page.height, top: page.height - box[3] - 16, heightBand: box[3] - bottom + 32 } },
+    });
+    i += group.length - 1;
+  }
+  return { ...page, elements };
 }

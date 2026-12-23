@@ -57,12 +57,14 @@ export function structuredTextHtml(element: Pick<StructuredElementDto, "text" | 
 }
 
 export function AuthenticatedDocumentImage({ apiBase, documentId, element, token, forceLeftAlign = false }: { apiBase: string; documentId: string; element: StructuredElementDto; token: string; forceLeftAlign?: boolean }) {
-  const imageText=documentImageText(element);
+  const crop = (element as StructuredElementDto & { __crop?: {width:number; height:number; top:number; heightBand:number} }).__crop;
+
   const [attempt,setAttempt]=useState(0);
   const key=[apiBase,documentId,element.media_ref,token,attempt].join(':');
   const [result,setResult]=useState<{key:string;source?:string;failed?:boolean}>();
   const source=result?.key===key?result.source:undefined;
   const failed=result?.key===key&&result.failed;
+  const imageText = crop && source ? "" : documentImageText(element);
   useEffect(() => {
     const controller=new AbortController();let objectUrl:string|undefined;
     if (!element.media_ref || !token) {setResult({key,failed:true});return()=>controller.abort();}
@@ -74,7 +76,11 @@ export function AuthenticatedDocumentImage({ apiBase, documentId, element, token
   },[apiBase,documentId,element.media_ref,key,token]);
 
   return <figure style={{ margin: forceLeftAlign ? "16px 0" : "16px auto", maxWidth: "100%", textAlign: forceLeftAlign ? "left" : "center" }}>
-    {source ? <>
+    {source && crop ? <div role="region" aria-label="Sơ đồ trong tài liệu" tabIndex={0} style={{overflowX:"auto",maxWidth:"100%"}}>
+      <svg role="img" aria-label={element.text} viewBox={`0 ${crop.top} ${crop.width} ${crop.heightBand}`} style={{display:"block",width:"100%",minWidth:640,overflow:"hidden"}}>
+        <image href={source} width={crop.width} height={crop.height} preserveAspectRatio="none" />
+      </svg>
+    </div> : source ? <>
       {/* Authenticated blob URLs cannot use the Next image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={source} onError={()=>setResult({key,failed:true})} alt={element.caption || "Ảnh trong tài liệu"} style={{ display: "block", maxWidth: "100%", height: "auto", margin: forceLeftAlign ? 0 : "0 auto" }} />
@@ -93,7 +99,7 @@ export function StructuredDocumentTable({ element, htmlForText, readingLayout = 
   const isKeyValue = role === "key-value";
   const layout = readingLayout && element.rows.length === 1 && element.rows[0]?.length === 2 && element.rows[0].every(text => text.split(/\r?\n/u).filter(line => line.trim()).length >= 3);
 
-  return <div className="document-reading-table" role="region" tabIndex={0} aria-label="Bảng nội dung, có thể cuộn ngang" data-table-role={layout ? "layout" : role} data-source-page={element.__pageNumber} data-source-element-ids={element.__sourceElementIds.join(" ")} style={{ margin: "18px 0", overflowX: "auto", ...(layout ? { border: 0, borderRadius: 0 } : {}) }}>
+  return <div className="document-reading-table" role="region" tabIndex={0} aria-label="Bảng nội dung, có thể cuộn ngang" data-table-role={layout ? "layout" : role} data-source-page={element.__pageNumber} data-source-element-ids={element.__sourceElementIds.join(" ")} style={{ margin: "18px 0", maxWidth: "100%", minWidth: 0, overflowX: "auto", ...(layout ? { border: 0, borderRadius: 0 } : {}) }}>
     <table className={isKeyValue ? "structured-key-value-table" : "structured-data-table"} style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
       <tbody>
         {presentationRows.map((row) => <tr key={row.id} data-source-page={row.page} className={row.type === "group_header" ? "structured-table-group-row" : undefined}>

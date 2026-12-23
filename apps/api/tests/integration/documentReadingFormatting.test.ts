@@ -35,3 +35,27 @@ test("unavailable originals do not prevent reading stored content", async () => 
   expect(result.body.data.structured).toEqual(f.structured);
   expect(JSON.stringify(result.body)).not.toContain("Private storage error");
 });
+
+test.each([403, 409])("PDF fallback rechecks source access and revision after an unavailable original (%s)", async (status) => {
+  const f = await fixture();
+  f.document.file_type = "PDF";
+  f.structured.pages[0]!.elements.push({
+    id: "legacy-table", order: 2, type: "table", bbox: [10, 10, 250, 400],
+    rows: [["A\nB"], ["C\nD"]],
+  });
+  f.repo.findById.mockImplementation(async () => ({ ...f.document }));
+  f.storage.read.mockRejectedValueOnce(new Error("Synthetic storage error"));
+  const path = `/api/v1/documents/${f.document.id}/text`;
+  const fallback = await request(f.app).get(path).set("authorization", "Bearer admin");
+  expect(fallback.status).toBe(200);
+  expect(fallback.body.data.structured).toEqual(f.structured);
+
+  f.storage.read.mockImplementationOnce(async () => {
+    if (status === 403) f.users.findById.mockResolvedValueOnce({ ...f.actor, status: "LOCKED" });
+    else f.document.file_revision = 1;
+    throw new Error("Synthetic storage error");
+  });
+  const failed = await request(f.app).get(path).set("authorization", "Bearer admin");
+  expect(failed.status).toBe(status);
+  expect(failed.body.data).toBeUndefined();
+});

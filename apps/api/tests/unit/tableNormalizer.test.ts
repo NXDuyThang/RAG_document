@@ -140,3 +140,29 @@ test("recovers a legacy PDF grid only with aligned headers and unambiguous cell 
   elements.at(-1)!.rows!.push(["wrapped\ncell"]);
   expect(recoverPdfColumns(doc)).toBe(doc);
 });
+
+test("keeps wrapped text and arrows in the source column, refuses missing words", () => {
+  const doc = documentWithTables([{page:1,id:"grid",rows:[["A\nB →\nC\nD"],["E\nF\nG\nH"]]}]);
+  const elements = doc.pages[0]!.elements;
+  elements.unshift(...["First","Second","Third"].map((text,i):StructuredElement=>({
+    id:"h"+i,order:i,type:"paragraph",text,bbox:[i*100,910,i*100+80,920],
+  })));
+  const positions = new Map([[1,["A","B →","C","D","E","F","G","H"].map((text,i)=>({
+    text,x:[0,100,200,100,0,100,200,200][i]!,y:[880,880,880,866,840,840,840,826][i]!,
+  }))]]);
+  expect(recoverPdfColumns(doc,positions).pages[0]!.elements[0]!.rows).toEqual([
+    ["First","Second","Third"],["A","B → D","C"],["E","F","G H"],
+  ]);
+  positions.get(1)!.pop();
+  expect(recoverPdfColumns(doc,positions)).toBe(doc);
+});
+
+test("separates hierarchy rows preceding a contiguous directory without losing labels", () => {
+  const rows = [["Team","Lead","Phone"],["A","B","C"],["Office","Contact","Scope"],
+    ...["A","B","C"].map((v,i)=>[v+" / "+(100+i),v+"@example.org","Area"])];
+  const doc=documentWithTables([{page:1,id:"grid",rows}]);
+  const parts=recoverPdfColumns(doc).pages[0]!.elements;
+  expect(parts.map(e=>e.type)).toEqual(["paragraph","paragraph","table"]);
+  expect(parts[0]!.text).toContain("Lead");
+  expect(parts[2]!.rows).toEqual(rows.slice(2));
+});

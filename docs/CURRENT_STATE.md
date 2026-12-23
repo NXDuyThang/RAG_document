@@ -1,5 +1,11 @@
 # Current State
 
+## Bản đọc PDF có bảng nhiều dòng và sơ đồ
+
+Bản đọc dùng tọa độ của PDF gốc để phục hồi ô nhiều dòng khi dữ liệu cũ chỉ còn một cột. Phép phục hồi chỉ áp dụng khi khớp nội dung hàng và vị trí tiêu đề. Bản đọc nhận diện ranh giới của bảng danh bạ trong lưới liền kề. Với vùng sơ đồ nhận diện được, trình xem cắt vùng tương ứng từ ảnh trang PDF để giữ hướng mũi tên. Các thay đổi áp dụng khi dựng Bản đọc. Tệp gốc, các phiên bản lưu trữ và dữ liệu lập chỉ mục tiếp tục được dùng cho tải tệp, trích dẫn và RAG.
+
+QA Chrome dùng bản sao dữ liệu Lam Hải và ảnh trang gốc, kiểm tra 6 PDF theo hai vai trò, hai giao diện và hai kích thước màn hình. LH-04 hiển thị 5 hàng × 3 cột, LH-05 hiển thị 7 × 3 và LH-21 hiển thị 8 × 3. LH-01, LH-11 và LH-17 lần lượt giữ các bảng 5 × 3, 12 × 4 và 9 × 4. 9 DOCX và 11 XLSX đã qua kiểm tra đọc cấu trúc. Kiểm thử tự động bổ sung ca ô nhiều dòng, hai cấu trúc liền nhau và kiểm tra lại quyền cùng phiên bản khi kho tệp lỗi.
+
 ## UI/UX lần 6
 
 Ô nhập Hỏi đáp chiếm chiều rộng vùng chat đến 840 px và tự tăng chiều cao theo nội dung. Trang hội thoại mới hiển thị bốn câu gợi ý dạng danh sách. Lưới tài liệu giảm khoảng cách giữa các hàng thông tin và giữ vùng chạm 44 px. Các hộp thao tác dùng chung tiêu đề, nút đóng, thứ tự nút và xử lý bàn phím.

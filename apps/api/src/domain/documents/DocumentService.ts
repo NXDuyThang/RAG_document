@@ -1,4 +1,5 @@
-import { recoverPdfColumns } from "../processing/TableNormalizer";
+import pdfParse from "pdf-parse";
+import { recoverPdfColumns, type PdfFragment } from "../processing/TableNormalizer";
 import { publicationDay, documentPeriod } from "./types";
 import crypto from "crypto";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
@@ -115,7 +116,32 @@ export class DocumentService {
       return current;
     };
     const document = await this.get(id, await currentActor());
-    if (document.file_type === "PDF") return recoverPdfColumns(structured);
+    if (document.file_type === "PDF" && !structured.revision && !document.content_revision) {
+      const fallback = recoverPdfColumns(structured);
+      const needed = new Set(fallback.pages.filter(p => p.elements.some(e =>
+        e.type === "table" && e.bbox && e.rows?.length && e.rows.every(r => r.length === 1 && r[0]?.includes("\n"))
+      )).map(p => p.pageNumber));
+      if (!needed.size) return fallback;
+      const positions = new Map<number, PdfFragment[]>();
+      try {
+        const bytes = await this.storage.read(document.storage_key);
+        if (crypto.createHash("sha256").update(bytes).digest("hex") === document.checksum_sha256) {
+          await pdfParse(bytes, { max: Math.max(...needed), pagerender: async page => {
+            if (needed.has(page.pageNumber)) {
+              const { items } = await page.getTextContent();
+              positions.set(page.pageNumber, items.flatMap((item: { str: string; transform: number[] }) =>
+                item.str.trim() ? [{ x: item.transform[4], y: item.transform[5], text: item.str }] : []));
+            }
+            return "";
+          } });
+        }
+      } catch { positions.clear(); }
+      const current = await this.get(id, await currentActor());
+      if (current.checksum_sha256 !== document.checksum_sha256 || current.file_revision !== document.file_revision ||
+          current.content_revision !== document.content_revision)
+        throw new ConflictError("Tài liệu đã thay đổi. Vui lòng tải lại.");
+      return positions.size ? recoverPdfColumns(structured, positions) : fallback;
+    }
     // Never replace deliberately edited formatting, or require a missing
     // original merely to read already extracted content.
     if (document.file_type !== "DOCX" || (structured.revision ?? 0) > 0) return structured;
