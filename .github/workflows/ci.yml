@@ -44,7 +44,8 @@ jobs:
             exit 0
           fi
           # Expose failed suite and case names without publishing request or fixture output.
-          awk '/^FAIL tests\/integration\// {print} /^  ● [^[:space:]]/ {print}' "$log" |
+          awk '/^FAIL[[:space:]]/ || (/^  ● [^[:space:]]/ && !/^  ● Console[[:space:]]*$/)' "$log" |
+            sort -u |
             while IFS= read -r failed; do
               printf '::error title=Integration test failure::%s\n' "${failed//%/%25}"
             done

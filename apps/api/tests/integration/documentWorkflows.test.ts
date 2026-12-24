@@ -78,11 +78,11 @@ test("negative feedback triage enforces role, reason, stale check and id",async(
   await api.patch(url+"/"+id).set(admin).send({...input,updated_at:new Date(0).toISOString()}).expect(409);
   await api.patch(url+"/000000000000000000000000").set(admin).send(input).expect(404);
 });
-test("comparison checks both file revisions and only accepts admin",async()=>{
+test("comparison accepts Admin and users authorized for both file revisions",async()=>{
   const f=await documentVersionFixture(), api=request(f.app), url=path+"/versions/compare";
   const admin={Authorization:"Bearer "+f.adminToken};
   await api.get(url+"?from=0&to=1").expect(401);
-  await api.get(url+"?from=0&to=1").set("Authorization","Bearer "+f.userToken).expect(403);
+  await api.get(url+"?from=0&to=1").set("Authorization","Bearer "+f.userToken).expect(404);
   await api.get(url+"?from=0&to=0").set(admin).expect(400);
   await api.get(url+"?from=0&to=2").set(admin).expect(404);
   await f.upload({name:"first.txt",mime:"text/plain",content:Buffer.from("one\ntwo")}).expect(202);
@@ -91,6 +91,9 @@ test("comparison checks both file revisions and only accepts admin",async()=>{
   const result=await api.get(url+"?from=1&to=2").set(admin).expect(200);
   expect(result.body.data.changes.added.items).toEqual([{line:2,text:"three"}]);
   expect(result.body.data.changes.removed.items).toEqual([{line:2,text:"two"}]);
+  f.original.status="READY";
+  const authorized = await api.get(url+"?from=1&to=2").set("Authorization","Bearer "+f.userToken).expect(200);
+  expect(authorized.body.data).toEqual(result.body.data);
 });
 
 test("purge requires admin, valid id and exact deletion timestamp", async()=>{
