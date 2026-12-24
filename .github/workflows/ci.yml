@@ -35,7 +35,20 @@ jobs:
       - name: Unit tests
         run: npm run test
       - name: Integration tests
-        run: npm run test:integration
+        shell: bash
+        env:
+          FORCE_COLOR: '0'
+        run: |
+          log="$RUNNER_TEMP/integration-tests.log"
+          if npm run test:integration 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          # Expose failed suite and case names without publishing request or fixture output.
+          awk '/^FAIL tests\/integration\// {print} /^  ● [^[:space:]]/ {print}' "$log" |
+            while IFS= read -r failed; do
+              printf '::error title=Integration test failure::%s\n' "${failed//%/%25}"
+            done
+          exit 1
       - name: Production build
         env:
           NEXT_PUBLIC_API_BASE_URL: /api/v1
