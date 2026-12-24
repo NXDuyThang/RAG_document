@@ -123,7 +123,7 @@ export function VersionComparison({id,versions}:{id:string;versions:DocumentFile
     </div>
     {error && <p role="alert">{error}</p>}
     {path && !value && !error && <p role="status">Đang đối chiếu hai tệp…</p>}
-    {value && <><p>{value.identical ? "Hai tệp giống hệt nhau." : !value.changes ? "Hai tệp khác nhau. Không đủ văn bản để so sánh, hãy tải hai tệp để xem." :
+    {value && <><p>{value.identical ? "Hai tệp giống hệt nhau." : !value.changes ? "Hai tệp khác nhau. Không đủ văn bản trích xuất để so sánh." :
       !value.changes.added.count && !value.changes.removed.count ? "Tệp khác nhau nhưng văn bản trích xuất giống nhau." : "So sánh văn bản từ tệp gốc, bỏ dòng trống. Hiển thị tối đa 100 dòng mỗi bên, 1.000 ký tự mỗi dòng."}</p>
       {value.changes && <div className={styles.columns}>{(["removed","added"] as const).map(k=><div key={k}>
         <strong>{k === "removed" ? "Đã bỏ" : "Đã thêm"} · {value.changes![k].count}</strong>

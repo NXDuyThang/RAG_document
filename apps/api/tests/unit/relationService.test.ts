@@ -41,6 +41,7 @@ describe("RelationService", () => {
         return { id, status: "READY" };
       }
     };
+    docService.assertReadingAccess = docService.get;
     service = new RelationService(repo, docService);
   });
 

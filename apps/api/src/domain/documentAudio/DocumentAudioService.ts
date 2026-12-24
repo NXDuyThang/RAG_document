@@ -49,12 +49,17 @@ export class DocumentAudioService {
     return { ...(generation_progress ? { generation_progress } : {}), id: record.id, status: expired ? "FAILED" : record.status, content_revision: record.content_revision, is_stale: sourceIsStale || record.content_revision !== revision, ...(record.is_partial ? { is_partial: true } : {}), voice_id: record.voice_id, voice_name: record.voice_name, duration_seconds: record.duration_seconds, created_at: record.created_at.toISOString(), updated_at: record.updated_at.toISOString(), ...(includeCreator ? { created_by: record.created_by } : {}), error: expired ? "Quá trình tạo âm thanh bị gián đoạn. Hãy thử lại." : record.error, sections: record.status === "READY" ? record.sections.map((section) => ({ index: section.index, element_id: section.element_id, text: section.text, start_seconds: section.start_seconds, duration_seconds: section.duration_seconds, content_type: section.content_type })) : [] };
   }
   async status(documentId: string, actor: UserRecord) {
-    const document = await this.documents.get(documentId, actor);
+    const document = await this.documents.assertReadingAccess(documentId, actor);
     const record = await this.repo.find(documentId);
     const canonical = record ? await this.processing.getStructuredDocument(documentId) : null;
-    const toDto = (version: DocumentAudioVersion) => this.dto(version, document.content_revision ?? 0, actor.role === "ADMIN", !canonical || this.sourceHash(document.title, canonical) !== version.source_hash);
-    const versions = this.readyVersions(record).map(toDto);
-    return { audio: record ? actor.role !== "ADMIN" && versions.length ? versions[0]! : toDto(record) : null, versions, can_manage: actor.role === "ADMIN", can_generate: actor.role === "ADMIN" && Boolean(this.provider) && document.status === "READY", voices: actor.role === "ADMIN" ? this.provider?.voices ?? [] : [] };
+    const current = await this.documents.assertReadingAccess(documentId, actor);
+    if (current.storage_key !== document.storage_key || current.content_revision !== document.content_revision) throw new ConflictError("Nội dung tài liệu đã thay đổi");
+    const sourceHash = canonical && this.sourceHash(current.title, canonical);
+    const fromCurrentSource = (version: DocumentAudioVersion) => sourceHash === version.source_hash && version.content_revision === (current.content_revision ?? 0);
+    const toDto = (version: DocumentAudioVersion) => this.dto(version, current.content_revision ?? 0, actor.role === "ADMIN", !fromCurrentSource(version));
+    const versions = this.readyVersions(record).filter(version => actor.role === "ADMIN" || fromCurrentSource(version)).map(toDto);
+    const audio = actor.role === "ADMIN" ? record && toDto(record) : versions[0] ?? (record && fromCurrentSource(record) ? toDto(record) : null);
+    return { audio, versions, can_manage: actor.role === "ADMIN", can_generate: actor.role === "ADMIN" && Boolean(this.provider) && document.status === "READY", voices: actor.role === "ADMIN" ? this.provider?.voices ?? [] : [] };
   }
   async generate(documentId: string, actor: UserRecord, options: { voice_id?: string; regenerate?: boolean }) {
     this.assertManager(actor);
@@ -239,9 +244,13 @@ export class DocumentAudioService {
     return this.dto(record, revision, false);
   }
   async section(documentId: string, audioId: string, index: number, actor: UserRecord) {
-    const document = await this.documents.get(documentId, actor);
-    if (document.status !== "READY") throw new NotFoundError("Tài liệu chưa sẵn sàng");
-    return this.readSection(documentId, audioId, index);
+    if ((await this.documents.assertReadingAccess(documentId, actor)).status !== "READY") throw new NotFoundError("Tài liệu chưa sẵn sàng");
+    const { versions } = await this.status(documentId, actor);
+    if (!versions.some(version => version.id === audioId)) throw new NotFoundError("Phiên bản âm thanh không còn khả dụng");
+    const result = await this.readSection(documentId, audioId, index);
+    const current = await this.status(documentId, actor);
+    if ((await this.documents.assertReadingAccess(documentId, actor)).status !== "READY" || !current.versions.some(version => version.id === audioId)) throw new NotFoundError("Phiên bản âm thanh không còn khả dụng");
+    return result;
   }
   async sharedSection(documentId: string, revision: number, audioId: string, index: number, title?: string) {
     if ((await this.sharedAudio(documentId, revision, title))?.id !== audioId) throw new NotFoundError("Phiên bản âm thanh không còn khả dụng");

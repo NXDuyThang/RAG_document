@@ -568,3 +568,10 @@ Các thư mục module nghiệp vụ, MongoDB adapter và UI feature sẽ chỉ 
 
 ## Biểu mẫu tải tệp
 - apps/web/src/components/UploadFileField.tsx hiển thị tên tệp, định dạng và dung lượng từ GET /upload-limits cho cả hai vai trò.
+
+### Các điểm vào UI/UX 14
+
+- `apps/web/src/components/ProfileDocuments.tsx` dùng `GET /documents?personal_view=…` cho danh sách cá nhân.
+- `apps/api/src/domain/documents/fileAuthor.ts`, `GET /documents/{documentId}/file-metadata` và `DocumentFileMetadata.tsx` phục vụ tab Thông tin của phiên bản hiện tại.
+- `GET /document-submissions/{documentId}/preview` sử dụng `DocumentPreviewService.renderSubmission` cho Admin.
+- `deploy/linode/request-size.mjs` tính kích thước request Nginx từ cấu hình API để quản trị áp dụng template.

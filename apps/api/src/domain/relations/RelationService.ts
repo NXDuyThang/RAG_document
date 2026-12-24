@@ -3,6 +3,7 @@ import { ForbiddenError } from "../../common/errors/httpErrors";
 import { NotFoundError, ValidationError } from "../../common/errors/AppError";
 import type { UserRecord, AuditRepository } from "../auth/types";
 import type { DocumentRelationRecord, RelationRepository } from "./types";
+import type { DocumentRecord } from "../documents/types";
 import { DocumentService } from "../documents/DocumentService";
 import type { RelationType } from "@document-rag/contracts";
 
@@ -101,8 +102,8 @@ export class RelationService {
     }
   }
 
-  async listRelations(documentId: string, direction: "OUTGOING" | "INCOMING" | "BOTH", actor?: UserRecord) {
-    await this.documents.get(documentId, actor as UserRecord); // ensure document exists and accessible
+  async listRelations(documentId: string, direction: "OUTGOING" | "INCOMING" | "BOTH", actor: UserRecord) {
+    await this.documents.assertReadingAccess(documentId, actor);
 
     const relations: DocumentRelationRecord[] = [];
 
@@ -125,7 +126,7 @@ export class RelationService {
     }
 
     const uniqueRelations = Array.from(new Map(relations.map(r => [r.id, r])).values());
-    const validRelations: { relation: DocumentRelationRecord; targetDocument: any; targetAccessDenied?: boolean }[] = [];
+    const validRelations: { relation: DocumentRelationRecord; targetDocument: DocumentRecord | null; targetAccessDenied?: boolean }[] = [];
 
     for (const r of uniqueRelations) {
       const otherDocId = r.source_document_id === documentId ? r.target_document_id : r.source_document_id;
@@ -136,13 +137,16 @@ export class RelationService {
       }
       
       try {
-        const otherDoc = await this.documents.get(otherDocId, actor as UserRecord);
+        const otherDoc = await this.documents.assertReadingAccess(otherDocId, actor);
         validRelations.push({ relation: r, targetDocument: otherDoc });
-      } catch {
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+        if (actor.role !== "ADMIN") continue;
         validRelations.push({ relation: { ...r, source_document_id: r.source_document_id === documentId ? documentId : "", target_document_id: null, note: null, target_element_id: null }, targetDocument: null, targetAccessDenied: true });
       }
     }
 
+    await this.documents.assertReadingAccess(documentId, actor);
     return validRelations;
   }
 

@@ -10,14 +10,14 @@ export interface DocumentListFilterValues {
   accessLevel: string;
   createdFrom: string;
   createdTo: string;
-  sortBy: "created_at" | "title";
+  sortBy: "updated_at" | "created_at" | "title";
   sortOrder: "asc" | "desc";
 }
 
 export const emptyDocumentListFilters: DocumentListFilterValues = {
   personalView: "", query: "", departmentId: "", categoryId: "", status: "",
   fileTypeGroup: "", accessLevel: "", createdFrom: "", createdTo: "",
-  sortBy: "created_at", sortOrder: "desc"
+  sortBy: "updated_at", sortOrder: "desc"
 };
 
 export function readPersonalDocumentView(value: string | null): DocumentListFilterValues["personalView"] {

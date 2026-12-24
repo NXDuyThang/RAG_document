@@ -1,10 +1,12 @@
 import type { AccessLevel, DocumentStatus, FileType, ProcessingProgressDto } from "@document-rag/contracts";
+import { ConflictError } from "../../common/errors/httpErrors";
 import { INITIAL_DOCUMENT_VERSION } from "@document-rag/contracts";
 
 export interface DocumentFileVersion {
   revision: number; version?: string; original_file_name: string; storage_key: string;
   file_type: FileType; mime_type: string; file_size: number; checksum_sha256: string;
   uploaded_at: Date; uploaded_by: string; replaced_at?: Date;
+  archived_access?: Pick<DocumentRecord, "department_id" | "access_level" | "allowed_department_ids" | "allowed_user_ids">;
 }
 export interface DocumentFileReplacement {
   version: string; original_file_name: string; storage_key: string; file_type: FileType;
@@ -44,17 +46,30 @@ export interface DocumentRecord {
   created_at: Date; updated_at: Date; deleted_at?: Date; deleted_by?: string; cleanup_pending?: boolean;
   cleanup_error?: { code: string; message: string };
 }
-export type DocumentSortField = "created_at" | "title";
+export type DocumentSortField = "updated_at" | "created_at" | "title";
 export type SortOrder = "asc" | "desc";
-export interface DocumentListFilter { page: number; limit: number; query?: string; search_by?: "title" | "title_or_code"; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType; file_types?: FileType[]; access_level?: AccessLevel; created_from?: Date; created_to?: Date; sort_by?: DocumentSortField; sort_order?: SortOrder }
+export interface DocumentListFilter { personal_view?: "bookmarks" | "following"; page: number; limit: number; query?: string; search_by?: "title" | "title_or_code"; department_id?: string; category_id?: string; status?: DocumentStatus; file_type?: FileType; file_types?: FileType[]; access_level?: AccessLevel; created_from?: Date; created_to?: Date; sort_by?: DocumentSortField; sort_order?: SortOrder }
+export class DocumentCodeConflictError extends ConflictError {
+  constructor() { super("Mã tài liệu đã tồn tại"); }
+}
+
+export const submissionOnlyStatuses = ["PENDING_REVIEW", "REJECTED", "WITHDRAWN"] as const;
+
+export interface SubmissionFilters { query?: string; department_id?: string; sender?: string }
+export interface SubmissionList {
+  documents: DocumentRecord[];
+  total: number;
+  counts?: Partial<Record<DocumentStatus | "ALL", number>>;
+}
+
 export interface DocumentRepository {
-  ensureIndexes(): Promise<void>; list(filter: DocumentListFilter, accessFilter: Record<string, unknown>): Promise<{ documents: DocumentRecord[]; total: number }>;
+  ensureIndexes(): Promise<void>; list(filter: DocumentListFilter, accessFilter: Record<string, unknown>, ownerId?: string): Promise<{ documents: DocumentRecord[]; total: number }>;
   findById(id: string): Promise<DocumentRecord | null>; findByCode(code: string): Promise<DocumentRecord | null>; create(record: Omit<DocumentRecord, "id">): Promise<DocumentRecord>;
   update(id: string, values: Partial<DocumentRecord>): Promise<DocumentRecord | null>; softDelete(id: string, actor: string): Promise<DocumentRecord | null>;
   retryFailed(id: string): Promise<DocumentRecord | null>; completeCleanup(id: string): Promise<void>;
   failCleanup(id: string, error: { code: string; message: string }): Promise<void>; cleanupResources(id: string): Promise<void>;
   replaceFileVersion?(previous: DocumentRecord, replacement: DocumentFileReplacement): Promise<DocumentRecord | null>;
-  listSubmissions?(ownerId: string | undefined, page: number, limit: number, readable?: Record<string, unknown>, status?: DocumentStatus): Promise<{ documents: DocumentRecord[]; total: number }>;
+  listSubmissions?(ownerId: string | undefined, page: number, limit: number, readable?: Record<string, unknown>, status?: DocumentStatus, filters?: SubmissionFilters): Promise<SubmissionList>;
   updateSubmission?(previous: DocumentRecord, values: Partial<DocumentRecord>): Promise<DocumentRecord | null>;
 }
 export interface RecentlyOpenedRepository {

@@ -27,15 +27,15 @@ export function decodeMultipartFilename(value: string): string {
   return decoded.normalize("NFC");
 }
 
-export function createDocumentRouter(auth: AuthService, service: DocumentService, maxUploadBytes: number, processingRepository?: import("../../domain/processing/types").ProcessingRepository, processingQueue?: ProcessingQueue, documentPreview?: DocumentPreviewProvider, sourceReading?: SourceDocumentReadingService): Router { const router = Router(); const logged = authenticate(auth); const admin = [logged, requireAdmin(auth)]; const receiveFile = multer({ storage: multer.diskStorage({ destination: os.tmpdir(), filename: (_req, _file, callback) => callback(null, `document-upload-${crypto.randomUUID()}`) }), limits: { fileSize: maxUploadBytes, files: 1, fields: 20, parts: 21 }, fileFilter: (_req, file, callback) => { const allowed = ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]; if (!allowed.includes(file.mimetype) && !(["text/plain", "text/markdown", "text/x-markdown", "application/octet-stream"].includes(file.mimetype) && /\.(?:txt|md)$/iu.test(file.originalname))) return callback(new UnsupportedMediaTypeError()); callback(null, true); } }).single("file"); const multipart = ((req, res, next) => { if (!req.is("multipart/form-data")) return next(new ValidationError("multipart/form-data is required")); receiveFile(req, res, (error) => { if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return next(new PayloadTooLargeError()); if (error) return next(error); next(); }); }) as import("express").RequestHandler;
+export function createDocumentRouter(auth: AuthService, service: DocumentService, maxUploadBytes: number, processingRepository?: import("../../domain/processing/types").ProcessingRepository, processingQueue?: ProcessingQueue, documentPreview?: DocumentPreviewProvider, sourceReading?: SourceDocumentReadingService): Router { const router = Router(); const logged = authenticate(auth); const admin = [logged, requireAdmin(auth)]; const receiveFile = multer({ storage: multer.diskStorage({ destination: os.tmpdir(), filename: (_req, _file, callback) => callback(null, `document-upload-${crypto.randomUUID()}`) }), limits: { fileSize: maxUploadBytes, files: 1, fields: 20, fieldSize: 16 * 1024, parts: 21 }, fileFilter: (_req, file, callback) => { const allowed = ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]; if (!allowed.includes(file.mimetype) && !(["text/plain", "text/markdown", "text/x-markdown", "application/octet-stream"].includes(file.mimetype) && /\.(?:txt|md)$/iu.test(file.originalname))) return callback(new UnsupportedMediaTypeError()); callback(null, true); } }).single("file"); const multipart = ((req, res, next) => { if (!req.is("multipart/form-data")) return next(new ValidationError("multipart/form-data is required")); receiveFile(req, res, (error) => { if (error instanceof multer.MulterError) { if (error.code === "LIMIT_FILE_SIZE") return next(new PayloadTooLargeError("Tệp vượt giới hạn " + maxUploadBytes + " byte")); return next(new ValidationError("Thông tin gửi kèm tệp không hợp lệ hoặc vượt giới hạn")); } if (error) return next(error); next(); }); }) as import("express").RequestHandler;
   router.get("/upload-limits", logged, (_req, res) => { res.json({data: {max_bytes: maxUploadBytes}}); });
   const id = (req: Request) => (req.params as { documentId: string }).documentId;
   const submissionLimiter = rateLimit({ windowMs: 15 * 60_000, limit: env.SUBMISSION_RATE_LIMIT_PER_15_MINUTES, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.currentUser!.id, handler: (_req, _res, next) => next(new TooManyRequestsError("Bạn đã gửi nhiều tài liệu; hãy thử lại sau")) });
   router.get("/document-submissions", logged, validate("query", schemas.listSubmissions), async (req, res, next) => {
     try {
-      const { page, limit, status } = req.validated as import("zod").infer<typeof schemas.listSubmissions>;
-      const result = await service.submissions(page, limit, req.currentUser!, status);
-      res.setHeader("Cache-Control", "private, no-store").json({ data: result.documents.map(d => toDocumentDto(d, req.currentUser!.role === "ADMIN", true)), meta: { page, limit, total: result.total, total_pages: Math.ceil(result.total / limit) } });
+      const { page, limit, status, ...filters } = req.validated as import("zod").infer<typeof schemas.listSubmissions>;
+      const result = await service.submissions(page, limit, req.currentUser!, status, filters);
+      res.setHeader("Cache-Control", "private, no-store").json({ data: result.documents.map(d => ({ ...toDocumentDto(d, req.currentUser!.role === "ADMIN", true), ...(req.currentUser!.role === "ADMIN" ? { submitter_name: result.names[d.created_by] ?? null } : {}) })), meta: { page, limit, total: result.total, total_pages: Math.ceil(result.total / limit), ...(result.counts ? { status_counts: result.counts } : {}) } });
     } catch (error) { next(error); }
   });
   router.post("/document-submissions", logged, submissionLimiter, validate("query", schemas.emptyQuery), multipart, async (req, res, next) => {
@@ -52,6 +52,13 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
     try {
       const { document, content } = await service.downloadSubmission(id(req), req.currentUser!);
       res.type(document.mime_type).setHeader("Cache-Control", "private, no-store").setHeader("X-Content-Type-Options", "nosniff").setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(document.original_file_name)}`).send(content);
+    } catch (error) { next(error); }
+  });
+  router.get("/document-submissions/:documentId/preview", ...admin, validate("params", schemas.documentId), validate("query", schemas.emptyQuery), async (req, res, next) => {
+    try {
+      if (!documentPreview?.renderSubmission) throw new DependencyUnavailableError("Chưa bật xem trước bản gửi");
+      const { content, mimeType } = await documentPreview.renderSubmission(id(req), req.currentUser!);
+      res.type(mimeType).setHeader("Cache-Control", "private, no-store").setHeader("X-Content-Type-Options", "nosniff").send(content);
     } catch (error) { next(error); }
   });
   router.patch("/document-submissions/:documentId", logged, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), validate("body", schemas.editSubmission), async (req, res, next) => {
@@ -78,13 +85,13 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
   router.get("/documents/recent", logged, validate("query", schemas.recentlyOpened), async (req, res, next) => { try { const { limit } = req.validated as { limit: number }; const rows = await service.listRecentlyOpened(limit, req.currentUser!); res.json({ data: rows.map((row) => ({ ...toDocumentDto(row.document, req.currentUser?.role === "ADMIN"), recently_opened_at: row.opened_at.toISOString() })) }); } catch (e) { next(e); } });
   router.get("/documents/bookmarks", logged, validate("query", schemas.recentlyOpened), async (req, res, next) => { try { const { limit } = req.validated as { limit: number }; const rows = await service.listBookmarks(limit, req.currentUser!); res.json({ data: rows.map((row) => ({ ...toDocumentDto(row.document, req.currentUser?.role === "ADMIN"), bookmarked_at: row.bookmarked_at.toISOString() })) }); } catch (e) { next(e); } });
   router.post("/documents", ...admin, multipart, async (req, res, next) => { try { if (!req.file) throw new ValidationError("file is required"); const parsed = adminDocumentUpload.safeParse(req.body); if (!parsed.success) throw new ValidationError("Request validation failed", parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))); const b = parsed.data; const d = await service.upload({ temporary_path: req.file.path, mime_type: req.file.mimetype, original_file_name: decodeMultipartFilename(req.file.originalname), ...b }, req.currentUser!); res.status(201).json({ data: toDocumentDto(d, true) }); } catch (e) { next(e); } finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }).catch(() => undefined); } });
-  router.get("/documents/:documentId/versions/compare", ...admin, validate("params", schemas.documentId), validate("query", schemas.compareVersions), async (req, res, next) => {
+  router.get("/documents/:documentId/versions/compare", logged, validate("params", schemas.documentId), validate("query", schemas.compareVersions), async (req, res, next) => {
     try {
       const { from, to } = req.validated as { from: number; to: number };
       res.setHeader("Cache-Control", "private, no-store").json({ data: await service.compareVersions(id(req), from, to, req.currentUser!) });
     } catch (error) { next(error); }
   });
-  router.get("/documents/:documentId/versions", ...admin, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), async (req, res, next) => {
+  router.get("/documents/:documentId/versions", logged, validate("query", schemas.emptyQuery), validate("params", schemas.documentId), async (req, res, next) => {
     try { res.setHeader("Cache-Control", "private, no-store").json({ data: await service.fileVersions(id(req), req.currentUser!) }); } catch (error) { next(error); }
   });
   router.get("/documents/:documentId/versions/:fileRevision/download", ...admin, validate("query", schemas.emptyQuery), validate("params", schemas.documentFileRevision), async (req, res, next) => {
@@ -103,6 +110,10 @@ export function createDocumentRouter(auth: AuthService, service: DocumentService
       res.status(202).json({ data: toDocumentDto(document, true) });
     } catch (error) { next(error); }
     finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }).catch(() => undefined); }
+  });
+  router.get("/documents/:documentId/file-metadata", logged, validate("params", schemas.documentId), validate("query", schemas.emptyQuery), async (req, res, next) => {
+    try { res.setHeader("Cache-Control", "private, no-store").json({ data: await service.fileMetadata(id(req), req.currentUser!) }); }
+    catch (error) { next(error); }
   });
   router.get("/documents/:documentId", logged, validate("params", schemas.documentId), async (req, res, next) => { try { res.json({ data: toDocumentDto(await service.get(id(req), req.currentUser!), req.currentUser?.role === "ADMIN") }); } catch (e) { next(e); } });
   router.post("/documents/:documentId/open", logged, validate("params", schemas.documentId), async (req, res, next) => { try { await service.recordOpen(id(req), req.currentUser!); res.status(204).send(); } catch (e) { next(e); } });

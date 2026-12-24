@@ -47,12 +47,15 @@ export function PageHeader({title, count, children}: {title: string; count?: num
 }
 
 export default function WorkspaceLayout({ title, count, sidebarAction, children, activePath, hideTitle, headerContent, pageActions, admin = false }: WorkspaceLayoutProps & { admin?: boolean }) {
-  const onAsk = activePath === "/ask" || activePath === "/admin/ask";
-  const [compact, setCompact] = useState(onAsk);
+  const [compact, setCompact] = useState(false);
   useEffect(() => {
-    if (onAsk) { setCompact(true); return; }
-    try { setCompact(localStorage.getItem("compact-navigation") === "1"); } catch { /* Optional */ }
-  }, [onAsk]);
+    const restore = () => {
+      try { setCompact(localStorage.getItem("compact-navigation") === "1"); } catch { /* Optional */ }
+    };
+    restore();
+    window.addEventListener("storage", restore);
+    return () => window.removeEventListener("storage", restore);
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -96,7 +99,6 @@ export default function WorkspaceLayout({ title, count, sidebarAction, children,
       <button type="button" className="toggle-navigation" aria-controls="workspace-navigation" aria-expanded={!compact}
         title={compact ? "Mở rộng menu" : "Thu gọn menu"} onClick={() => {
           setCompact(!compact);
-          if (onAsk) return;
           try { localStorage.setItem("compact-navigation", compact ? "0" : "1"); } catch { /* Optional */ }
         }}>
         <AnimatedIcon name="list" size={18} /><span>{compact ? "Mở rộng menu" : "Thu gọn menu"}</span>

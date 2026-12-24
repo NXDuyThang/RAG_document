@@ -4,7 +4,7 @@ import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
 import { promisify } from "util";
-import { ConflictError, DependencyUnavailableError, PayloadTooLargeError, UnsupportedMediaTypeError } from "../../common/errors/httpErrors";
+import { ConflictError, ForbiddenError, DependencyUnavailableError, PayloadTooLargeError, UnsupportedMediaTypeError } from "../../common/errors/httpErrors";
 import type { UserRecord } from "../auth/types";
 import type { DocumentService } from "./DocumentService";
 import type { DocumentRecord } from "./types";
@@ -31,6 +31,7 @@ export interface PdfRenditionConverter {
 }
 
 export interface DocumentPreviewProvider {
+  renderSubmission?(documentId: string, actor: UserRecord): Promise<{ content: Buffer; mimeType: string }>;
   render(documentId: string, actor: UserRecord): Promise<{ document: DocumentRecord; content: Buffer }>;
 }
 
@@ -100,6 +101,14 @@ export class DocumentPreviewService implements DocumentPreviewProvider {
   private cached?: { key: string; value: Promise<Buffer> };
   constructor(private readonly documents: DocumentService, private readonly converter: PdfRenditionConverter) {}
 
+  async renderSubmission(documentId: string, actor: UserRecord) {
+    if (actor.role !== "ADMIN") throw new ForbiddenError();
+    const { document, content } = await this.documents.downloadSubmission(documentId, actor);
+    const text = document.file_type === "TXT" || document.file_type === "MD";
+    const preview = document.file_type === "PDF" ? content : text ? content.subarray(0, 64 * 1024) : await this.converter.convert(content, document.file_type);
+    await this.documents.assertSubmissionReviewer(documentId, actor, document.storage_key);
+    return { content: preview, mimeType: text ? "text/plain; charset=utf-8" : "application/pdf" };
+  }
   async render(documentId: string, actor: UserRecord) {
     actor = { ...actor };
     const metadata = await this.documents.assertReadingAccess(documentId, actor);

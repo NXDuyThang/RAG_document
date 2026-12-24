@@ -1,4 +1,4 @@
-import { documentReadingLinks, linkedReadingHtml, pdfReadingMatches, pdfHighlightMatches, safePdfReadingLink } from "../../../web/src/components/pdfReadingLinks";
+import { citationTextRange, documentReadingLinks, linkedReadingHtml, pdfReadingMatches, pdfHighlightMatches, safePdfReadingLink } from "../../../web/src/components/pdfReadingLinks";
 const target = { href: "/documents/64c000000000000000000001", label: "Quy trình", matchText: "Quy trình 01" };
 test("matches confirmed links across PDF spans, whitespace and line breaks with source offsets", () => {
   const text = "Xem QUY\nTRÌNH 01 để biết chi tiết. Quy trình 01.";
@@ -34,4 +34,12 @@ test("relation notes, incoming relations and inaccessible targets never create i
   expect(documentReadingLinks([{ relation: { source_document_id: id }, targetDocument }], source, "/documents")).toEqual([]);
   expect(documentReadingLinks([{ relation, targetDocument: { ...targetDocument, id: source } }], source, "/documents")).toEqual([]);
   expect(documentReadingLinks([{ relation, targetDocument: null }], source, "/documents")).toEqual([]);
+});
+
+test("highlights one contiguous passage across spans and ignores ambiguous repeats", () => {
+  const source = "Ngày hiệu lực. Chữ ở logo. Các bước\n xử lý hồ sơ đầy đủ.";
+  const result = citationTextRange(source, "Các bước xử lý hồ sơ đầy đủ");
+  expect(result && source.slice(result.start, result.end)).toBe("Các bước\n xử lý hồ sơ đầy đủ");
+  expect(citationTextRange(source + source, "Các bước xử lý hồ sơ đầy đủ")).toBeUndefined();
+  expect(citationTextRange(source, "Ngày xử lý")).toBeUndefined();
 });

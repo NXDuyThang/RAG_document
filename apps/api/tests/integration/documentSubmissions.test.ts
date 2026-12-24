@@ -20,7 +20,7 @@ class Submissions extends VersionDocuments {
     const created = { ...record, id: new ObjectId().toHexString() }; this.records.push(created); return created;
   }
   async list(filter?: DocumentListFilter, access?: Record<string, unknown>) {
-    const matches = this.records.filter(r => !r.deleted_at && (!access?.status || r.status === access.status) && (!filter?.status || r.status === filter.status));
+    const matches = this.records.filter(r => !r.deleted_at && !["PENDING_REVIEW", "REJECTED", "WITHDRAWN"].includes(r.status) && (!access?.status || r.status === access.status) && (!filter?.status || r.status === filter.status));
     return { documents: matches, total: matches.length };
   }
   async listSubmissions(owner: string | undefined, page: number, limit: number, _readable?: Record<string, unknown>, status?: DocumentRecord["status"]) {
@@ -71,7 +71,7 @@ async function rejectedFixture() {
 test("owner edits and resubmits rejected document, preserving review history and identity without processing", async () => {
   const f = await rejectedFixture(); const original = f.documents.records[0]!.storage_key;
   expect((await f.resend(f.userToken, f.d.updated_at, "   ")).status).toBe(400);
-  const r = await f.resend(); expect(r.status).toBe(200); expect(r.body.data.id).toBe(f.d.id);
+  const r = await f.resend(); expect(r.status).toBe(200); expect(r.body.data.id).toBe(f.d.id); expect(r.body.data.document_code).toBe(f.d.document_code);
   expect(r.body.data.status).toBe("PENDING_REVIEW"); expect(r.body.data.version).toBe("v1");
   expect(r.body.data.review_reason).toBeNull(); expect(r.body.data.submission_history.map((e: {action:string})=>e.action)).toEqual(["REJECTED", "RESUBMITTED"]);
   expect(r.body.data.submission_history[0].reason).toBe("Bổ sung thông tin");
@@ -242,9 +242,9 @@ test("oversized uploads, spoofed actor/status and inactive master metadata are r
   expect(f.files.size).toBe(0);
 });
 
-test("requires all four metadata fields for a new submission and rejects a whitespace-only code", async () => {
+test("requires metadata fields and generates the code when omitted", async () => {
   const f = await fixture();
-  const required = { title: "Synthetic document", document_code: "SUB01", category_id: category, department_id: department };
+  const required = { title: "Synthetic document", category_id: category, department_id: department };
   const submit = (fields: Record<string, string>) => request(f.app).post("/api/v1/document-submissions")
     .set("authorization", `Bearer ${f.userToken}`).field(fields).field("access_level", "PUBLIC")
     .attach("file", content, { filename: "demo.pdf", contentType: "application/pdf" });
@@ -256,6 +256,9 @@ test("requires all four metadata fields for a new submission and rejects a white
   }
   expect((await submit({ ...required, document_code: "   " })).status).toBe(400);
   expect(f.storage.save).not.toHaveBeenCalled();
+  const created = await submit(required);
+  expect(created.status).toBe(201);
+  expect(created.body.data.document_code).toMatch(/^DEMO-\d{8}-\d{6}-\d{3}$/u);
 });
 
 test("a session revoked during storage I/O cannot commit a submission and the new file is cleaned", async () => {

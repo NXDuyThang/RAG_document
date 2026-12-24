@@ -11,6 +11,8 @@ import SourceDocumentReader from "../../../components/SourceDocumentReader";
 import AnimatedIcon from "../../../components/AnimatedIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import UserLayout from "../../../components/UserLayout";
+import DocumentFileVersions from "../../../components/DocumentFileVersions";
+import DocumentFileMetadata from "../../../components/DocumentFileMetadata";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../components/StructuredDocumentPresentation";
 import { buildReadingElements, documentReaderBlockStyle, lamHaiReadingEmphasis } from "../../../components/documentReadingLayout";
@@ -108,7 +110,7 @@ export default function DocumentDetailPage() {
   const [rawText, setRawText] = useState<string>("");
   const [structuredDoc, setStructuredDoc] = useState<any>(null);
   const [documentHighlight, setDocumentHighlight] = useState("");
-  const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc));
+  const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT", doc?.version);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
@@ -209,13 +211,13 @@ export default function DocumentDetailPage() {
     if (relations.length === 0) return <p className="document-relations-empty">Chưa có liên kết tài liệu.</p>;
 
     return <div className={compact ? "document-relation-list document-relation-list--compact" : "document-relation-list"}>
-      {relations.map(({ relation, targetDocument, targetAccessDenied }) => {
+      {relations.filter(item => !item.targetAccessDenied).map(({ relation, targetDocument }) => {
         const destination = relationDestination(relation, targetDocument);
         const relationLabel = relationLabels[relation.relation_type] ?? relation.relation_type;
-        const preview = targetAccessDenied ? "Tài liệu này yêu cầu quyền truy cập." : targetDocument?.description || relation.note || (destination.externalUrl ? "Tài liệu công khai trên Internet." : "Mở trang View Document của tài liệu này.");
+        const preview = targetDocument?.description || relation.note || (destination.externalUrl ? "Tài liệu công khai trên Internet." : "Mở trang View Document của tài liệu này.");
         const content = <>
           <span className="document-relation-kind">{relationLabel} {destination.isIncoming ? "←" : "→"}</span>
-          <strong>{targetAccessDenied ? "Tài liệu yêu cầu quyền truy cập" : destination.title}</strong>
+          <strong>{destination.title}</strong>
           {targetDocument?.document_code && <small>{targetDocument.document_code}</small>}
           <span className="document-relation-preview" role="tooltip">{preview}</span>
         </>;
@@ -303,6 +305,7 @@ export default function DocumentDetailPage() {
       reflow
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
+      focusPage={searchNavigation.activeItem?.pageNumber ?? undefined}
       containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, textAlign: "left" }}
       renderPages={renderPages}
     />;
@@ -313,7 +316,7 @@ export default function DocumentDetailPage() {
     const fallback = renderStructuredContent();
     if (!doc || !["PDF", "DOC", "DOCX"].includes(doc.file_type)) return fallback;
     const links = documentReadingLinks(relations, documentId, "/documents");
-    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} sourceVersion={doc.version ?? doc.updated_at} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
+    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} sourceVersion={doc.version ?? doc.updated_at} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} citation={searchNavigation.activeItem?.citation} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
   }
 
   if (embedded) {
@@ -329,6 +332,7 @@ export default function DocumentDetailPage() {
       <DocumentToolbar back="/documents" doc={doc} busy={busy} download={() => { if (doc) void download(doc.id, doc.original_file_name); }}>
         {doc && <>
           <DocumentBookmarkButton documentId={doc.id} title={doc.title} bookmarked={bookmarks.bookmarkedIds.has(doc.id)} busy={bookmarks.busyId === doc.id} onToggle={bookmarks.toggle} />
+          <DocumentFileVersions key={doc.id + ":" + doc.updated_at} document={doc} apiBase={apiBase} token={token} />
           <DocumentShareDialog apiBase={apiBase} documentId={doc.id} token={token} canCreatePublic={false} />
         </>}
       </DocumentToolbar>
@@ -343,14 +347,8 @@ export default function DocumentDetailPage() {
                 <DocumentProcessingStatus status={doc.status} />
               </div>
               <h1>{doc.title}</h1>
-              {viewMode === "TEXT" ? <details className="hub-meta">
-                <summary>Thông tin và thời hạn</summary>
-                {doc.description && <p>{doc.description}</p>}
-                <ValidityBadge period={doc.validity} detail />
-              </details> : <>
-                {doc.description && <p>{doc.description}</p>}
-                <ValidityBadge period={doc.validity} detail />
-              </>}
+              {doc.description && (viewMode === "TEXT" ? <details className="hub-meta"><summary>Mô tả tài liệu</summary><p>{doc.description}</p></details> : <p>{doc.description}</p>)}
+              <ValidityBadge period={doc.validity} detail />
             </header>
 
             <DocumentModes value={viewMode} change={setViewMode} ready={doc.status === "READY"}
@@ -364,12 +362,13 @@ export default function DocumentDetailPage() {
                 <div><dt>Kích thước</dt><dd>{formatBytes(doc.file_size)}</dd></div>
                 <div><dt>Phạm vi truy cập</dt><dd>{accessLevelLabels[doc.access_level] ?? doc.access_level}</dd></div>
                 <div><dt>Cập nhật</dt><dd>{formatDate(doc.updated_at)}</dd></div>
+                <DocumentFileMetadata key={doc.id + ":" + doc.updated_at} apiBase={apiBase} id={doc.id} token={token} />
               </dl>
-              <section className="document-related-section">
+              {relations.some(item => !item.targetAccessDenied && (item.targetDocument || item.relation.target_url)) && <section className="document-related-section">
                 <h2>Liên kết tài liệu</h2>
                 <p>Di chuột hoặc dùng phím Tab để xem trước; chọn để mở tài liệu đích.</p>
                 {renderRelations()}
-              </section>
+              </section>}
             </div> : viewMode === "AUDIO" ? (
               <div role="tabpanel" aria-labelledby={"doc-mode-" + viewMode}><DocumentAudioPlayer apiBase={apiBase} documentId={doc.id} title={doc.title} token={token} /></div>
             ) : viewMode === "SUMMARY" ? (
@@ -385,7 +384,7 @@ export default function DocumentDetailPage() {
                     </DocumentContentSearch>
                   )}
                 </div>
-                {relations.length > 0 && <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
+                {relations.some(item => !item.targetAccessDenied && (item.targetDocument || item.relation.target_url)) && <aside className="document-relation-rail" aria-label="Tài liệu liên quan">
                   <strong>Tài liệu liên quan</strong>
                   {renderRelations(true)}
                 </aside>}

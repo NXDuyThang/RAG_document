@@ -12,11 +12,12 @@ interface StructuredDocumentSheetViewProps {
   reflow?: boolean;
   pages: StructuredPageDto[];
   activeElementIds?: string[];
+  focusPage?: number;
   containerStyle: CSSProperties;
   renderPages: (pages: StructuredPageDto[], lamHaiReading: boolean) => ReactNode;
 }
 
-export default function StructuredDocumentSheetView({ pages, activeElementIds = [], containerStyle, renderPages, reflow = false, fileType, documentCode }: StructuredDocumentSheetViewProps) {
+export default function StructuredDocumentSheetView({ pages, activeElementIds = [], focusPage, containerStyle, renderPages, reflow = false, fileType, documentCode }: StructuredDocumentSheetViewProps) {
   const sheets = useMemo(() => getStructuredSpreadsheetSheets(pages), [pages]);
   const [selectedPageNumber, setSelectedPageNumber] = useState<number | null>(sheets[0]?.pageNumber ?? null);
   const visiblePages = selectStructuredPages(pages, selectedPageNumber);
@@ -36,7 +37,8 @@ export default function StructuredDocumentSheetView({ pages, activeElementIds = 
       ? sheets.find(({ page }) => page.elements.some((element) => activeElementIds.includes(element.id)))
       : undefined;
     if (matchingSheet) setSelectedPageNumber(matchingSheet.pageNumber);
-  }, [activeElementIds, sheets]);
+    else if (focusPage && sheets.some(sheet => sheet.pageNumber === focusPage)) setSelectedPageNumber(focusPage);
+  }, [activeElementIds, focusPage, sheets]);
 
   return <div data-search-document-content className={reflow ? readingClass : undefined} style={containerStyle}>
     {reflow && !lamHaiReading && <><div className="document-reading-toolbar"><div><span className="document-reading-eyebrow">Nội dung đã xử lý</span><strong>{continuous ? "Nội dung tài liệu" : "Bản đọc có cấu trúc"}</strong></div><span>{pages.length} {sheets.length ? "sheet" : "trang nguồn"}</span></div>

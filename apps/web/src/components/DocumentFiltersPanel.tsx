@@ -93,7 +93,7 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
         {searchContent && draft.query.trim()
           ? <select aria-label="Sắp xếp kết quả tìm kiếm" value="relevance" disabled><option value="relevance">Theo độ liên quan</option></select>
           : <select aria-label="Sắp xếp tài liệu" value={`${draft.sortBy}:${draft.sortOrder}`} disabled={Boolean(draft.personalView)} onChange={event => setSort(event.target.value)}>
-            <option value="created_at:desc">Mới tạo trước</option><option value="title:asc">Tên A → Z</option><option value="title:desc">Tên Z → A</option>
+            <option value="updated_at:desc">Cập nhật mới nhất</option><option value="updated_at:asc">Cập nhật cũ nhất</option><option value="created_at:desc">Mới tạo trước</option><option value="title:asc">Tên A → Z</option><option value="title:desc">Tên Z → A</option>
           </select>}
       </label>
       <div className="document-filter-toolbar">

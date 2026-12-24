@@ -70,13 +70,13 @@ test.each([{ content: Buffer.from("bad content") }, { name: "replacement.docx" }
 test("enforces existing upload size limit", async () => {
   const f = await documentVersionFixture(); expect((await f.upload({ content: Buffer.alloc(1001) })).status).toBe(413); expect(f.storage.save).not.toHaveBeenCalled();
 });
-test("requires authentication and admin for upload/history/download", async () => {
+test("requires authentication for history, and Admin for upload and archived downloads", async () => {
   const f = await documentVersionFixture();
   expect((await request(f.app).post(`/api/v1/documents/${versionDocumentId}/versions`)).status).toBe(401);
   expect((await f.upload({ token: f.userToken })).status).toBe(403);
   for (const path of ["versions", "versions/0/download"]) {
     expect((await request(f.app).get(`/api/v1/documents/${versionDocumentId}/${path}`)).status).toBe(401);
-    expect((await request(f.app).get(`/api/v1/documents/${versionDocumentId}/${path}`).set("authorization", `Bearer ${f.userToken}`)).status).toBe(403);
+    expect((await request(f.app).get(`/api/v1/documents/${versionDocumentId}/${path}`).set("authorization", `Bearer ${f.userToken}`)).status).toBe(path === "versions" ? 200 : 403);
   }
   expect(f.storage.save).not.toHaveBeenCalled();
 });
@@ -121,4 +121,23 @@ test("failed archived-file cleanup retains the tombstone and file keys for retry
   expect(tombstone).toMatchObject({ cleanup_pending: true, cleanup_error: { code: "CLEANUP_FAILED" } });
   expect(tombstone?.file_versions?.[0]?.storage_key).toBe("old-key");
   expect(f.files.has("old-key")).toBe(true);
+});
+
+test("diff enforces the current ACL and each archived revision ACL", async () => {
+  const f = await documentVersionFixture();
+  f.original.allowed_user_ids = [];
+  expect((await f.upload({ name: "new.txt", mime: "text/plain", content: Buffer.from("New fixture line") })).status).toBe(202);
+  f.original.status = "READY";
+  f.original.access_level = "PUBLIC";
+  const versions = "/api/v1/documents/" + versionDocumentId + "/versions";
+  const history = await request(f.app).get(versions).set("authorization", "Bearer " + f.userToken);
+  expect(history.body.data.map((file: { revision: number }) => file.revision)).toEqual([1]);
+  const path = versions + "/compare?from=0&to=1";
+  const read = jest.spyOn(f.storage, "read");
+  expect((await request(f.app).get(path).set("authorization", "Bearer " + f.userToken)).status).toBe(404);
+  expect(read).not.toHaveBeenCalled();
+  f.original.file_versions![0]!.archived_access!.allowed_user_ids = [f.user.id];
+  expect((await request(f.app).get(path).set("authorization", "Bearer " + f.userToken)).status).toBe(200);
+  f.original.access_level = "RESTRICTED";
+  expect((await request(f.app).get(path).set("authorization", "Bearer " + f.userToken)).status).toBe(404);
 });

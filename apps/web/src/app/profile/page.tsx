@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { DEFAULT_NKS_PROFILE_IMAGE_MAX_BYTES } from "@document-rag/contracts";
 import { ACCOUNT_PROFILE_STORAGE_KEY, type AccountProfile } from "../../components/AccountIdentity";
 import AdminLayout from "../../components/AdminLayout";
+import ProfileDocuments from "../../components/ProfileDocuments";
 import ProfileImageEditor from "../../components/ProfileImageEditor";
 import UserLayout from "../../components/UserLayout";
 import { canSubmitPasswordChange, generateStrongPassword, removePasswordWhitespace } from "../../components/passwordGenerator";
@@ -143,6 +144,7 @@ export default function ProfilePage() {
   }
 
   const content = <div className="account-profile-page">
+    <ProfileDocuments apiBase={apiBase} admin={role === "ADMIN"} />
     <section className="account-profile-card">
       <div className="account-profile-hero">
         <div className="account-profile-avatar">

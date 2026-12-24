@@ -11,11 +11,11 @@ const PaginatedPdfViewer = dynamic(() => import("./PaginatedPdfViewer"), { ssr: 
 interface Props {
   apiBase: string; documentId: string; token: string; title: string;
   revision?: number; sourceVersion?: string; fallback: ReactNode; embedded?: boolean; hasText?: boolean;
-  links?: PdfReadingLink[]; highlight?: string; sourcePages?: StructuredPageDto[]; focusPage?: number;
+  links?: PdfReadingLink[]; highlight?: string; citation?: string; sourcePages?: StructuredPageDto[]; focusPage?: number;
 }
 
 /** Physical source pages, independent of the text/chunks used by RAG. */
-export default function SourceDocumentReader({ apiBase, documentId, token, title, revision = 0, sourceVersion = "", fallback, hasText, embedded, links = [], highlight = "", sourcePages = [], focusPage }: Props) {
+export default function SourceDocumentReader({ apiBase, documentId, token, title, revision = 0, sourceVersion = "", fallback, hasText, embedded, links = [], highlight = "", citation, sourcePages = [], focusPage }: Props) {
   const [nativeUrl, setNativeUrl] = useState("");
   const [nativeKey, setNativeKey] = useState("");
   const [selection, setSelection] = useState<{ key: string; reading: boolean }>();
@@ -64,7 +64,7 @@ export default function SourceDocumentReader({ apiBase, documentId, token, title
     {reading ? fallback : <section data-search-document-content className={`source-paged-reader${embedded ? " source-paged-reader-embedded" : ""}`} aria-label={`Nội dung ${title}`}>
     <div className="source-word-toolbar"><span>Nội dung tài liệu</span></div>
     {destinations.length > 0 && <nav className="pdf-reading-relations" aria-label="Liên kết đã gắn trong tài liệu">{destinations.map((link, index) => <a key={`${link.href}:${index}`} href={link.href} target={link.external ? "_blank" : undefined} rel={link.external ? "noopener noreferrer" : undefined}>{link.label}</a>)}</nav>}
-    <PaginatedPdfViewer key={key} data={result.pdf} title={title} links={links} highlight={highlight} sourceIds={Object.fromEntries(sourcePages.map(page => [page.pageNumber, page.elements.flatMap(element => [element.id, ...(element.source_element_ids ?? [])])]))} focusPage={focusPage} onError={() => setNativeKey(key)} />
+    <PaginatedPdfViewer key={key} data={result.pdf} title={title} links={links} highlight={highlight} citation={citation} sourceIds={Object.fromEntries(sourcePages.map(page => [page.pageNumber, page.elements.flatMap(element => [element.id, ...(element.source_element_ids ?? [])])]))} focusPage={focusPage} onError={() => setNativeKey(key)} />
     </section>}
   </>;
 }

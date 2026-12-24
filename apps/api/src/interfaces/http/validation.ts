@@ -5,7 +5,6 @@ import { ValidationError } from "../../common/errors/AppError";
 import { env } from "../../config/env";
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid ObjectId");
-const requiredDocumentCode = z.string().trim().min(1).max(100);
 const username = z.string().trim().toLowerCase().min(3).max(64).regex(/^[a-z0-9._-]+$/);
 const password = z.string().min(8).max(128);
 const loginIdentifier = z.string().trim().toLowerCase().min(3).max(254).regex(/^\S+$/);
@@ -147,7 +146,7 @@ export const schemas = {
   publicShareToken: z.object({ shareToken: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/u, "Invalid public share token") }),
   publicShareMedia: z.object({ shareToken: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/u, "Invalid public share token"), mediaRef: z.string().regex(/^(?:docx-[A-Za-z0-9_-]+|pdf-page-[1-9]\d{0,5})$/u).max(500) }),
   publicShareOptions: z.strictObject({ approve_publication: z.literal(true), expected_updated_at: z.iso.datetime(), expected_share_id: objectId.optional(), allow_download: z.boolean().default(false), allow_original_view: z.boolean().optional(), allow_audio: z.boolean().default(false), allow_audio_download: z.boolean().default(false), expires_at: z.coerce.date().optional() }).refine((value) => !value.allow_audio_download || value.allow_audio, { path: ["allow_audio_download"], message: "Audio download requires audio playback permission" }).refine((value) => !value.expires_at || value.expires_at.getTime() > Date.now(), { path: ["expires_at"], message: "expires_at must be in the future" }),
-  listDocuments: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), search_by: z.enum(["title", "title_or_code"]).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional(), file_types: queryFileTypes, access_level: accessLevel.optional(), created_from: z.coerce.date().optional(), created_to: z.coerce.date().optional(), sort_by: z.enum(["created_at", "title"]).default("created_at"), sort_order: z.enum(["asc", "desc"]).default("desc") })
+  listDocuments: z.strictObject({ personal_view: z.enum(["bookmarks", "following"]).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), query: z.string().trim().max(300).optional(), search_by: z.enum(["title", "title_or_code"]).optional(), department_id: objectId.optional(), category_id: objectId.optional(), status: documentStatus.optional(), file_type: fileType.optional(), file_types: queryFileTypes, access_level: accessLevel.optional(), created_from: z.coerce.date().optional(), created_to: z.coerce.date().optional(), sort_by: z.enum(["updated_at", "created_at", "title"]).default("updated_at"), sort_order: z.enum(["asc", "desc"]).default("desc") })
     .refine((value) => !value.created_from || !value.created_to || value.created_from <= value.created_to, { path: ["created_to"], message: "created_to must be on or after created_from" })
     .refine((value) => !(value.file_type && value.file_types), { path: ["file_types"], message: "Use either file_type or file_types, not both" }),
   recentlyOpened: z.strictObject({ limit: z.coerce.number().int().min(1).max(20).default(8) }),
@@ -176,11 +175,11 @@ export const schemas = {
     to: z.string().regex(/^\d{1,9}$/).transform(Number)
   }).refine(v => v.from !== v.to, "Chọn hai phiên bản khác nhau"),
   uploadDocumentVersion: z.strictObject({ version: z.string().trim().min(1).max(50), expected_updated_at: z.iso.datetime() }),
-  listSubmissions: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), status: documentStatus.optional() }),
+  listSubmissions: z.strictObject({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), status: documentStatus.optional(), query: z.string().trim().max(200).optional(), department_id: objectId.optional(), sender: z.string().trim().max(200).optional() }),
   editSubmission: z.strictObject({ expected_updated_at: z.iso.datetime(), title: z.string().trim().min(1).max(300), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), description: z.string().trim().max(2000).optional(), category_id: objectId, department_id: objectId, access_level: accessLevel }),
   reviewSubmission: z.strictObject({ expected_updated_at: z.iso.datetime(), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().trim().max(2000).optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional() }).refine(input => input.decision !== "REJECTED" || Boolean(input.reason), { message: "Cần ghi lý do từ chối", path: ["reason"] }),
   withdrawSubmission: z.strictObject({ expected_updated_at: z.iso.datetime() }),
-  uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: requiredDocumentCode, description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
+  uploadDocument: z.strictObject({ title: z.string().trim().min(1).max(300), document_code: z.string().trim().min(1).max(100).optional(), description: z.string().trim().max(2000).optional().transform(v => v === "" ? undefined : v), category_id: objectId, department_id: objectId, access_level: accessLevel, allowed_department_ids: multipartIdList, allowed_user_ids: multipartIdList, version: z.string().trim().max(50).optional().transform(v => v === "" ? undefined : v) }),
   updateDocument: z.strictObject({ validity: documentValidity.nullable().optional(), document_code: z.string().trim().max(100).optional().transform(v => v === "" ? undefined : v), title: z.string().trim().min(1).max(300).optional(), description: z.string().trim().max(2000).nullable().optional().transform(v => v === "" ? undefined : v), category_id: objectId.optional(), department_id: objectId.optional(), access_level: accessLevel.optional(), allowed_department_ids: z.array(objectId).max(100).optional(), allowed_user_ids: z.array(objectId).max(100).optional(), version: z.string().trim().max(50).nullable().optional().transform(v => v === "" ? undefined : v) }).refine((value) => Object.keys(value).length > 0, "At least one field is required"),
   updateStructuredDocument: z.strictObject({ expected_revision: z.number().int().min(0), structured_document: structuredDocument }),
   documentSpeech: z.strictObject({ text: z.string().trim().min(1).max(env.DOCUMENT_AUDIO_MAX_INPUT_CHARS), voice_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/u).optional() }),
@@ -209,7 +208,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express { interface Request { validated?: unknown } }
 }
-export const resubmitDocument = schemas.editSubmission.extend({ document_code: requiredDocumentCode });
+export const resubmitDocument = schemas.editSubmission.extend({ document_code: z.string().trim().min(1).max(100).optional() });
 
 export const adminDocumentUpload = schemas.uploadDocument.extend({
   valid_until: z.iso.date().optional()

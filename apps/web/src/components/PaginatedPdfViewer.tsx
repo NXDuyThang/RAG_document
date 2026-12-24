@@ -8,7 +8,7 @@ import type { PdfReadingLink } from "./pdfReadingLinks";
 import type { PDFPageProxy } from "pdfjs-dist";
 import { visiblePdfPage } from "./pdfPageNavigation";
 
-function SourcePage({ number, width, stage, links, highlight, sourceIds, onError }: { number: number; width: number; stage: React.RefObject<HTMLDivElement>; links: PdfReadingLink[]; highlight: string; sourceIds: string[]; onError: () => void }) {
+function SourcePage({ number, width, stage, links, highlight, citation, sourceIds, onError }: { number: number; width: number; stage: React.RefObject<HTMLDivElement>; links: PdfReadingLink[]; highlight: string; citation?: string; sourceIds: string[]; onError: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const [renderedWidth, setRenderedWidth] = useState<number>();
@@ -31,13 +31,13 @@ function SourcePage({ number, width, stage, links, highlight, sourceIds, onError
         onRenderTextLayerSuccess={textReady}
         onLoadError={onError} onRenderError={onError}
         onLoadSuccess={pageReady} />}
-      {visible && renderedWidth === width && <PdfReadingOverlay paper={paper} revision={renderedWidth} links={links} highlight={highlight} />}
+      {visible && renderedWidth === width && <PdfReadingOverlay paper={paper} revision={renderedWidth} links={links} highlight={highlight} citation={citation} />}
     </div>
     <footer>Trang {number}</footer>
   </article>;
 }
 
-export default function PaginatedPdfViewer({ data, title, onError, links = [], highlight = "", sourceIds = {}, focusPage }: { data: ArrayBuffer; title: string; onError: () => void; links?: PdfReadingLink[]; highlight?: string; sourceIds?: Record<number, string[]>; focusPage?: number }) {
+export default function PaginatedPdfViewer({ data, title, onError, links = [], highlight = "", citation, sourceIds = {}, focusPage }: { data: ArrayBuffer; title: string; onError: () => void; links?: PdfReadingLink[]; highlight?: string; citation?: string; sourceIds?: Record<number, string[]>; focusPage?: number }) {
   const frame = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null);
   const animationFrame = useRef<number>();
   const reportError = useRef(onError);
@@ -102,7 +102,7 @@ export default function PaginatedPdfViewer({ data, title, onError, links = [], h
     </div>
     <div ref={stage} className="source-pdf-stage" onScroll={trackPage}>
       {worker && <Document file={file} options={options} loading={<p role="status">Đang mở các trang tài liệu…</p>} onLoadSuccess={({ numPages }) => { setPages(numPages); setPage(1); setTarget("1"); }} onLoadError={onError}>
-        {Array.from({ length: pages }, (_, index) => <SourcePage key={index + 1} number={index + 1} width={Math.round(width * zoom)} stage={stage} links={links} highlight={highlight} sourceIds={sourceIds[index + 1] ?? []} onError={onError} />)}
+        {Array.from({ length: pages }, (_, index) => <SourcePage key={index + 1} number={index + 1} width={Math.round(width * zoom)} stage={stage} links={links} highlight={highlight} citation={focusPage === index + 1 || (!focusPage && pages === 1) ? citation : undefined} sourceIds={sourceIds[index + 1] ?? []} onError={onError} />)}
       </Document>}
     </div>
   </div>;

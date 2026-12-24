@@ -9,7 +9,11 @@ export function currentFileVersion(document: DocumentRecord): DocumentFileVersio
 }
 export function fileVersionChanges(previous: DocumentRecord, replacement: DocumentFileReplacement) {
   const { uploaded_at, uploaded_by, ...file } = replacement;
-  const archive = { ...currentFileVersion(previous), replaced_at: uploaded_at };
+  const archive: DocumentFileVersion = { ...currentFileVersion(previous), replaced_at: uploaded_at };
+  if (previous.status === "READY") {
+    const { department_id, access_level, allowed_department_ids, allowed_user_ids } = previous;
+    archive.archived_access = { department_id, access_level, allowed_department_ids, allowed_user_ids };
+  }
   const values: Partial<DocumentRecord> = { ...file, file_revision: archive.revision + 1, file_updated_at: uploaded_at, file_uploaded_by: uploaded_by,
     status: "PENDING", processing_source: "ORIGINAL", processing_recoveries: 0, content_revision: 0, chunk_count: 0,
     ai_summary_status: "PENDING", ai_summary_attempts: 0, updated_at: uploaded_at };

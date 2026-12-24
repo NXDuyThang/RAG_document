@@ -32,12 +32,12 @@ class Documents implements DocumentRepository {
     if (filter.access_level) records = records.filter((item) => item.access_level === filter.access_level);
     if (filter.created_from) records = records.filter((item) => item.created_at >= filter.created_from!);
     if (filter.created_to) records = records.filter((item) => item.created_at <= filter.created_to!);
-    const sortBy = filter.sort_by ?? "created_at";
+    const sortBy = filter.sort_by ?? "updated_at";
     const direction = filter.sort_order === "asc" ? 1 : -1;
     records.sort((left, right) => {
       const compared = sortBy === "title"
         ? left.title.localeCompare(right.title, "vi", { sensitivity: "base", numeric: true })
-        : left.created_at.getTime() - right.created_at.getTime();
+        : left[sortBy].getTime() - right[sortBy].getTime();
       return compared === 0 ? left.id.localeCompare(right.id) : compared * direction;
     });
     const total = records.length; const start = (filter.page - 1) * filter.limit;
@@ -169,7 +169,7 @@ describe("F03 document lifecycle API", () => {
   let logSpy: jest.SpyInstance; beforeEach(() => { logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined); }); afterEach(() => logSpy.mockRestore());
   it("requires upload metadata before creating a document and respects the chosen active department", async () => {
     const { app, documents, adminToken, userToken } = await fixture();
-    const required = { title: "Quy trình", document_code: "  DIRECT-TEST  ", category_id: categoryId, department_id: otherDepartmentId };
+    const required = { title: "Quy trình", category_id: categoryId, department_id: otherDepartmentId };
     const upload = (fields: Record<string, string>, token: string | null = adminToken) => {
       const submission = request(app).post("/api/v1/documents");
       if (token) submission.set("Authorization", `Bearer ${token}`);
@@ -185,7 +185,7 @@ describe("F03 document lifecycle API", () => {
     await upload(required, null).expect(401);
     await upload(required, userToken).expect(403);
     const response = await upload(required).expect(201);
-    expect(response.body.data).toMatchObject({ status: "PENDING", document_code: "DIRECT-TEST", department_id: otherDepartmentId });
+    expect(response.body.data).toMatchObject({ status: "PENDING", document_code: expect.stringMatching(/-\d{8}-\d{6}-\d{3}$/u), department_id: otherDepartmentId });
     jest.spyOn(documents, "create").mockRejectedValueOnce(new ConflictError("Duplicate document code"));
     await upload(required).expect(409);
   });
@@ -291,7 +291,7 @@ describe("F03 document lifecycle API", () => {
     expect(ascending.body.data.map((item: { id: string }) => item.id)).toEqual([second.id, first.id]);
     expect(ascending.body.meta).toEqual({ page: 1, limit: 2, total: 3, total_pages: 2 });
     expect(descending.body.data.map((item: { title: string }) => item.title)).toEqual(["Báo cáo 10", "Báo cáo 2", "Áp dụng"]);
-    expect((await request(app).get("/api/v1/documents?sort_by=updated_at").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
+    expect((await request(app).get("/api/v1/documents?sort_by=updated_at").set("Authorization", `Bearer ${userToken}`)).status).toBe(200);
     expect((await request(app).get("/api/v1/documents?sort_by=title&sort_order=sideways").set("Authorization", `Bearer ${userToken}`)).status).toBe(400);
   });
   it("ANDs filter dimensions while ORing equivalent file types inside one group", async () => {

@@ -171,7 +171,8 @@ paths:
     get:
       operationId: compareDocumentVersions
       summary: Đối chiếu hai revision khác nhau theo văn bản tệp gốc
-      x-required-roles: [ADMIN]
+      description: User cần quyền với tài liệu READY hiện tại và ACL tại thời điểm lưu từng revision; revision legacy thiếu ACL chỉ Admin đọc. Kiểm tra hai nguồn trước và sau I/O.
+      x-required-roles: [ADMIN, USER]
       parameters:
         - $ref: '#/components/parameters/DocumentId'
         - { in: query, name: from, required: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
@@ -357,11 +358,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [expected_updated_at, title, document_code, category_id, department_id, access_level]
+              required: [expected_updated_at, title, category_id, department_id, access_level]
               properties:
                 expected_updated_at: { type: string, format: date-time }
                 title: { type: string, minLength: 1, maxLength: 300 }
-                document_code: { type: string, minLength: 1, maxLength: 100, pattern: '\S' }
+                document_code: { type: string, minLength: 1, maxLength: 100, deprecated: true, description: Mã chính thức do hệ thống quản lý. }
                 description: { type: string, maxLength: 2000 }
                 category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
                 department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
@@ -1108,14 +1109,18 @@ paths:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
         - { name: status, in: query, schema: { $ref: '#/components/schemas/DocumentStatus' } }
+        - { name: query, in: query, schema: { type: string, maxLength: 200 }, description: Admin tìm mã hoặc tên. }
+        - { name: sender, in: query, schema: { type: string, maxLength: 200 }, description: Admin tìm tên hoặc tài khoản người gửi. }
+        - { name: department_id, in: query, schema: { type: string }, description: Admin lọc theo phòng ban tài liệu. }
       responses:
         '200':
-          description: Danh sách bản gửi đã lọc quyền
+          description: Danh sách đã lọc quyền. Admin nhận submitter_name ở từng dòng và status_counts theo bộ lọc tìm kiếm trước khi chọn trạng thái.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DocumentListResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [Documents]
       operationId: submitDocumentForReview
@@ -1128,11 +1133,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [file, title, document_code, category_id, department_id, access_level]
+              required: [file, title, category_id, department_id, access_level]
               properties:
                 file: { type: string, format: binary, description: PDF/DOC/DOCX/XLS/XLSX hoặc TXT/MD UTF-8 theo giới hạn cấu hình }
                 title: { type: string, minLength: 1, maxLength: 300 }
-                document_code: { type: string, minLength: 1, maxLength: 100, pattern: '\S' }
+                document_code: { type: string, minLength: 1, maxLength: 100, deprecated: true, description: Mã chính thức do hệ thống quản lý. }
                 description: { type: string, maxLength: 2000 }
                 category_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
                 department_id: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
@@ -1231,6 +1236,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /document-submissions/{documentId}/preview:
+    get:
+      operationId: previewDocumentSubmission
+      summary: Xem trước tệp của bản gửi trong màn hình duyệt
+      x-required-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: PDF hoặc 64 KiB đầu của tệp văn bản UTF-8.
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            text/plain: { schema: { type: string } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /document-submissions/{documentId}/download:
     get:
       tags: [Documents]
@@ -1251,7 +1272,9 @@ paths:
       tags: [Documents]
       operationId: listDocuments
       summary: Danh sách tài liệu trong quyền
+      description: Hàng chờ, từ chối và hủy gửi được quản lý ở document-submissions. Danh sách cá nhân chỉ chứa bản READY.
       parameters:
+        - { name: personal_view, in: query, schema: { type: string, enum: [bookmarks, following] } }
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
         - name: query
@@ -1301,8 +1324,8 @@ paths:
           schema: { type: string, format: date-time }
         - name: sort_by
           in: query
-          description: Trường sắp xếp. Mặc định là thời điểm tạo; title hỗ trợ A→Z/Z→A.
-          schema: { type: string, enum: [created_at, title], default: created_at }
+          description: Mặc định là thời điểm cập nhật mới nhất. ID tăng dần để phân định khi trùng thời gian.
+          schema: { type: string, enum: [updated_at, created_at, title], default: updated_at }
         - name: sort_order
           in: query
           description: Chiều sắp xếp.
@@ -1333,7 +1356,6 @@ paths:
               required:
                 - file
                 - title
-                - document_code
                 - category_id
                 - department_id
                 - access_level
@@ -1342,11 +1364,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                document_code:
-                  type: string
-                  minLength: 1
-                  maxLength: 100
-                  pattern: '\S'
+                document_code: { type: string, minLength: 1, maxLength: 100, deprecated: true, description: Mã tự sinh từ phòng ban và thời gian Việt Nam. }
                 title:
                   type: string
                   minLength: 1
@@ -1561,11 +1579,35 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /documents/{documentId}/file-metadata:
+    get:
+      operationId: getDocumentFileMetadata
+      summary: Tác giả nhúng trong tệp hiện tại và tên người tải phiên bản
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Giá trị thiếu là null. Chỉ trả sau khi kiểm tra quyền với phiên bản hiện tại.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      author: { type: string, nullable: true }
+                      uploader: { type: string, nullable: true }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /documents/{documentId}/versions:
     get:
       tags: [Documents]
       operationId: listDocumentFileVersions
-      summary: Admin lists current and archived original files
+      summary: Liệt kê các phiên bản gốc người gọi được phép đọc
+      x-required-roles: [ADMIN, USER]
+      description: Tệp hiện tại được trả theo quyền trên tài liệu. Bản lưu cần ACL snapshot và quyền hiện tại nếu gọi với vai trò User.
       parameters:
         - $ref: '#/components/parameters/DocumentId'
       responses:

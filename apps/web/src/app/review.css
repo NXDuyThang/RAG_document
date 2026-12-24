@@ -351,7 +351,8 @@ html[data-theme] .workspace .submission-list-heading { padding:0; margin:0; }
 html[data-theme] .workspace .submission-list-heading h3,html[data-theme] .workspace .submission-list-heading h2 { margin:0; font-size:16px; }
 .workspace .submission-help { position:relative; }
 .workspace .submission-help summary { cursor:pointer; padding:10px 0; }
-.workspace .submission-help[open] .submission-process { display:grid; padding:12px; }
+.workspace .submission-help[open] .submission-process { position:absolute; inset-inline-end:0; z-index:4; width:max-content; max-width:min(calc(100vw - 32px), 32rem); gap:12px; padding:12px; box-shadow:0 6px 20px rgb(0 0 0 / 18%); }
+@media (max-width: 600px) { .workspace .submission-help[open] .submission-process { position:fixed; inset:auto 16px calc(var(--mobile-nav-height, 65px) + 12px); width:auto; } }
 html[data-theme] .workspace .submission-fields { gap:12px; }
 html[data-theme] .workspace .submission-dialog-heading { padding:0; margin:0; }
 html[data-theme] .workspace .submission-dialog-heading h2 { display:flex; gap:10px; margin:0; }
@@ -360,7 +361,7 @@ html[data-theme] .workspace .submission-scroll .submission-file-field,html[data-
  display:grid;grid-column:1/-1;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:8px 12px;padding:8px 12px;
 }
 .workspace label:has(.file-choice) small,.workspace label:has(.file-choice) [role=alert] { grid-column:1/-1; }
-html[data-theme] .workspace .internal-library { max-width:1050px; display:grid; gap:16px; }
+html[data-theme] .workspace .internal-library { min-width:0; display:grid; gap:16px; }
 .internal-library p { margin:0;line-height:1.6; }
 .internal-library input { width:100%;border-radius:10px;border:1px solid var(--control-line);padding:12px;min-height:44px; }
 .internal-library ul { list-style:none;padding:0;margin:0; }
@@ -568,3 +569,5 @@ html[data-theme] .workspace .qa-workspace .qa-composer { padding-block:8px; }
   html[data-theme] .workspace .qa-workspace :is(textarea,input) { font-size:16px; }
   html[data-theme] .workspace .qa-workspace :is(.qa-mobile-toolbar,.qa-composer,.qa-pagination) button { min-width:44px; min-height:44px; }
 }
+
+::highlight(document-citation) { background-color: #fde047; color: #422006; }

@@ -14,7 +14,7 @@ describe("document list filter query", () => {
   });
 
   it("omits empty filters and always sends pagination", () => {
-    expect(buildDocumentListQuery(emptyDocumentListFilters, 2, 10)).toBe("page=2&limit=10&sort_by=created_at&sort_order=desc");
+    expect(buildDocumentListQuery(emptyDocumentListFilters, 2, 10)).toBe("page=2&limit=10&sort_by=updated_at&sort_order=desc");
     expect(countActiveDocumentFilters(emptyDocumentListFilters)).toBe(0);
     expect(isDefaultDocumentListFilters(emptyDocumentListFilters)).toBe(true);
   });

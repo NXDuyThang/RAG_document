@@ -2164,3 +2164,10 @@ Thu gọn kho tài liệu, hộp thoại, bảng và hỏi đáp. Bổ sung lọ
 - Admin routes wait for /auth/me before mounting children. Users return to /documents.
 - Legacy unedited PDF tables with aligned headers and consistent row widths recover on read. Ambiguous multiline tables require source extraction with Camelot text coordinates. No migration or reindex runs automatically.
 - Local regression passed. Production storage, backups, authenticated preview and download remain unverified.
+
+## UI/UX lần 14
+
+- Trình đọc đối chiếu trích dẫn bằng đoạn liên tục theo trang; tìm kiếm từ khóa giữ cơ chế riêng. Không sửa retrieval, câu trả lời hoặc DeepEval.
+- User xem được diff khi có quyền với cả hai phiên bản. Tệp lưu trước khi có ACL snapshot được xử lý theo quyền Admin. Kho công bố loại bản chờ duyệt, từ chối và hủy gửi.
+- Giới hạn tải đồng bộ qua API và hiển thị MiB. Thay đổi cấu hình proxy production cần được phê duyệt riêng.
+- Cập nhật mã tự sinh, bộ lọc/preview hàng chờ, danh sách cá nhân trong Hồ sơ, thông tin tác giả, hiệu lực, liên kết, chia sẻ nội bộ, sidebar, thẻ và xếp hạng. Giữ căn lề mẫu UX14-01.

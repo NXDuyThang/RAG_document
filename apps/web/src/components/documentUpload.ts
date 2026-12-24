@@ -12,6 +12,7 @@ export function requestDocumentUpload(
   return new Promise((resolve, reject) => {
     const xhr = createRequest();
     xhr.open("POST", url);
+    xhr.timeout = 180_000;
     xhr.setRequestHeader("authorization", `Bearer ${token}`);
     // Let the browser supply the multipart boundary.
     xhr.upload.onprogress = (event) => {

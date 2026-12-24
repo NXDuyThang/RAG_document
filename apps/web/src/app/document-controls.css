@@ -231,3 +231,5 @@ html[data-theme] .workspace .doc-modes button[aria-selected=true] { color: var(-
   html[data-theme] .workspace .doc-tools { margin-bottom: 10px; }
   html[data-theme] .workspace .doc-version-actions .doc-secondary { padding: 0 10px; font-size: .82rem; min-height: 44px; }
 }
+
+.workspace dialog.document-version-dialog.is-read-only { width: min(72rem, calc(100vw - 2rem)); max-width: none; }

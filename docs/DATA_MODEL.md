@@ -157,7 +157,7 @@ Chỉ mục: unique `{ code: 1 }`.
 ```ts
 {
   _id: ObjectId;
-  document_code?: string;       // bắt buộc khi tải/gửi mới hoặc gửi lại; dữ liệu cũ có thể thiếu mã
+  document_code?: string;       // tự sinh khi tải/gửi mới; mã legacy có thể thiếu, gửi lại/thay phiên bản giữ nguyên
   validity?: { from: string | null; until: string | null } | null; // YYYY-MM-DD, gồm cả hai ngày theo giờ Việt Nam. Thiếu hoặc null khi chưa đặt.
   title: string;
   description?: string;
@@ -671,6 +671,7 @@ file_revision?: number; // mặc định0 với dữ liệu cũ; tăng nguyên t
 file_updated_at?: Date; // thời điểm thay tệp, không thay bởi sửa metadata hoặc background summary
 file_uploaded_by?: string;
 file_versions?: Array<{
+  archived_access?: { department_id: string; access_level: AccessLevel; allowed_department_ids: string[]; allowed_user_ids: string[] };
   revision: number; version?: string; original_file_name: string;
   storage_key: string; file_type: FileType; mime_type: string;
   file_size: number; checksum_sha256: string;
@@ -690,3 +691,10 @@ Các lượt trong cùng hội thoại của một chủ sở hữu có thể c�
 ## Xóa vĩnh viễn từ thùng rác
 
 Trong documents, purge_started đánh dấu việc xóa đã bắt đầu và chặn khôi phục. GET /admin/trash trả trường boolean này cho từng hàng. purge_until là thời hạn giữ quyền dọn tệp (Date, 5 phút). Khi lỗi giữ bản ghi để Admin thử lại. Chỉ xóa bản ghi cuối cùng sau khi dọn tệp, phiên bản, âm thanh và dữ liệu phụ thuộc. Giữ lịch sử kiểm toán và hội thoại theo chính sách riêng.
+
+### UI/UX lần 14
+
+- Lúc archive tệp READY, lưu `archived_access` trong cùng cập nhật revision. ACL snapshot sử dụng ID chuỗi. Tệp bị từ chối khi thay ở bước gửi lại và bản lưu legacy thiếu snapshot chỉ Admin được đọc. API so sánh kiểm quyền hiện tại và quyền riêng cho từng revision.
+- Mã mới do server tạo theo mã phòng ban, thời gian `Asia/Ho_Chi_Minh` và hậu tố ba chữ số. Dùng unique partial index hiện có để phân xử xung đột mã và cấp hậu tố khác. Gửi lại/thay phiên bản giữ mã.
+- Metadata tác giả được đọc từ tệp hiện tại khi cần; người tải lấy từ `file_uploaded_by` hoặc `created_by` ở bản đầu. Không thêm trường tác giả hoặc suy luận khi tệp thiếu dữ liệu.
+- Bộ lọc Hồ sơ join `document_bookmarks` hoặc `document_follows` theo người dùng sau ACL/READY và tính tổng trước khi trả trang.

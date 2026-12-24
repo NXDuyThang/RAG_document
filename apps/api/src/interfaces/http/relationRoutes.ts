@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { toDocumentDto } from "../../domain/documents/types";
 import { RelationService } from "../../domain/relations/RelationService";
 import { authenticate } from "./authMiddleware";
 import type { AuthService } from "../../domain/auth/AuthService";
@@ -22,11 +23,13 @@ export function createRelationRouter(auth: AuthService, relations: RelationServi
 
   router.get("/documents/:documentId/relations", authenticate(auth), validate("params", schemas.documentId), validate("query", listRelationsQuerySchema), async (req, res, next) => {
     try {
-      const actor = req.currentUser;
+      const actor = req.currentUser!;
       const documentId = req.params.documentId!;
       const direction = (req.query.direction as any) || "BOTH";
       const result = await relations.listRelations(documentId, direction, actor);
-      res.json({ data: result });
+      res.setHeader("Cache-Control", "private, no-store").json({ data: result.map(entry => ({ ...entry,
+        targetDocument: entry.targetDocument ? toDocumentDto(entry.targetDocument, actor.role === "ADMIN") : null,
+      })) });
     } catch (e) {
       next(e);
     }

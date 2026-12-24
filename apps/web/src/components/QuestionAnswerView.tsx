@@ -590,21 +590,23 @@ export default function QuestionAnswerView({ admin = false, documentScope }: { a
 
 function CitationList({ citations, documentBasePath }: { citations: RagCitationDto[]; documentBasePath: string }) {
   if (citations.length === 0) return null;
-  const documents = new Map<string, RagCitationDto>();
+  const sources = new Map<string, RagCitationDto>();
   for (const citation of citations) {
-    if (!documents.has(citation.document_id)) documents.set(citation.document_id, citation);
+    const key = JSON.stringify([citation.document_id, citation.page_number, citation.source_location, citation.chunk_id, citation.excerpt]);
+    sources.set(key, citation);
   }
   return <details className="rag-citations">
-    <summary><span className="feature-inline"><AnimatedIcon name="document" size={16} />Nguồn trích dẫn ({documents.size})</span></summary>
-    {Array.from(documents, ([id, source], index) => <article key={id}>
-      <a href={`${documentBasePath}/${id}`} onClick={event => {
-        if (!source.page_number && !source.excerpt) return;
+    <summary><span className="feature-inline"><AnimatedIcon name="document" size={16} />Nguồn trích dẫn ({sources.size})</span></summary>
+    {Array.from(sources, ([key, source], index) => <article key={key}>
+      <a href={`${documentBasePath}/${source.document_id}`} onClick={event => {
+        const excerpt = source.source_kind === "METADATA" || source.source_kind === "RELATION" ? "" : source.excerpt;
+        if (!source.page_number && !excerpt) return;
         try {
-          const context = storeSearchNavigation([{ documentId: id, pageNumber: source.page_number ?? null,
-            elementIds: [], highlight: (source.excerpt?.match(/(?:Trường hợp|Điều kiện):\s*([^\n.]+)/iu)?.[1] ?? source.excerpt)?.trim().slice(0, 100) ?? "" }]);
+          const context = storeSearchNavigation([{ documentId: source.document_id, pageNumber: source.page_number ?? null,
+            elementIds: [], highlight: "", citation: excerpt, version: source.version }]);
           event.currentTarget.search = "?searchContext=" + context + "&match=0";
         } catch { /* Keep the direct document link when storage is unavailable. */ }
-      }}>[{index + 1}] {source.document_title}{source.page_number ? " · Trang " + source.page_number : ""}</a>
+      }}>[{index + 1}] {source.document_title}{source.page_number ? " · Trang " + source.page_number : source.source_location ? " · " + source.source_location : ""}</a>
     </article>)}
   </details>;
 }

@@ -15,6 +15,7 @@ import DocumentProcessingStatus from "../../../../components/DocumentProcessingS
 import type { ProcessingProgressDto } from "@document-rag/contracts";
 import { useCallback, useEffect, useState, FormEvent, useMemo, useRef } from "react";
 import AdminLayout from "../../../../components/AdminLayout";
+import DocumentFileMetadata from "../../../../components/DocumentFileMetadata";
 import { highlightSearchPhrase, useSearchDocumentNavigation } from "../../../../components/SearchDocumentNavigation";
 import { AuthenticatedDocumentImage, StructuredDocumentTable, forceLeftAlignedStyle, sourceElementStyle, structuredBlockStyle, structuredTextHtml, usesLeftAlignedDocumentPresentation } from "../../../../components/StructuredDocumentPresentation";
 import { buildReadingElements, documentReaderBlockStyle, lamHaiReadingEmphasis } from "../../../../components/documentReadingLayout";
@@ -115,7 +116,7 @@ export default function AdminDocumentDetailPage() {
   const [showRelationForm, setShowRelationForm] = useState(false);
   const [relationError, setRelationError] = useState("");
   const relationSubmitting = useRef(false);
-  const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && Boolean(structuredDoc) && !isEditing);
+  const searchNavigation = useSearchDocumentNavigation(documentId, viewMode === "TEXT" && !isEditing, doc?.version);
   const activeHighlight = documentHighlight || searchNavigation.activeItem?.highlight || "";
   const documentSearchSources = useMemo(() => buildDocumentSearchSources(structuredDoc, rawText), [rawText, structuredDoc]);
   const token = typeof window === "undefined" ? "" : sessionStorage.getItem("access_token") ?? "";
@@ -407,6 +408,7 @@ export default function AdminDocumentDetailPage() {
       reflow
       pages={structuredDoc.pages}
       activeElementIds={searchNavigation.activeItem?.elementIds}
+      focusPage={searchNavigation.activeItem?.pageNumber ?? undefined}
       containerStyle={{ ...containerStyle, borderRadius: embedded ? 0 : containerStyle.borderRadius, textAlign: "left" }}
       renderPages={renderPages}
     />;
@@ -417,7 +419,7 @@ export default function AdminDocumentDetailPage() {
     const fallback = renderStructuredContent();
     if (!doc || !["PDF", "DOC", "DOCX"].includes(doc.file_type) || isEditing) return fallback;
     const links = documentReadingLinks(relations, documentId, "/admin/documents");
-    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
+    return <SourceDocumentReader apiBase={apiBase} documentId={documentId} token={token} title={doc.title} revision={structuredDoc?.revision ?? 0} embedded={embedded} hasText={Boolean(rawText.trim())} fallback={fallback} links={links} highlight={activeHighlight} citation={searchNavigation.activeItem?.citation} sourcePages={structuredDoc?.pages ?? []} focusPage={searchNavigation.activeItem?.pageNumber ?? undefined} />;
   }
 
   if (embedded) {
@@ -488,6 +490,7 @@ export default function AdminDocumentDetailPage() {
                     <div><dt>Kích thước</dt><dd>{formatBytes(doc.file_size)}</dd></div>
                     <div><dt>Phạm vi truy cập</dt><dd>{accessLevelLabels[doc.access_level] ?? doc.access_level}</dd></div>
                     <div><dt>Cập nhật</dt><dd>{formatDate(doc.updated_at)}</dd></div>
+                    <DocumentFileMetadata key={doc.id + ":" + doc.updated_at} apiBase={apiBase} id={doc.id} token={token} />
                   </dl>
                   {doc.description && <div style={{ marginTop: "16px", padding: "16px", border: "1px solid var(--ws-line, #334155)", borderRadius: "10px", color: "var(--ws-text, #cbd5e1)", background: "var(--ws-canvas, #0f172a)" }}><strong style={{ display: "block", marginBottom: "6px", color: "var(--ws-text, #f8fafc)" }}>Mô tả</strong>{doc.description}</div>}
                 </div>

@@ -1,7 +1,8 @@
 import { Collection, Db, MongoServerError, ObjectId, Filter } from "mongodb";
 import { ConflictError } from "../../common/errors/httpErrors";
+import { DocumentCodeConflictError, submissionOnlyStatuses } from "../../domain/documents/types";
 import { fileVersionChanges } from "../../domain/documents/documentFileVersions";
-import type { DocumentBookmarkRepository, DocumentListFilter, DocumentRecord, DocumentRepository, RecentlyOpenedRepository } from "../../domain/documents/types";
+import type { DocumentBookmarkRepository, DocumentListFilter, DocumentRecord, DocumentRepository, RecentlyOpenedRepository, SubmissionFilters, SubmissionList } from "../../domain/documents/types";
 interface Doc extends Omit<DocumentRecord, "id" | "category_id" | "department_id" | "allowed_department_ids" | "allowed_user_ids" | "created_by" | "deleted_by"> { _id: ObjectId; category_id: ObjectId; department_id: ObjectId; allowed_department_ids: ObjectId[]; allowed_user_ids: ObjectId[]; created_by: ObjectId; deleted_by?: ObjectId }
 const oid = (id: string) => ObjectId.isValid(id) ? new ObjectId(id) : null;
 function from(d: Doc & { _active?: boolean }): DocumentRecord { const { _active, ...rest } = d; void _active; return { ...rest, id: d._id.toHexString(), category_id: d.category_id.toHexString(), department_id: d.department_id.toHexString(), allowed_department_ids: d.allowed_department_ids.map(String), allowed_user_ids: d.allowed_user_ids.map(String), created_by: d.created_by.toHexString(), deleted_by: d.deleted_by?.toHexString() }; }
@@ -9,11 +10,11 @@ export class MongoDocumentRepository implements DocumentRepository {
   private readonly documents: Collection<Doc>; private readonly chunks: Collection; private readonly relations: Collection; private readonly extractions: Collection; private readonly contents: Collection; private readonly recentlyOpened: Collection; private readonly bookmarks: Collection; private readonly publicShares: Collection;
   constructor(db: Db) { this.documents = db.collection<Doc>("documents"); this.chunks = db.collection("document_chunks"); this.relations = db.collection("document_relations"); this.extractions = db.collection("document_extractions"); this.contents = db.collection("document_contents"); this.recentlyOpened = db.collection("recently_opened_documents"); this.bookmarks = db.collection("document_bookmarks"); this.publicShares = db.collection("document_public_shares"); }
   async ensureIndexes() { await this.documents.createIndexes([{ key: { checksum_sha256: 1 }, unique: true, partialFilterExpression: { _active: true }, name: "documents_checksum_unique" }, { key: { document_code: 1 }, unique: true, partialFilterExpression: { document_code: { $exists: true }, _active: true }, name: "documents_code_unique" }, { key: { status: 1, access_level: 1, department_id: 1 }, name: "documents_access" }, { key: { created_by: 1, submitted_at: -1, _id: 1 }, partialFilterExpression: { submitted_at: { $exists: true } }, name: "document_submissions_owner" }, { key: { submitted_at: -1, _id: 1 }, partialFilterExpression: { submitted_at: { $exists: true } }, name: "document_submissions_queue" }]); }
-  async list(filter: DocumentListFilter, accessFilter: Record<string, unknown>) {
+  async list(filter: DocumentListFilter, accessFilter: Record<string, unknown>, ownerId?: string) {
     const query: Filter<Doc> = { $and: [accessFilter as Filter<Doc>], deleted_at: { $exists: false } };
     if (filter.department_id && oid(filter.department_id)) query.department_id = oid(filter.department_id)!;
     if (filter.category_id && oid(filter.category_id)) query.category_id = oid(filter.category_id)!;
-    if (filter.status) query.status = filter.status;
+    query.status = { $nin: [...submissionOnlyStatuses], ...(filter.status ? { $eq: filter.status } : {}) };
     const fileTypes = filter.file_types ?? (filter.file_type ? [filter.file_type] : []);
     if (fileTypes.length === 1) query.file_type = fileTypes[0];
     else if (fileTypes.length > 1) query.file_type = { $in: fileTypes };
@@ -27,17 +28,57 @@ export class MongoDocumentRepository implements DocumentRepository {
       ];
       else query.title = literal;
     }
-    const sortBy = filter.sort_by ?? "created_at";
+    const sortBy = filter.sort_by ?? "updated_at";
     const direction = filter.sort_order === "asc" ? 1 : -1;
     const sort = { [sortBy]: direction, _id: 1 } as const;
+    if (filter.personal_view) {
+      const userId = ownerId && oid(ownerId);
+      if (!userId) return { documents: [], total: 0 };
+      const source = filter.personal_view === "bookmarks" ? "document_bookmarks" : "document_follows";
+      const [result] = await this.documents.aggregate<{ docs: Doc[]; count: { total: number }[] }>([
+        { $match: { $and: [query, { status: "READY" }] } },
+        { $lookup: { from: source, localField: "_id", foreignField: "document_id", pipeline: [{ $match: { user_id: userId } }, { $limit: 1 }], as: "personal_match" } },
+        { $match: { "personal_match.0": { $exists: true } } },
+        { $unset: "personal_match" },
+        { $facet: { docs: [{ $sort: sort }, { $skip: (filter.page - 1) * filter.limit }, { $limit: filter.limit }], count: [{ $count: "total" }] } },
+      ], sortBy === "title" ? { collation: { locale: "vi", strength: 1, numericOrdering: true } } : {}).toArray();
+      return { documents: (result?.docs ?? []).map(from), total: result?.count[0]?.total ?? 0 };
+    }
     const cursor = this.documents.find(query).sort(sort);
     if (sortBy === "title") cursor.collation({ locale: "vi", strength: 1, numericOrdering: true });
     const [docs, total] = await Promise.all([cursor.skip((filter.page - 1) * filter.limit).limit(filter.limit).toArray(), this.documents.countDocuments(query)]);
     return { documents: docs.map(from), total };
   }
   async findById(id: string) { const _id = oid(id); if (!_id) return null; const d = await this.documents.findOne({ _id }); return d ? from(d) : null; }
-  async listSubmissions(ownerId: string | undefined, page: number, limit: number, readable?: Record<string, unknown>, status?: DocumentRecord["status"]) {
+  async listSubmissions(ownerId: string | undefined, page: number, limit: number, readable?: Record<string, unknown>, status?: DocumentRecord["status"], filters?: SubmissionFilters): Promise<SubmissionList> {
     const query = { submitted_at: { $exists: true }, deleted_at: { $exists: false }, ...(status ? { status } : {}), ...(ownerId ? { created_by: new ObjectId(ownerId), $or: [{ review_decision: { $ne: "APPROVED" } }, readable ?? { _id: { $exists: false } }] } : {}) };
+    if (filters) {
+      const initial: Filter<Doc> = { submitted_at: { $exists: true }, deleted_at: { $exists: false } };
+      if (filters.department_id) initial.department_id = new ObjectId(filters.department_id);
+      if (filters.query) initial.$or = [
+        { title: { $regex: vietnameseTitlePattern(filters.query), $options: "i" } },
+        { document_code: { $regex: escapeRegex(filters.query), $options: "i" } },
+      ];
+      const sender = filters.sender;
+      const [result] = await this.documents.aggregate<{ rows: Doc[]; counts: { _id: DocumentRecord["status"]; count: number }[] }>([
+        { $match: initial },
+        ...(sender ? [
+          { $lookup: { from: "users", localField: "created_by", foreignField: "_id", as: "submitter" } },
+          { $match: { $or: [
+            { "submitter.display_name": { $regex: vietnameseTitlePattern(sender), $options: "i" } },
+            { "submitter.username": { $regex: escapeRegex(sender), $options: "i" } },
+          ] } },
+          { $unset: "submitter" },
+        ] : []),
+        { $facet: {
+          rows: [...(status ? [{ $match: { status } }] : []), { $sort: { submitted_at: -1, _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],
+          counts: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+        } },
+      ]).toArray();
+      const counts: NonNullable<SubmissionList["counts"]> = { ALL: 0 };
+      for (const entry of result?.counts ?? []) { counts[entry._id] = entry.count; counts.ALL = (counts.ALL ?? 0) + entry.count; }
+      return { documents: (result?.rows ?? []).map(from), total: counts[status ?? "ALL"] ?? 0, counts };
+    }
     const [rows, total] = await Promise.all([this.documents.find(query).sort({ submitted_at: -1, _id: 1 }).skip((page - 1) * limit).limit(limit).toArray(), this.documents.countDocuments(query)]);
     return { documents: rows.map(from), total };
   }
@@ -54,7 +95,7 @@ export class MongoDocumentRepository implements DocumentRepository {
     } catch (error) { if (error instanceof MongoServerError && error.code === 11000) throw new ConflictError("Mã tài liệu hoặc tệp đã tồn tại"); throw error; }
   }
   async findByCode(code: string) { const d = await this.documents.findOne({ document_code: code, deleted_at: { $exists: false } }); return d ? from(d) : null; }
-  async create(record: Omit<DocumentRecord, "id">) { const d = { ...record, _active: true, _id: new ObjectId(), category_id: new ObjectId(record.category_id), department_id: new ObjectId(record.department_id), allowed_department_ids: record.allowed_department_ids.map((x) => new ObjectId(x)), allowed_user_ids: record.allowed_user_ids.map((x) => new ObjectId(x)), created_by: new ObjectId(record.created_by) } as unknown as Doc; try { await this.documents.insertOne(d); return from(d); } catch (e) { if (e instanceof MongoServerError && e.code === 11000) throw new ConflictError("Mã tài liệu hoặc mã băm đã tồn tại"); throw e; } }
+  async create(record: Omit<DocumentRecord, "id">) { const d = { ...record, _active: true, _id: new ObjectId(), category_id: new ObjectId(record.category_id), department_id: new ObjectId(record.department_id), allowed_department_ids: record.allowed_department_ids.map((x) => new ObjectId(x)), allowed_user_ids: record.allowed_user_ids.map((x) => new ObjectId(x)), created_by: new ObjectId(record.created_by) } as unknown as Doc; try { await this.documents.insertOne(d); return from(d); } catch (e) { if (e instanceof MongoServerError && e.code === 11000) { if (e.keyPattern?.document_code) throw new DocumentCodeConflictError(); throw new ConflictError("Tệp này đã tồn tại"); } throw e; } }
   async update(id: string, values: Partial<DocumentRecord>) { const _id = oid(id); if (!_id) return null; const update: Record<string, unknown> = { ...values }; delete update.id; for (const key of ["category_id", "department_id"]) if (typeof update[key] === "string") update[key] = new ObjectId(update[key] as string); if (Array.isArray(update.allowed_department_ids)) update.allowed_department_ids = update.allowed_department_ids.map((x) => new ObjectId(x as string)); if (Array.isArray(update.allowed_user_ids)) update.allowed_user_ids = update.allowed_user_ids.map((x) => new ObjectId(x as string)); const d = await this.documents.findOneAndUpdate({ _id, deleted_at: { $exists: false } }, { $set: update, $unset: values.validity === undefined && values.processing_error === undefined ? { processing_error: "" } : {} }, { returnDocument: "after" }); return d ? from(d) : null; }
   async replaceFileVersion(previous: DocumentRecord, replacement: import("../../domain/documents/types").DocumentFileReplacement) {
     const { archive, values, unset } = fileVersionChanges(previous, replacement);

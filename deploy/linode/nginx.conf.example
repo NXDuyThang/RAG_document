@@ -24,7 +24,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/SITE_HOST/privkey.pem;
     access_log off;
 
-    # Match the configured limits for uploads, attachments and profile images.
+    # Set REQUEST_SIZE to the byte count from request-size.mjs and the deployed API env.
     client_max_body_size REQUEST_SIZE;
     client_header_timeout 15s;
     client_body_timeout 30s;

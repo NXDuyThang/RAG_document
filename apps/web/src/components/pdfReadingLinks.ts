@@ -49,6 +49,25 @@ export function pdfHighlightMatches(text: string, terms: string[]): Array<{ star
   return result;
 }
 
+/** Find one unambiguous, contiguous passage, even when PDF spans omit spaces. */
+export function citationTextRange(text: string, excerpt: string): { start: number; end: number } | undefined {
+  const source = compact(text);
+  const lines = excerpt.split(/\n+|(?<=[.;!?])\s+/u);
+  const fields = lines.flatMap(line => line.split(/\s*\|\s*/u)).map(line => line.replace(/^[^:]{1,45}:\s+/u, ""));
+  const candidates = [...new Set([excerpt, ...lines, ...fields])]
+    .map(value => value.trim())
+    .filter(value => value.length >= 18 && value.split(/\s+/u).length >= 3)
+    .map(value => compact(value).text)
+    .sort((a, b) => b.length - a.length);
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const start = source.text.indexOf(candidate);
+    if (start < 0 || source.text.indexOf(candidate, start + 1) >= 0) continue;
+    return { start: source.offsets[start]!.start, end: source.offsets[start + candidate.length - 1]!.end };
+  }
+  return undefined;
+}
+
 interface ReadingRelation {
   relation: { source_document_id: string; target_document_id?: string | null; target_url?: string | null };
   targetDocument: { id: string; title: string; document_code?: string | null } | null;

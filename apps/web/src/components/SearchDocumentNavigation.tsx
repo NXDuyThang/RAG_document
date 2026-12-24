@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { searchHighlightTerms } from "./HighlightedText";
+import { citationTextRange } from "./pdfReadingLinks";
 
 export interface SearchNavigationItem {
   documentId: string;
   pageNumber: number | null;
   elementIds: string[];
   highlight: string;
+  citation?: string;
+  version?: string;
 }
 
 interface StoredSearchNavigation {
@@ -68,9 +71,10 @@ export function highlightSearchPhrase(html: string, phrase: string) {
     .join("");
 }
 
-export function useSearchDocumentNavigation(documentId: string, contentReady: boolean) {
+export function useSearchDocumentNavigation(documentId: string, contentReady: boolean, currentVersion?: string | null) {
   const [navigation, setNavigation] = useState<ReturnType<typeof readSearchNavigation>>(null);
-  const activeItem = navigation?.items[navigation.index] ?? null;
+  const item = navigation?.items[navigation.index];
+  const activeItem = item?.documentId === documentId && (!item.version || item.version === currentVersion) ? item : null;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -85,6 +89,45 @@ export function useSearchDocumentNavigation(documentId: string, contentReady: bo
     });
     return () => cancelAnimationFrame(frame);
   }, [activeItem, contentReady, documentId]);
+
+  useEffect(() => {
+    if (!contentReady || !activeItem?.citation || !CSS.highlights || typeof Highlight === "undefined") return;
+    const apply = () => {
+      CSS.highlights.delete("document-citation");
+      const content = document.querySelector<HTMLElement>("[data-search-document-content]");
+      if (!content || content.classList.contains("source-paged-reader")) return;
+      const expectedPage = activeItem.pageNumber;
+      const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest("button, nav, .document-reading-toolbar, .document-reading-description")) return NodeFilter.FILTER_REJECT;
+          const page = parent.closest<HTMLElement>("[data-source-page]")?.dataset.sourcePage;
+          return expectedPage && page && Number(page) !== expectedPage ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      const nodes: { node: Node; start: number; end: number }[] = [];
+      let text = "", node: Node | null;
+      while ((node = walker.nextNode())) {
+        const start = text.length;
+        text += (node.textContent ?? "") + " ";
+        nodes.push({ node, start, end: text.length - 1 });
+      }
+      const match = citationTextRange(text, activeItem.citation!);
+      if (!match) return;
+      const first = nodes.find(entry => entry.start <= match.start && match.start < entry.end);
+      const last = nodes.find(entry => entry.start < match.end && match.end <= entry.end);
+      if (!first || !last) return;
+      const range = document.createRange();
+      range.setStart(first.node, match.start - first.start);
+      range.setEnd(last.node, match.end - last.start);
+      CSS.highlights.set("document-citation", new Highlight(range));
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    const root = document.querySelector("#workspace-content") ?? document.querySelector("main");
+    if (root) observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => { observer.disconnect(); CSS.highlights.delete("document-citation"); };
+  }, [activeItem, contentReady]);
 
   return { activeItem };
 }

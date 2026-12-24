@@ -2,6 +2,7 @@
 import AccessBadge from "../../../components/AccessBadge";
 import { confirmAction } from "../../../components/confirmAction";
 import { Trash } from "../../../components/DocumentWorkflows";
+import DocumentCodePreview from "../../../components/DocumentCodePreview";
 import UploadFileField from "../../../components/UploadFileField";
 import { ValidityBadge, ValidityFields } from "../../../components/DocumentValidity";
 
@@ -320,9 +321,7 @@ export default function AdminDocumentsPage() {
               <input name="title" type="text" required pattern=".*\S.*" maxLength={300} disabled={uploadProgress !== null} placeholder="Nhập tên tài liệu..." />
             </label>
             
-            <label>Mã tài liệu *
-              <input name="document_code" type="text" required pattern=".*\S.*" maxLength={100} disabled={uploadProgress !== null} placeholder="Nhập mã tài liệu..." />
-            </label>
+            <DocumentCodePreview departmentCode={departments.find(item => item.id === (uploadDepartmentId ?? financeUploadDepartmentId(departments)))?.code} />
             
             <label>Phòng ban phụ trách *
               <select name="department_id" required value={uploadDepartmentId ?? financeUploadDepartmentId(departments)} onChange={event => setUploadDepartmentId(event.target.value)} disabled={uploadProgress !== null}>

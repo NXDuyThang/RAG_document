@@ -14,7 +14,7 @@ Hỏi đáp đính kèm xác thực trước khi đọc multipart và kiểm l�
 
 ## Thùng rác, theo dõi, so sánh và phản hồi — 2026-12-14
 
-Chỉ Admin quản lý thùng rác, so sánh tệp và xem xét phản hồi tiêu cực. Danh sách phản hồi không trả bình luận, danh tính, chat_id hoặc bằng chứng. Kiểm tra READY và quyền hiện tại khi theo dõi, lấy thông báo và đánh dấu đã đọc. Thùng rác giữ dữ liệu riêng tư, không bật lại liên kết công khai cũ khi khôi phục. Chỉ cho khôi phục tài liệu có in_trash=true và không chờ cleanup.
+Chỉ Admin quản lý thùng rác, tải bản lưu, thay tệp và xem xét phản hồi tiêu cực. User có thể đọc lịch sử được phép và so sánh hai revision khi tài liệu còn READY, ACL hiện tại cho phép đọc và ACL lưu lúc archive cho phép đọc từng bản cũ. Bản lưu thiếu ACL riêng chỉ Admin đọc. API kiểm lại quyền và khóa tệp sau I/O. Danh sách phản hồi không trả bình luận, danh tính, chat_id hoặc bằng chứng. Kiểm tra READY và quyền hiện tại khi theo dõi, lấy thông báo và đánh dấu đã đọc. Thùng rác giữ dữ liệu riêng tư, không bật lại liên kết công khai cũ khi khôi phục. Chỉ cho khôi phục tài liệu có in_trash=true và không chờ cleanup.
 
 ## Lịch sử câu trả lời trong prompt diễn giải — 2026-12-14
 
@@ -215,3 +215,8 @@ Mọi management public-share/status/list/update/revoke bắt buộc Admin ở r
 Anonymous endpoints dùng chung resolve: stamp v1, source READY/notdeleted/fingerprint đúng, approver ACTIVE/ADMIN/same-token-version; legacy/approval sai trả410 không metadata/file. Sau source I/O kiểm lại cùng share_id/grant/source approval, chặn revoke/grant giảm/ACL/file/role changes trong lúc đọc. Target relations cũng check stamp/grant trước/sau để không rò metadata nguồn bị chặn. Production RAG shared counts bỏ links không được duyệt. Không cache public content/grants, quản trị private/no-store; nguyên tắc TTL/caps/token random/grants cũ giữ nguyên.
 
 Triển khai fail-closed toàn bộ link ngoài cũ, không tự lấy creator.role để hợp thức hóa link. Admin duyệt lại tạo URL mới, CAS id chống ghi nhầm record khi revoke/recreate đồng thời. Không thay quyền xem nội bộ, không tự sửa ACL hoặc xóa DB, không gọi model/provider cho việc cấp quyền.
+
+### Hàng chờ, liên kết và âm thanh nội bộ
+
+- Kho công bố loại PENDING_REVIEW, REJECTED và WITHDRAWN. API bản gửi kiểm vai trò Admin hoặc owner. Xem trước bản gửi qua endpoint riêng cho Admin. Việc tải tệp đã duyệt của owner vẫn cần quyền trên tài liệu READY hiện tại.
+- API liên kết nội bộ loại cả quan hệ khi User không đọc được tài liệu đích. Sao chép URL chỉ tạo đường dẫn. Âm thanh cho User chỉ trả phiên bản khớp tài liệu READY và nguồn hiện tại, kiểm lại trước khi trả byte.

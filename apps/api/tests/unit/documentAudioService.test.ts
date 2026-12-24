@@ -12,7 +12,8 @@ const user = { ...admin, role: "USER" } as UserRecord;
 export function audioFixture() {
   const document = { id: "64d000000000000000000001", title: "Tài liệu", status: "READY", content_revision: 1 };
   const structured: StructuredDocument = { documentId: document.id, type: "structured_document", parserVersion: "2", revision: 1, pages: [{ pageNumber: 1, width: 100, height: 100, elements: [{ id: "p1-e1", type: "paragraph", order: 0, text: "Nội dung hiện tại." }] }] };
-  const documents = { get: jest.fn(async () => document) } as unknown as DocumentService;
+  const get = jest.fn(async () => document);
+  const documents = { get, assertReadingAccess: get } as unknown as DocumentService;
   const processing = { getStructuredDocument: jest.fn(async () => structured) } as unknown as ProcessingRepository;
   const files = new Map<string, Buffer>();
   let sequence = 0;
