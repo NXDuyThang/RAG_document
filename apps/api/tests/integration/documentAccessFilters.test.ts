@@ -63,6 +63,7 @@ describe("production MongoDB document access filters", () => {
     expect(repository.list).toHaveBeenCalledWith(
       expect.objectContaining({ status: "READY", search_by: "title_or_code", query: "qa-02" }),
       buildMongoReadableDocumentFilter(access, user),
+      user.id,
     );
   });
 });

@@ -2321,7 +2321,19 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/DocumentRelation'
+                      type: object
+                      required: [relation, targetDocument]
+                      properties:
+                        relation: { $ref: '#/components/schemas/DocumentRelation' }
+                        targetAccessDenied: { type: boolean, description: Chỉ Admin nhận nếu tài liệu đích không còn khả dụng. }
+                        targetDocument:
+                          type: object
+                          nullable: true
+                          properties:
+                            id: { type: string }
+                            title: { type: string }
+                            document_code: { type: string, nullable: true }
+                            description: { type: string, nullable: true }
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':

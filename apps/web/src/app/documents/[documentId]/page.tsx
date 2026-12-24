@@ -47,6 +47,7 @@ interface Document { validity?: import("@document-rag/contracts").DocumentValidi
   ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
 }
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
+type RelationTarget = Pick<Document, "id" | "title" | "description" | "document_code">;
 
 type ViewMode = "INFO" | "TEXT" | "SUMMARY" | "AUDIO" | "QA";
 
@@ -99,7 +100,7 @@ export default function DocumentDetailPage() {
   const embedded = searchParams.get("embedded") === "viewer";
   const focusId = searchParams.get("focus");
   const [doc, setDoc] = useState<Document | null>(null);
-  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null, targetAccessDenied?: boolean }[]>([]);
+  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: RelationTarget | null, targetAccessDenied?: boolean }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const downloadController=useRef<AbortController>();
@@ -199,7 +200,7 @@ export default function DocumentDetailPage() {
     } finally {if(!controller.signal.aborted)setBusy(false);}
   }
 
-  function relationDestination(relation: Relation, targetDocument: Document | null) {
+  function relationDestination(relation: Relation, targetDocument: RelationTarget | null) {
     const isIncoming = relation.target_document_id === documentId;
     const externalUrl = safeExternalUrl(relation.target_url);
     const href = externalUrl ?? (targetDocument ? `/documents/${targetDocument.id}${relation.target_element_id ? `?focus=${encodeURIComponent(relation.target_element_id)}` : ""}` : null);

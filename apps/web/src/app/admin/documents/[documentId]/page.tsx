@@ -55,6 +55,7 @@ interface Document { validity?: import("@document-rag/contracts").DocumentValidi
   ai_summary_status?: "PENDING" | "READY" | "FAILED" | "DISABLED";
 }
 interface Relation { id: string; source_document_id: string; target_document_id: string | null; target_url: string | null; relation_type: string; note?: string; target_element_id?: string | null; target_document?: Document; }
+type RelationTarget = Pick<Document, "id" | "title" | "description" | "document_code">;
 
 function relationTargetLabel(document: Document) {
   return `${document.title}${document.document_code ? ` (${document.document_code})` : ""}`.trim();
@@ -102,7 +103,7 @@ export default function AdminDocumentDetailPage() {
   const embedded = searchParams.get("embedded") === "viewer";
   const focusId = searchParams.get("focus");
   const [doc, setDoc] = useState<Document | null>(null);
-  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: Document | null }[]>([]);
+  const [relations, setRelations] = useState<{ relation: Relation, targetDocument: RelationTarget | null }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [viewMode, setViewMode] = useState<"INFO" | "TEXT" | "SUMMARY" | "AUDIO" | "QA">("TEXT");

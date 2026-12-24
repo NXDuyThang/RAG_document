@@ -57,7 +57,7 @@ describe("Document Relations Integration", () => {
     const documents = {
       findById: async (id: string) => {
         if (id === doc1Id || id === doc2Id) {
-          return { id, status: "READY", access_level: "PUBLIC" };
+          return { id, title: "Fixture document", status: "READY", access_level: "PUBLIC", storage_key: "private-fixture-key" };
         }
         const nonReadyTarget = nonReadyTargets.find(document => document.id === id);
         if (nonReadyTarget) return { ...nonReadyTarget, access_level: "PUBLIC" };
@@ -148,6 +148,9 @@ describe("Document Relations Integration", () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0].relation.relation_type).toBe("REFERENCES");
+    expect(res.body.data[0].targetDocument).toEqual({
+      id: doc2Id, title: "Fixture document", document_code: null, description: null,
+    });
   });
 
   test("Admin can delete relation", async () => {
