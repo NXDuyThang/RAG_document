@@ -167,6 +167,9 @@ test("rejection requires a reason, is visible to owner, and never processes the 
   expect((await f.action(d.id, "review", f.adminToken, { expected_updated_at: d.updated_at, decision: "REJECTED", reason: "Thiếu thông tin" })).status).toBe(200);
   const list = await request(f.app).get("/api/v1/document-submissions").set("authorization", `Bearer ${f.userToken}`);
   expect(list.body.data[0]).toMatchObject({ status: "REJECTED", review_reason: "Thiếu thông tin" }); expect(f.queue.enqueue).not.toHaveBeenCalled();
+  const catalog = await request(f.app).get("/api/v1/documents?status=REJECTED").set("authorization", `Bearer ${f.adminToken}`);
+  expect(catalog.status).toBe(200);
+  expect(catalog.body.data).toEqual([]);
 });
 
 test("owner edits pending metadata with optimistic concurrency then withdraws; old approval is rejected", async () => {
@@ -209,7 +212,7 @@ test("pending submissions cannot be injected into reindex, retry, file version o
   const f = await fixture(), d = (await f.upload()).body.data;
   for (const action of ["retry", "reindex", "reextract"]) expect((await request(f.app).post(`/api/v1/documents/${d.id}/process/${action}`).set("authorization", `Bearer ${f.userToken}`)).status).toBe(403);
   expect((await request(f.app).patch(`/api/v1/documents/${d.id}`).set("authorization", `Bearer ${f.userToken}`).send({ title: "Bypass" })).status).toBe(403);
-  expect((await request(f.app).post(`/api/v1/documents/${d.id}/versions`).set("authorization", `Bearer ${f.adminToken}`).field("version", "2").field("expected_updated_at", d.updated_at).attach("file", content, { filename: "new.pdf", contentType: "application/pdf" })).status).toBe(409);
+  expect((await request(f.app).post(`/api/v1/documents/${d.id}/versions`).set("authorization", `Bearer ${f.adminToken}`).field("version", "2").field("expected_updated_at", d.updated_at).attach("file", content, { filename: "new.pdf", contentType: "application/pdf" })).status).toBe(404);
 });
 
 test("revoked sessions cannot submit and approval persists PENDING during a queue outage", async () => {
