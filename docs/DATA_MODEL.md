@@ -698,3 +698,4 @@ Trong documents, purge_started đánh dấu việc xóa đã bắt đầu và ch
 - Mã mới do server tạo theo mã phòng ban, thời gian `Asia/Ho_Chi_Minh` và hậu tố ba chữ số. Dùng unique partial index hiện có để phân xử xung đột mã và cấp hậu tố khác. Gửi lại/thay phiên bản giữ mã.
 - Metadata tác giả được đọc từ tệp hiện tại khi cần; người tải lấy từ `file_uploaded_by` hoặc `created_by` ở bản đầu. Không thêm trường tác giả hoặc suy luận khi tệp thiếu dữ liệu.
 - Bộ lọc Hồ sơ join `document_bookmarks` hoặc `document_follows` theo người dùng sau ACL/READY và tính tổng trước khi trả trang.
+- Bản thu âm mới lưu `file_revision` của tệp nguồn, kể cả khi đưa vào lịch sử âm thanh. Với bản cũ thiếu trường này, User chỉ đọc được khi tài liệu chưa thay tệp hoặc bản thu khớp dấu vân tay nội dung hiện hành.

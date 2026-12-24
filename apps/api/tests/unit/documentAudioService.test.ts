@@ -10,7 +10,7 @@ import { ElevenLabsSpeechError } from "../../src/infrastructure/elevenlabs/Eleve
 const admin = { id: "64a000000000000000000001", role: "ADMIN" } as UserRecord;
 const user = { ...admin, role: "USER" } as UserRecord;
 export function audioFixture() {
-  const document = { id: "64d000000000000000000001", title: "Tài liệu", status: "READY", content_revision: 1 };
+  const document = { id: "64d000000000000000000001", title: "Tài liệu", status: "READY", file_revision: 0, content_revision: 1 };
   const structured: StructuredDocument = { documentId: document.id, type: "structured_document", parserVersion: "2", revision: 1, pages: [{ pageNumber: 1, width: 100, height: 100, elements: [{ id: "p1-e1", type: "paragraph", order: 0, text: "Nội dung hiện tại." }] }] };
   const get = jest.fn(async () => document);
   const documents = { get, assertReadingAccess: get } as unknown as DocumentService;
@@ -288,6 +288,17 @@ describe("stored document audio", () => {
     expect(await f.service.sharedAudio(f.document.id, 1, f.document.title)).toBeNull();
     const previousId = (await f.repo.find(f.document.id))!.id;
     await expect(f.service.sharedSection(f.document.id, 1, previousId, 0, f.document.title)).rejects.toMatchObject({ statusCode: 404 });
+  });
+  it("keeps stale audio for the same file and hides archived-file audio from User", async () => {
+    const f = audioFixture();
+    const audio = await f.service.generate(f.document.id, admin, {});
+    await f.service.drain();
+    f.document.content_revision += 1;
+    expect((await f.service.status(f.document.id, user)).audio).toMatchObject({ id: audio.id, is_stale: true });
+    f.document.file_revision += 1;
+    expect((await f.service.status(f.document.id, user)).versions).toEqual([]);
+    await expect(f.service.section(f.document.id, audio.id, 0, user)).rejects.toMatchObject({ statusCode: 404 });
+    expect((await f.service.status(f.document.id, admin)).versions.map(version => version.id)).toEqual([audio.id]);
   });
   it("splits long canonical text within the provider limit without losing Unicode or element ids", () => {
     const parts = splitTtsEntries([{ element_id: "e1", text: "Một đoạn rất dài chứa tiếng Việt 😀 và số 123." }], 12);

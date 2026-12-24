@@ -6,6 +6,7 @@ export interface DocumentAudioVersion {
   id: string;
   status: DocumentAudioDto["status"];
   is_partial?: boolean;
+  file_revision?: number;
   content_revision: number;
   source_hash: string;
   voice_id: string;

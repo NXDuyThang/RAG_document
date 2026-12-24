@@ -30,7 +30,7 @@ export class DocumentAudioService {
   private async assertSource(record: DocumentAudioRecord, actor: UserRecord) {
     const current = await this.documents.get(record.document_id, await this.currentManager(actor));
     const canonical = await this.processing.getStructuredDocument(record.document_id);
-    if (current.status !== "READY" || (current.content_revision ?? 0) !== record.content_revision || !canonical || this.sourceHash(current.title, canonical) !== record.source_hash) throw new ConflictError("Tài liệu đã thay đổi khi tạo âm thanh");
+    if (current.status !== "READY" || (current.file_revision ?? 0) !== record.file_revision || (current.content_revision ?? 0) !== record.content_revision || !canonical || this.sourceHash(current.title, canonical) !== record.source_hash) throw new ConflictError("Tài liệu đã thay đổi khi tạo âm thanh");
   }
   private busy(record: DocumentAudioRecord) { return (record.status === "PENDING" || record.status === "PROCESSING") && record.lease_expires_at.getTime() > Date.now(); }
   private sourceHash(title: string, structured: NonNullable<Awaited<ReturnType<ProcessingRepository["getStructuredDocument"]>>>) {
@@ -38,8 +38,8 @@ export class DocumentAudioService {
   }
   private readyVersions(record: DocumentAudioRecord | null): DocumentAudioVersion[] {
     if (!record) return [];
-    const { document_id, id, status, is_partial, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error } = record;
-    const current: DocumentAudioVersion = { document_id, id, status, is_partial, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error };
+    const { document_id, id, status, is_partial, file_revision, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error } = record;
+    const current: DocumentAudioVersion = { document_id, id, status, is_partial, file_revision, content_revision, source_hash, voice_id, voice_name, model, sections, duration_seconds, created_by, created_at, updated_at, error };
     return [...(record.status === "READY" ? [current] : []), ...(record.retained_versions ?? [])].filter((version) => version.status === "READY" && version.id !== record.deleting_version_id);
   }
   private dto(record: DocumentAudioVersion & { lease_expires_at?: Date; total_sections?: number }, revision: number, includeCreator: boolean, sourceIsStale = false): DocumentAudioDto {
@@ -49,16 +49,20 @@ export class DocumentAudioService {
     return { ...(generation_progress ? { generation_progress } : {}), id: record.id, status: expired ? "FAILED" : record.status, content_revision: record.content_revision, is_stale: sourceIsStale || record.content_revision !== revision, ...(record.is_partial ? { is_partial: true } : {}), voice_id: record.voice_id, voice_name: record.voice_name, duration_seconds: record.duration_seconds, created_at: record.created_at.toISOString(), updated_at: record.updated_at.toISOString(), ...(includeCreator ? { created_by: record.created_by } : {}), error: expired ? "Quá trình tạo âm thanh bị gián đoạn. Hãy thử lại." : record.error, sections: record.status === "READY" ? record.sections.map((section) => ({ index: section.index, element_id: section.element_id, text: section.text, start_seconds: section.start_seconds, duration_seconds: section.duration_seconds, content_type: section.content_type })) : [] };
   }
   async status(documentId: string, actor: UserRecord) {
-    const document = await this.documents.assertReadingAccess(documentId, actor);
+    const document = { ...await this.documents.assertReadingAccess(documentId, actor) };
     const record = await this.repo.find(documentId);
     const canonical = record ? await this.processing.getStructuredDocument(documentId) : null;
     const current = await this.documents.assertReadingAccess(documentId, actor);
-    if (current.storage_key !== document.storage_key || current.content_revision !== document.content_revision) throw new ConflictError("Nội dung tài liệu đã thay đổi");
+    if (current.storage_key !== document.storage_key || current.file_revision !== document.file_revision || current.content_revision !== document.content_revision) throw new ConflictError("Nội dung tài liệu đã thay đổi");
     const sourceHash = canonical && this.sourceHash(current.title, canonical);
     const fromCurrentSource = (version: DocumentAudioVersion) => sourceHash === version.source_hash && version.content_revision === (current.content_revision ?? 0);
+    const fileRevision = current.file_revision ?? 0;
+    const fromCurrentFile = (version: DocumentAudioVersion) => version.file_revision === undefined
+      ? fileRevision === 0 || fromCurrentSource(version)
+      : version.file_revision === fileRevision;
     const toDto = (version: DocumentAudioVersion) => this.dto(version, current.content_revision ?? 0, actor.role === "ADMIN", !fromCurrentSource(version));
-    const versions = this.readyVersions(record).filter(version => actor.role === "ADMIN" || fromCurrentSource(version)).map(toDto);
-    const audio = actor.role === "ADMIN" ? record && toDto(record) : versions[0] ?? (record && fromCurrentSource(record) ? toDto(record) : null);
+    const versions = this.readyVersions(record).filter(version => actor.role === "ADMIN" || fromCurrentFile(version)).map(toDto);
+    const audio = actor.role === "ADMIN" ? record && toDto(record) : versions[0] ?? (record && fromCurrentFile(record) ? toDto(record) : null);
     return { audio, versions, can_manage: actor.role === "ADMIN", can_generate: actor.role === "ADMIN" && Boolean(this.provider) && document.status === "READY", voices: actor.role === "ADMIN" ? this.provider?.voices ?? [] : [] };
   }
   async generate(documentId: string, actor: UserRecord, options: { voice_id?: string; regenerate?: boolean }) {
@@ -80,11 +84,12 @@ export class DocumentAudioService {
     const sourceHash = this.sourceHash(document.title, structured);
     const previous = await this.repo.find(documentId);
     if (previous && this.busy(previous)) throw new ConflictError("Âm thanh đang được xử lý");
-    if (!options.regenerate && previous?.status === "READY" && !previous.is_partial && previous.source_hash === sourceHash && previous.voice_id === voice.id && previous.model === this.provider.model) return this.dto(previous, revision, true);
+    const fileRevision = document.file_revision ?? 0;
+    if (!options.regenerate && previous?.status === "READY" && !previous.is_partial && (previous.file_revision ?? 0) === fileRevision && previous.source_hash === sourceHash && previous.voice_id === voice.id && previous.model === this.provider.model) return this.dto(previous, revision, true);
     const retained = this.readyVersions(previous);
     if (this.options.maxVersions !== undefined && retained.length >= this.options.maxVersions) throw new ConflictError("Đã đạt giới hạn phiên bản âm thanh. Hãy xóa một bản không cần dùng trước khi tạo thêm.");
     const now = new Date();
-    const record: DocumentAudioRecord = { document_id: documentId, id: crypto.randomUUID(), status: "PENDING", content_revision: revision, source_hash: sourceHash, voice_id: voice.id, voice_name: voice.name, model: this.provider.model, sections: [], retained_versions: retained, cleanup_keys: [...new Set([...(previous?.cleanup_keys ?? []), ...(previous && previous.status !== "READY" ? previous.sections.map((section) => section.storage_key) : [])])], duration_seconds: 0, created_by: actor.id, created_at: now, updated_at: now, lease_expires_at: new Date(now.getTime() + this.options.leaseMs), error: null };
+    const record: DocumentAudioRecord = { document_id: documentId, id: crypto.randomUUID(), status: "PENDING", file_revision: fileRevision, content_revision: revision, source_hash: sourceHash, voice_id: voice.id, voice_name: voice.name, model: this.provider.model, sections: [], retained_versions: retained, cleanup_keys: [...new Set([...(previous?.cleanup_keys ?? []), ...(previous && previous.status !== "READY" ? previous.sections.map((section) => section.storage_key) : [])])], duration_seconds: 0, created_by: actor.id, created_at: now, updated_at: now, lease_expires_at: new Date(now.getTime() + this.options.leaseMs), error: null };
     record.total_sections = sections.length;
     // MongoDB has a fixed 16 MiB record limit. Reserve space for actual storage
     // keys/timings before spending CPU on a long playlist with retained versions.

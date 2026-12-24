@@ -219,4 +219,4 @@ Triển khai fail-closed toàn bộ link ngoài cũ, không tự lấy creator.r
 ### Hàng chờ, liên kết và âm thanh nội bộ
 
 - Kho công bố loại PENDING_REVIEW, REJECTED và WITHDRAWN. API bản gửi kiểm vai trò Admin hoặc owner. Xem trước bản gửi qua endpoint riêng cho Admin. Việc tải tệp đã duyệt của owner vẫn cần quyền trên tài liệu READY hiện tại.
-- API liên kết nội bộ loại cả quan hệ khi User không đọc được tài liệu đích. Sao chép URL chỉ tạo đường dẫn. Âm thanh cho User chỉ trả phiên bản khớp tài liệu READY và nguồn hiện tại, kiểm lại trước khi trả byte.
+- API liên kết nội bộ loại cả quan hệ khi User không đọc được tài liệu đích. Sao chép URL chỉ tạo đường dẫn. Âm thanh cho User cần tài liệu READY và phiên bản tệp hiện tại. Bản âm thanh cũ của cùng tệp vẫn nghe được, có đánh dấu khi nội dung thay đổi. Kiểm lại quyền trước khi trả byte.
