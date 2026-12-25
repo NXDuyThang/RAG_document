@@ -2,7 +2,7 @@ import { DependencyUnavailableError } from "../../common/errors/httpErrors";
 import { normalizeReadableText } from "../../common/text/normalizeReadableText";
 import type { EmbeddingProvider } from "../../infrastructure/ollama/EmbeddingProvider";
 import type { UserRecord } from "../auth/types";
-import type { SearchCandidate, SearchInput, SearchRepository, SearchResult } from "./types";
+import type { SearchCandidate, SearchDocument, SearchInput, SearchRepository, SearchResult } from "./types";
 import { countLiteralOccurrences, identifierTerms, isExactKeywordQuery, literalQueryTerms } from "./queryTerms";
 
 interface RankedCandidate extends SearchCandidate { score: number; bestSignal: number }
@@ -34,10 +34,13 @@ export class SearchService {
     const ranked = input.mode === "HYBRID" && !exact
       ? this.fuse(keyword, vector)
       : this.rankSingle(exact || input.mode === "KEYWORD" ? keyword : vector);
+    const rankedWithCodes = input.mode !== "SEMANTIC" || exact
+      ? this.prioritizeDocumentCodes(ranked, documents, input.query, exact)
+      : ranked;
 
     const documentById = new Map(documents.map((document) => [document.id, document]));
     const matches: SearchResult[] = [];
-    for (const candidate of ranked) {
+    for (const candidate of rankedWithCodes) {
       const document = documentById.get(candidate.document_id);
       if (!document) continue;
       matches.push({
@@ -81,6 +84,29 @@ export class SearchService {
       : matches.reduce((total, match) => total + match.occurrence_count, 0);
     this.logSearch(input.mode, startedAt, documentIds.length, keyword.length + vector.length, results.length);
     return { results, total: matches.length, totalDocuments: new Set(matches.map((match) => match.document_id)).size, totalOccurrences };
+  }
+
+  private prioritizeDocumentCodes(ranked: RankedCandidate[], documents: readonly SearchDocument[], query: string, exact: boolean): RankedCandidate[] {
+    const term = (exact ? literalQueryTerms(query)[0] ?? "" : query.trim()).normalize("NFC").toLocaleLowerCase("vi");
+    if (!term) return ranked;
+
+    const metadata = new Map(ranked.filter((candidate) => candidate.match_type === "METADATA").map((candidate) => [candidate.document_id, candidate]));
+    const fullMatches: RankedCandidate[] = [];
+    const partialMatches: RankedCandidate[] = [];
+    const matchedIds = new Set<string>();
+    for (const document of documents) {
+      const code = document.document_code?.normalize("NFC").toLocaleLowerCase("vi");
+      if (!code?.includes(term)) continue;
+      const candidate: RankedCandidate = metadata.get(document.id) ?? {
+        key: `metadata:${document.id}`, match_type: "METADATA", document_id: document.id,
+        content: document.description || document.title, raw_score: 0, score: 0, bestSignal: 0,
+      };
+      (code === term ? fullMatches : partialMatches).push(candidate);
+      matchedIds.add(document.id);
+    }
+    if (!matchedIds.size) return ranked;
+    const otherMatches = ranked.filter((candidate) => candidate.match_type !== "METADATA" || !matchedIds.has(candidate.document_id));
+    return [...fullMatches, ...partialMatches, ...otherMatches];
   }
 
   private async semanticCandidates(query: string, documentIds: string[]): Promise<SearchCandidate[]> {

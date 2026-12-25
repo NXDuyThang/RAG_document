@@ -1,5 +1,9 @@
 # Current State
 
+## Tìm theo mã tài liệu
+
+Ô tìm tại Kho tài liệu, Quản lý tài liệu và Chia sẻ nội bộ nhận mã đầy đủ hoặc một phần mã, không phân biệt hoa thường. Kho tài liệu ưu tiên kết quả trùng nguyên mã. Bộ lọc và quyền xem được áp dụng trước khi trả kết quả.
+
 ## Tìm tài liệu để chia sẻ nội bộ
 
 Trang Chia sẻ nội bộ tìm theo tên hoặc mã tài liệu trong danh sách `READY` mà người dùng được xem. Kho dữ liệu khớp một phần mã không phân biệt hoa thường và nhận tên tiếng Việt có hoặc không dấu, kể cả tên lưu ở dạng Unicode tổ hợp. Mode tìm tên mặc định của API danh sách giữ hành vi cũ. Việc tìm kiếm và đếm kết quả dùng chung điều kiện quyền truy cập.

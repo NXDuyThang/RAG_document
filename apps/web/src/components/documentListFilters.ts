@@ -53,8 +53,10 @@ export function buildDocumentListQuery(filters: DocumentListFilterValues, page: 
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   params.set("sort_by", filters.sortBy);
   params.set("sort_order", filters.sortOrder);
+  const query = filters.query.trim();
+  if (query) params.set("search_by", "title_or_code");
   const values: Array<[string, string]> = [
-    ["query", filters.query.trim()], ["department_id", filters.departmentId],
+    ["query", query], ["department_id", filters.departmentId],
     ["category_id", filters.categoryId], ["status", filters.status],
     ["access_level", filters.accessLevel]
   ];

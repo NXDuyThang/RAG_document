@@ -67,7 +67,7 @@ describe("document list filter query", () => {
       createdFrom: "2026-08-01", createdTo: "2026-08-31", sortBy: "title", sortOrder: "asc"
     }, 1));
     expect(Object.fromEntries(query)).toEqual(expect.objectContaining({
-      page: "1", limit: "20", query: "quy trình", department_id: "department",
+      page: "1", limit: "20", query: "quy trình", search_by: "title_or_code", department_id: "department",
       category_id: "category", status: "READY", access_level: "PUBLIC",
       sort_by: "title", sort_order: "asc"
     }));

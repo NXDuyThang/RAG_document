@@ -86,8 +86,8 @@ export default function DocumentFiltersPanel({ values, departments, categories, 
 
   return <form className="document-filters ux u305" onSubmit={submit}>
     <div className="document-filter-primary">
-      <label className="document-filter-search">{searchContent ? "Tìm theo tên và nội dung tài liệu" : "Tìm theo tên tài liệu"}
-        <input ref={searchInput} value={draft.query} onChange={event => set("query", event.target.value)} maxLength={300} disabled={Boolean(draft.personalView)} placeholder={searchContent ? "Nhập tên hoặc nội dung cần tìm..." : "Nhập một phần tên tài liệu..."} />
+      <label className="document-filter-search">{searchContent ? "Tìm theo tên, mã hoặc nội dung" : "Tìm theo tên hoặc mã tài liệu"}
+        <input ref={searchInput} value={draft.query} onChange={event => set("query", event.target.value)} maxLength={300} disabled={Boolean(draft.personalView)} placeholder={searchContent ? "Nhập tên, mã (VD: LH-01) hoặc nội dung..." : "Nhập tên hoặc mã (VD: LH-01)..."} />
       </label>
       <label className="document-filter-sort">Sắp xếp
         {searchContent && draft.query.trim()

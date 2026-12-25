@@ -151,7 +151,7 @@ export default function DocumentsPage() {
             </tr>)}</tbody>
           </table>
         </div>}
-        {isSearching && searchResults.length > 0 && <section className="repository-search-results" aria-label="Kết quả tìm theo tên và nội dung">
+        {isSearching && searchResults.length > 0 && <section className="repository-search-results" aria-label="Kết quả tìm theo tên, mã hoặc nội dung">
           <p className="repository-search-summary">{searchMeta.total_matches} vị trí phù hợp trong {searchMeta.total_documents} tài liệu</p>
           {Array.from(new Set(searchResults.map(result => result.document_id)), id => {
             const results = searchResults.filter(result => result.document_id === id);
@@ -160,7 +160,7 @@ export default function DocumentsPage() {
             <article key={`${item.match_type}:${item.chunk_id ?? item.document_id}`}>
               <div className="repository-search-result-heading">
                 <a href={`/documents/${item.document_id}`}>{item.title}</a>
-                <span>{item.match_type === "CHUNK" ? "Nội dung" : "Tên / mô tả"}</span>
+                <span>{item.match_type === "CHUNK" ? "Nội dung" : "Tên / mã / mô tả"}</span>
                 <DocumentShareDialog apiBase={apiBase} documentId={item.document_id} token={token} canCreatePublic={false} listTitle={item.title} />
               </div>
               <div className="repository-search-result-meta">

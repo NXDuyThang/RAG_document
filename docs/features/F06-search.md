@@ -32,6 +32,8 @@ Cách lấy ID trước phù hợp corpus Demo. Nếu mở rộng tới hàng tr
 ### KEYWORD
 
 - Tìm trên `document_code`, `title`, `description` và nội dung chunk.
+- Với nhánh từ khóa, mã tài liệu khớp nguyên mã hoặc chứa chuỗi nhập, không phân biệt hoa thường. Kết quả metadata ưu tiên khớp nguyên mã rồi khớp một phần, mỗi tài liệu có tối đa một kết quả metadata. Bộ lọc và phân trang áp dụng cùng các kết quả nội dung.
+- Quản lý tài liệu và Chia sẻ nội bộ dùng `GET /documents?search_by=title_or_code` để tìm theo tên hoặc mã.
 - Truy vấn được bao trọn bằng dấu ngoặc kép là tìm cụm literal tuyệt đối sau khi chuẩn hóa Unicode/khoảng trắng: `"Sông Đà"` chỉ khớp nguyên cụm. Quy tắc tuyệt đối được ưu tiên ở mọi mode và không trộn vector candidate trong SEMANTIC/HYBRID. Truy vấn không có ngoặc kép như `Sông Đà` giữ cách tìm tương đối của mode đã chọn.
 - Giữ raw keyword rank, excerpt quanh vùng khớp và provenance.
 - Escape/sanitize cú pháp truy vấn; không ghép chuỗi thành Mongo expression tùy ý.

@@ -54,6 +54,37 @@ test("search requires authentication", async () => {
   expect((await request(app).get("/api/v1/search?query=quy%20trình")).status).toBe(401);
 });
 
+test("finds whole and partial document codes before pagination within the authorized READY set", async () => {
+  const { app, repository, embeddings, userAToken } = await fixture();
+  const [visible, another, hidden, pending, deleted] = repository.documents;
+  another!.document_code = "PUB.01/X";
+  hidden!.document_code = "PUB.01/SECRET";
+  pending!.document_code = "PUB.01/PENDING";
+  deleted!.document_code = "PUB.01/DELETED";
+  repository.keyword.splice(0, repository.keyword.length, {
+    key: `metadata:${visible!.id}`, match_type: "METADATA", document_id: visible!.id, content: visible!.title, raw_score: 8,
+  });
+  const search = (query: string, params = {}) => request(app).get("/api/v1/search")
+    .set("authorization", `Bearer ${userAToken}`).query({ query, mode: "KEYWORD", ...params });
+
+  const first = await search("  pub.01  ", { limit: 1 }).expect(200);
+  expect(first.body.meta).toMatchObject({ total: 2, total_documents: 2, total_occurrences: 0 });
+  expect(first.body.data).toEqual([expect.objectContaining({ match_type: "METADATA", document_code: "PUB.01", chunk_id: null })]);
+  await search("pub.01", { limit: 1, page: 2 }).expect(200).expect(({ body }) => {
+    expect(body.data).toEqual([expect.objectContaining({ match_type: "METADATA", document_code: "PUB.01/X" })]);
+  });
+  repository.keyword.length = 0;
+  await search("01/x", { file_type: "DOCX" }).expect(200).expect(({ body }) => {
+    expect(body.data).toEqual([expect.objectContaining({ document_code: "PUB.01/X" })]);
+  });
+  for (const query of ["PUB.01/SECRET", "PUB.01/PENDING", "PUB.01/DELETED", "PUB.01/UNKNOWN", "PUB.*"]) {
+    await search(query).expect(200).expect(({ body }) => {
+      expect(body).toMatchObject({ data: [], meta: { total: 0, total_documents: 0 } });
+    });
+  }
+  expect(embeddings.embedBatch).not.toHaveBeenCalled();
+});
+
 test("keyword search filters ACL and READY/deleted state before candidate retrieval", async () => {
   const { app, repository, embeddings, userAToken } = await fixture();
   const response = await request(app).get("/api/v1/search?query=quy%20trình&mode=KEYWORD").set("authorization", `Bearer ${userAToken}`);

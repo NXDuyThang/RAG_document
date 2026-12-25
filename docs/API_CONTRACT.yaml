@@ -2400,6 +2400,7 @@ paths:
         - name: query
           in: query
           required: true
+          description: Nhánh từ khóa ưu tiên mã tài liệu khớp nguyên mã, sau đó đến mã chứa chuỗi nhập, không phân biệt hoa thường.
           schema: { type: string, minLength: 1, maxLength: 1000 }
         - name: mode
           in: query
